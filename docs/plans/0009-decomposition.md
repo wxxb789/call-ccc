@@ -47,8 +47,9 @@ Replace the single byte rule with four measurements, keeping the **verdict seman
    exceeds single-pass audit capacity (a saturated reviewer spends rounds, it does not converge).
 2. **Non-test churn breaker** — growth and round-over-round churn computed on **non-test executable files
    only**; test/fixture growth gets its own, much higher runaway ceiling.
-3. **Oracle lock** — block immediately when a fix round moves a gate/checker script **alongside** production
-   code: if the judge must change to pass, that is an escalation, not an iteration.
+3. **Oracle lock** — block immediately when a fix round moves the judge **(a gate/checker script, or the frozen
+   oracle: the v3 Go test and its frozen data)** alongside production code: if the judge must change to pass,
+   that is an escalation, not an iteration.
 4. **Severity monotonicity** — block on **any rise in P0/P1 count** (this catches PR #16 with zero dependence
    on bytes) and on a hunk-overlap defect yield ≥ findings retired.
 

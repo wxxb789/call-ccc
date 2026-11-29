@@ -3139,3 +3139,11 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Reversal:** the owner's sentence; if it is (b), amend D2 in 0009d's increment and supersede this
   entry there.
 - **Settled by:** the owner, or the 0009d increment's review of its D2 against the tools it runs.
+
+## Q-0009a-v3-oracle-lock — No operator-side receipt measures a round that moves the writer and the frozen oracle together
+
+- **Status:** open (default taken: the gap is recorded, not closed; the conductor's own blocking is outside this tree and was not measured here).
+- **Question:** the oracle lock (instrument definition, [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md)) blocks a fix round that moves the judge alongside production code, but no operator-side mechanism demonstrates the block: round 3 asked for a rejection receipt for the case where a fix round moves the writer and the frozen oracle (`ccc/internal/ccc/oracle_test.go` and its frozen data) together — this repository has none.
+- **Default taken:** record the gap rather than grow a mechanism inside a verification increment — 0009a's Bounds make harness/gate portability work non-scope, and a conductor receipt is not this tree's to measure.
+- **Reversal:** none in this tree; the mechanism's home is the harness/instrument increment the 2026-11-29 re-plan schedules as **0009f** (`~/claw/tasks/2026-11-29/call-ccc-recut/plan.md` §3–4), or wherever the owner names it.
+- **Settled by:** that increment, or an owner sentence.

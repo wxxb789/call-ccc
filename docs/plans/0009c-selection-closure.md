@@ -28,9 +28,8 @@ Every target writer; both native checks; the CLI surface beyond the refusals.
 
 `implement → gate → simplify → apply → gate → review → fix → gate → commit → push → PR → CI → machine review
 → merge`. The conductor blocks on a convergence signal (executable-surface churn, a rising P0/P1 count
-conjoined with executable churn, or the oracle lock — a round that moves a gate/checker script alongside
-production code) and on the absolute review budget; a trip is an **abstraction-boundary failure to report**,
-never a budget to raise.
+conjoined with executable churn, or the oracle lock defined in [`0009-decomposition.md`](0009-decomposition.md))
+and on the absolute review budget; a trip is an **abstraction-boundary failure to report**, never a budget to raise.
 
 ## Where the implementation departed from this plan
 

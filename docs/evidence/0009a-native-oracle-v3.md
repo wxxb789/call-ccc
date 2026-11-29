@@ -193,38 +193,42 @@ gate-exit=0
 
 Re-run on the final tree (fix round 2): every step PASS, exit 0 — the required `parity`, `citations` and
 `selftest` included; `portability` ran against the pin (network was available) rather than skipping. The
-`test` step is the same whole module whose tagged run §2 quotes.
+`test` step is the same whole module whose tagged run §2 quotes. Re-run after the prose-only closure
+(2026-11-29): every step PASS again on the final tree, exit 0.
 
 ## 6. LOC
 
-Re-derived after review fix round 2 (2026-11-29) on the final tree, uncommitted changes included;
-`git diff --numstat origin/main` (the increment plus both fix rounds):
+Re-derived after the prose-only closure round (2026-11-29) on the final tree, uncommitted changes included;
+`git diff --numstat origin/main` (the increment, both fix rounds and the closure):
 
 ```
 173	7	ccc/internal/ccc/fixturegen/main.go
 49	13	ccc/internal/ccc/fixtures_test.go
-47	6	ccc/internal/ccc/oracle_test.go
+240	0	ccc/internal/ccc/oracle_test.go
 10	0	ccc/internal/ccc/testdata/oracle/artifact.jsonl
 61	0	ccc/internal/ccc/testdata/oracle/conversation.json
 22	0	ccc/internal/ccc/testdata/oracle/receipt.json
-22	0	docs/decisions/OPEN-QUESTIONS.md
+30	0	docs/decisions/OPEN-QUESTIONS.md
 31	0	docs/evidence/0009a-citations.tsv
-238	0	docs/evidence/0009a-native-oracle-v3.md
+242	0	docs/evidence/0009a-native-oracle-v3.md
 47	40	docs/goals/0009a-native-oracle.md
 1	1	docs/goals/README.md
-20	0	docs/plans/0009-decomposition.md
+23	2	docs/plans/0009-decomposition.md
 73	0	docs/plans/0009a-native-oracle-v3.md
 4	0	docs/plans/0009a-native-oracle.md
+2	3	docs/plans/0009b-source-binding.md
+2	3	docs/plans/0009c-selection-closure.md
+2	3	docs/plans/0009d-codex-lowering.md
 ```
 
 - **Go: 462 added, 20 deleted, net 442** against the ≤350 aim — **over by 92**; fix round 1's own share
   is 98 added / 34 deleted (net 64) and fix round 2's is 47/6 (net 41). Nothing outside
   `ccc/internal/ccc/`: `codex_target.go` carries no diff.
 - **Prose and docs as the budget enumerates them** (goal file, plans, evidence, citations; fix round 1's own
-  share is 30): 47 + 4 + 20 + 73 + 1 + 31 + 238 = **414 added**, **over the ≤400 aim by 14**. Beyond the
-  clauses' list sit three disclosed edits: `docs/goals/README.md`'s status row,
-  `docs/plans/0009a-native-oracle.md`'s superseded pointer, and the 22-line `Q-0009a-v3-oracle-scope`
-  entry in `docs/decisions/OPEN-QUESTIONS.md`.
+  share is 30): 47 + 4 + 23 + 73 + 2 + 2 + 2 + 1 + 31 + 242 = **427 added**, **over the ≤400 aim by 27**.
+  Beyond the clauses' list sit three disclosed edits: `docs/goals/README.md`'s status row,
+  `docs/plans/0009a-native-oracle.md`'s superseded pointer, and the 30-line `Q-0009a-v3-oracle-scope` +
+  `Q-0009a-v3-oracle-lock` entries in `docs/decisions/OPEN-QUESTIONS.md`.
 - The frozen expectation is 93 fixture lines (10 of them the artifact's own JSONL records), deliverable 3
   rather than prose.
 
