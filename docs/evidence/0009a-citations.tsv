@@ -16,8 +16,8 @@
 # scripts/gate-targets.txt covers):
 #   D3 — the mutation probes are run from the operator's side (broken → the named test fails; restored →
 #          byte-identical) and recorded in docs/evidence/0009a-native-oracle-v3.md, not re-derived by a test.
-#   D5 — a statement of where the freeze is read (the goal file, docs/plans/0009-decomposition.md, and
-#          oracle_test.go's own header): nothing to run.
+#   D5 — a statement of where the freeze is read (the goal file and docs/plans/0009-decomposition.md):
+#          nothing to run.
 #   B1 — "no behavioural change to the writer": D1's row is the evidence (the writer's bytes for the fixture
 #          are the frozen artifact byte for byte) and the writer's own suites are the gate's `test` step;
 #          this increment's diff carries no writer edit.

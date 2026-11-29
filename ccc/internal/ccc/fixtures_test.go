@@ -96,9 +96,6 @@ func growthRoot(t *testing.T) string {
 	return root
 }
 
-// oracleRoot is the committed conversion oracle tree: the conversation fixture, the artifact one
-// conversion produced for it, and the receipt of that artifact's container facts. The frozen test
-// (oracle_test.go) judges the writer against it, and the same generator writes it.
 func oracleRoot(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("testdata", "oracle"))
@@ -188,14 +185,13 @@ func hashTree(t *testing.T, root string) map[string]string {
 
 // TestFixturesMatchTheirGenerator pins that the committed fixtures — the growth fragments a test or the
 // native check appends to a *copy* of one, and the frozen conversion oracle — are exactly what the
-// committed generator writes, so the bytes in testdata cannot drift from the shape their comments
+// committed generators write, so the bytes in testdata cannot drift from the shape their comments
 // describe.
 //
-// The generator writes the fixtures and growth fragments on every run and the frozen oracle only with
-// `-write-oracle`, and the roots of every tree it writes are therefore named here: their defaults are
-// relative to the working directory (the repository root, which is where the documented invocation runs
-// from), while a test's working directory is this package, so a root left to its default would land
-// under `internal/ccc/internal/…` instead of the committed tree.
+// Every root is named here: the generators' defaults are relative to the working directory (the
+// repository root, which is where the documented invocations run from), while a test's working directory
+// is this package, so a root left to its default would land under `internal/ccc/internal/…` instead of
+// the committed tree.
 func TestFixturesMatchTheirGenerator(t *testing.T) {
 	trees := []struct{ name, committed, generated, mismatch string }{
 		{"fixtures", fixtureRoot(t), "fixtures", "re-run `go run ./internal/ccc/fixturegen`"},
@@ -212,27 +208,19 @@ func TestFixturesMatchTheirGenerator(t *testing.T) {
 	regenerated := t.TempDir()
 	cmd := exec.Command("go", "run", "./fixturegen",
 		"-root", filepath.Join(regenerated, "fixtures"),
-		"-growth-root", filepath.Join(regenerated, "growth"),
-		"-oracle-root", filepath.Join(regenerated, "oracle"),
-		"-write-oracle")
+		"-growth-root", filepath.Join(regenerated, "growth"))
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("running fixturegen: %v\n%s", err, output)
 	}
-	// A run that does not ask for the frozen tree writes no oracle tree at all: the baseline is written
-	// only by a caller who names the act.
-	defaults := t.TempDir()
-	cmd = exec.Command("go", "run", "./fixturegen",
-		"-root", filepath.Join(defaults, "fixtures"),
-		"-growth-root", filepath.Join(defaults, "growth"),
-		"-oracle-root", filepath.Join(defaults, "oracle"))
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("running fixturegen without -write-oracle: %v\n%s", err, output)
-	}
-	if _, statErr := os.Stat(filepath.Join(defaults, "oracle")); statErr == nil {
-		t.Errorf("the default fixturegen run wrote the frozen oracle tree")
+	if _, statErr := os.Stat(filepath.Join(regenerated, "oracle")); statErr == nil {
+		t.Errorf("the fixturegen run wrote the frozen oracle tree")
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
-		t.Fatalf("statting the default run's oracle root: %v", statErr)
+		t.Fatalf("statting the fixturegen run's oracle root: %v", statErr)
+	}
+	cmd = exec.Command("go", "run", "./oraclegen", "-root", filepath.Join(regenerated, "oracle"))
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("running oraclegen: %v\n%s", err, output)
 	}
 	for _, tree := range trees {
 		generated := hashTree(t, filepath.Join(regenerated, tree.generated))
@@ -242,7 +230,7 @@ func TestFixturesMatchTheirGenerator(t *testing.T) {
 		}
 		for path, sum := range committed[tree.name] {
 			if generated[path] != sum {
-				t.Errorf("%s: %s differs from what fixturegen writes; %s", tree.name, path, tree.mismatch)
+				t.Errorf("%s: %s differs from what its generator writes; %s", tree.name, path, tree.mismatch)
 			}
 		}
 		// The whole mapping is compared, not its length: a rewrite of a committed file during the case

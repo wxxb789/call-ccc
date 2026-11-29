@@ -9,51 +9,58 @@ not a base and contributed no file to this tree.
 
 Review fix round 1 (2026-11-29) re-derived §1–§3, §5 and §6 on the fixed tree; review fix round 2 re-derived
 §2, §3 (every probe re-run; P12/P13 added), §5 and §6 on the final tree and updated §1's test description
-and line count. §4 is the increment's own measured run (neither fix round touches a file it exercises).
+and line count. §4 is the increment's own measured run (neither fix round touches a file it exercises). The
+consolidation round (2026-11-29) split the generator — `internal/ccc/oraclegen` now produces the frozen tree
+and `internal/ccc/fixturegen` is back to its cgo-free base — stripped the increment's comments down to the
+permitted lines, and re-derived §1, §2, §5 and §6 plus the one re-run probe in §3 on the final tree.
 Host-specific path prefixes in the transcripts are replaced by labeled placeholders — `<worktree>`,
 `<codex-install>`, `<go-install>`, `<host-config>`, `<scratch-home>`, `<pin-cache>`; nothing else was
 altered, and every count, exit code and SHA-256 is as measured.
 
 ## 1. The frozen tree and its one producer
 
-- `ccc/internal/ccc/oracle_test.go` — the D1/D2 test (240 lines), read-only for the rest of goal 0009: it
+- `ccc/internal/ccc/oracle_test.go` — the D1/D2 test (210 lines), read-only for the rest of goal 0009: it
   anchors the raw byte count before pinning, fails a declared turn identity it could not substitute, and
   normalizes a declared identity only where it is the canonical UUID v7 spelling the writer states.
-- `ccc/internal/ccc/testdata/oracle/conversation.json` — the committed conversation fixture (61 lines).
+- `ccc/internal/ccc/testdata/oracle/conversation.json` — the committed conversation fixture (61 lines),
+  sha256 `c54921d9e984fd5c704e3f2e7cfc50f64dc6dcd2ce67809fd89753aadc636cb9`.
 - `ccc/internal/ccc/testdata/oracle/artifact.jsonl` — the frozen artifact: 10 whole JSONL lines, 2091 bytes,
   sha256 `bcf0d1f71426116687cb7ae0bbc94389126cb8ff86e95b370968d835e3fff9b4`.
 - `ccc/internal/ccc/testdata/oracle/receipt.json` — the frozen expectation: the replay inputs and the
   container anchors, sha256 `9ff4e81c41c1209b15b0792a166641112c476200bed36589b6eb8faf0ec26d57`.
-- Producer and pin: `internal/ccc/fixturegen -write-oracle` writes the tree (`oracleFiles()` calls
-  `ConvertToCodexRollout` and digests what it wrote); a default run writes the fixtures and growth fragments
-  only and prints `untouched internal/ccc/testdata/oracle (pass -write-oracle to write the frozen tree)`.
-  `TestFixturesMatchTheirGenerator` re-runs the generator with `-write-oracle` and compares the tree's
-  hashes; its oracle mismatch message names no command that rewrites the baseline, so a moved writer byte is
-  reported, not regenerated away.
-- Reproducibility, measured from `ccc/` in fix round 1: two runs of
-  `go run ./internal/ccc/fixturegen -root <tmp>/fixtures -growth-root <tmp>/growth -oracle-root <tmp>/oracle -write-oracle`
-  (exit 0 each) diffed byte-identical (`diff -r`, exit 0), and a run with
-  `-write-oracle -oracle-root internal/ccc/testdata/oracle` reproduced the committed tree byte-identically
-  (`sha256sum` of its three files before and after identical, exit 0).
+- Producer and pin: `internal/ccc/oraclegen` is the tree's only producer (`oracleFiles()` calls
+  `ConvertToCodexRollout` and digests what it wrote) — a command of its own, so `internal/ccc/fixturegen`
+  (fixtures and growth fragments only) no longer imports the continuation package and keeps its cgo-free
+  build, and a host without a C compiler can regenerate the fixtures again. `TestFixturesMatchTheirGenerator`
+  runs `fixturegen` into a scratch root, asserts no oracle tree appeared there, then runs `oraclegen` into it
+  and compares all three trees' hashes; its oracle mismatch message names no command that rewrites the
+  baseline, so a moved writer byte is reported, not regenerated away.
+- Reproducibility, re-derived in the consolidation round (2026-11-29) from `ccc/`: two runs of
+  `go run ./internal/ccc/oraclegen -root <tmp>/oracle` (exit 0 each) diffed byte-identical (`diff -r`,
+  exit 0), and a run into a scratch root reproduced the committed tree byte-identically (`diff -r` against
+  `internal/ccc/testdata/oracle`, exit 0; `sha256sum` of its three files equal to the values above).
 - The one member the artifact cannot hold as written: a turn identity is generated fresh (uuid v7) by every
   conversion — measured, two runs differed only in the `turn_context` line's `turn_id`. The artifact pins it
   to the value the receipt names (`00000000-0000-7000-8000-000000000000`); every other byte is the writer's.
 
 ## 2. D1/D2 — the named test, green
 
+Re-derived in the consolidation round (2026-11-29) on the final tree:
+
 ```
 $ cd ccc && go test -count=1 -run '^TestCodexContainerFactsMatchTheFrozenReceipt$' ./internal/ccc/
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.022s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.024s
 
 $ cd ccc && go test -count=1 -run '^(TestCodexContainerFactsMatchTheFrozenReceipt|TestFixturesMatchTheirGenerator)$' ./internal/ccc/
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.461s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	1.465s
 
 $ cd ccc && go test -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	6.081s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	16.318s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	13.251s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	27.691s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	0.925s
+?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	1.832s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
 ```
 
@@ -64,14 +71,17 @@ tag the gate's own flags carry, and the tagged run is the one that decides.
 
 Method: each probe inserts one or two lines before `return rollout, nil` in
 `ccc/internal/ccc/codex_target.go` (P10, P12 and P13 one line of `startTurn`, P8/P9 one byte of a frozen
-file, G1 is the generator itself), runs the named test, then restores from a snapshot taken before the
+file, G1 is the command split itself), runs the named test, then restores from a snapshot taken before the
 series and proves the restore with sha256. Baseline hashes: writer `bcbc99978a46601253ba396b29f2b2e0786c9b3fba3c2e4a82d9c3310739d17c`,
 receipt `9ff4e81c41c1209b15b0792a166641112c476200bed36589b6eb8faf0ec26d57`, artifact
 `bcf0d1f71426116687cb7ae0bbc94389126cb8ff86e95b370968d835e3fff9b4`. Every restore printed `…: OK` in
 `sha256sum -c`, every probe left `git status --short` holding only this increment's own files, and the named
-test ran `ok` again after the series. Fix round 2 re-ran every probe against the final tree; the failing
-assertions below are each run's output at the final test's line numbers, 64-hex digests shortened to their
-first 12 digits and marked `…`.
+test ran `ok` again after the series. Fix round 2 re-ran every probe against its then-final tree; the failing
+assertions below are each run's output at fix round 2's revision of `oracle_test.go` (240 lines, its comment
+block included), 64-hex digests shortened to their first 12 digits and marked `…`. The consolidation round
+(2026-11-29) moved the oracle write into `internal/ccc/oraclegen`, which is what G1's row now records, and
+stripped the test file's comments, which moved those line numbers without touching an assertion; its one
+re-run probe (P10) is recorded after the table.
 
 | probe | clause | mutation | observed (failing assertions, as printed) |
 | --- | --- | --- | --- |
@@ -88,7 +98,7 @@ first 12 digits and marked `…`.
 | P11 | D1 a declared identity the pin could not substitute fails (fix round 1) | `payload.turn_id` rewritten to a 38-digit number (same length) | `oracle_test.go:189: line(s) [2] carry a turn identity the pin did not substitute`; `oracle_test.go:192: the conversion substituted 0 turn identity(ies), the frozen artifact holds 1` |
 | P12 | D1 a same-width identity is normalized only in the canonical UUID v7 shape (fix round 2) | `startTurn`: `turnID = id.String()[:35] + "x"` (36 bytes, one non-hex character) | `oracle_test.go:186: declared turn identity line 2: "01a226e0-bca3-7dcf-8387-62edf1816e2x" is not the canonical UUID v7 spelling the writer states it produces: 36-character 8-4-4-4-12 lowercase hex with hyphens, version nibble 7, variant nibble in [89ab]`; `oracle_test.go:192: the conversion substituted 0 turn identity(ies), the frozen artifact holds 1` — the raw byte count matched (2091, no `oracle_test.go:182` failure), and this same mutation prints `ok` against `b4b217d`'s test (control below) |
 | P13 | D1 a fresh valid v7 identity still normalizes (fix round 2) | `startTurn`: the generated identity replaced by the fixed valid v7 `0198c3f4-5a6b-7c8d-ae0f-1a2b3c4d5e6f` (variant nibble `a`) | `ok` (exit 0) — the fresh identity is normalized to the pinned value and every anchor passes |
-| G1 | the frozen oracle is written only when asked (fix round 1) | none: a default `go run ./internal/ccc/fixturegen` from `ccc/` | exit 0; prints `untouched internal/ccc/testdata/oracle (pass -write-oracle to write the frozen tree)`; the oracle tree's three sha256 values unchanged; the fixtures/growth rewrite left `git status --short` at this increment's own files |
+| G1 | the frozen oracle is written only by its own command (consolidation) | none: `go run ./internal/ccc/fixturegen -root <tmp>/fixtures -growth-root <tmp>/growth` from `ccc/` | exit 0; the run creates `fixtures/` and `growth/` under the root it was given and no oracle tree under it; the committed oracle tree's three sha256 values unchanged |
 
 Controls: with `71754ed`'s test (the revision before fix round 1) in place and the same one-character-identity
 mutation, the named test printed `ok` (exit 0) — the shorter identity was normalized back to the pinned value
@@ -96,6 +106,15 @@ and every anchor passed; with `b4b217d`'s test (the revision before this round) 
 printed `ok` (exit 0) again — the 36-byte non-hex identity was normalized away, the raw byte count matched
 and every anchor passed. Both swapped-in test files were restored byte-identically afterwards, as every
 probe's restore was.
+
+Consolidation round (2026-11-29): the same one-character-identity mutation, re-run against the
+comment-stripped test, printed `oracle_test.go:151: the writer's raw output holds 2056 byte(s), the receipt
+states 2091`; `oracle_test.go:156: declared turn identity line 2: "0" is not the canonical UUID v7 spelling
+the writer states it produces: 36-character 8-4-4-4-12 lowercase hex with hyphens, version nibble 7,
+variant nibble in [89ab]`; `oracle_test.go:162: the conversion substituted 0 turn identity(ies), the frozen
+artifact holds 1` (the same three failures the table records, at the moved line numbers; the shorter artifact
+also fails its own byte/hash anchors) — and `codex_target.go` was restored byte-identically (`sha256sum -c`
+printed `OK` against the baseline hash above, and the named test ran `ok` again).
 
 ## 4. D4 — the unflagged Codex acceptance, unchanged
 
@@ -178,39 +197,40 @@ requested by `--resume-prompt`/`--repeat-resume-prompt`.
 $ python3 scripts/gate.py
 gate: <worktree>
 gate: go=<go-install>/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3625 file(s) gofmt-clean
+  PASS     gofmt       3626 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at <pin-cache>/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> <pin-cache>/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
-  PASS     selftest    Ran 489 tests in 11.418s (rc=0)
-  PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5777 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
+  PASS     selftest    Ran 489 tests in 11.618s (rc=0)
+  PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5778 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified
-  PASS     secrets     no leaks found in 204 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     secrets     no leaks found in 205 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS
 gate-exit=0
 ```
 
-Re-run on the final tree (fix round 2): every step PASS, exit 0 — the required `parity`, `citations` and
-`selftest` included; `portability` ran against the pin (network was available) rather than skipping. The
-`test` step is the same whole module whose tagged run §2 quotes. Re-run after the prose-only closure
-(2026-11-29): every step PASS again on the final tree, exit 0.
+Re-run in the consolidation round (2026-11-29) on the consolidated tree: every step PASS, exit 0 — the
+required `parity`, `citations` and `selftest` included; `portability` ran against the pin (network was
+available) rather than skipping. The `test` step is the same whole module whose tagged run §2 quotes; the
+earlier rounds' runs recorded the same steps on their trees.
 
 ## 6. LOC
 
-Re-derived after the prose-only closure round (2026-11-29) on the final tree, uncommitted changes included;
-`git diff --numstat origin/main` (the increment, both fix rounds and the closure):
+Re-derived in the consolidation round (2026-11-29) on the final tree, uncommitted changes included;
+`git diff --numstat origin/main` (the increment, both fix rounds, the closure and the consolidation;
+`ccc/internal/ccc/oraclegen/main.go` is intent-to-add, so the numstat lists it):
 
 ```
-173	7	ccc/internal/ccc/fixturegen/main.go
-49	13	ccc/internal/ccc/fixtures_test.go
-240	0	ccc/internal/ccc/oracle_test.go
+36	12	ccc/internal/ccc/fixtures_test.go
+210	0	ccc/internal/ccc/oracle_test.go
+173	0	ccc/internal/ccc/oraclegen/main.go
 10	0	ccc/internal/ccc/testdata/oracle/artifact.jsonl
 61	0	ccc/internal/ccc/testdata/oracle/conversation.json
 22	0	ccc/internal/ccc/testdata/oracle/receipt.json
 30	0	docs/decisions/OPEN-QUESTIONS.md
 31	0	docs/evidence/0009a-citations.tsv
-242	0	docs/evidence/0009a-native-oracle-v3.md
+260	0	docs/evidence/0009a-native-oracle-v3.md
 47	40	docs/goals/0009a-native-oracle.md
 1	1	docs/goals/README.md
 23	2	docs/plans/0009-decomposition.md
@@ -221,14 +241,12 @@ Re-derived after the prose-only closure round (2026-11-29) on the final tree, un
 2	3	docs/plans/0009d-codex-lowering.md
 ```
 
-- **Go: 462 added, 20 deleted, net 442** against the ≤350 aim — **over by 92**; fix round 1's own share
-  is 98 added / 34 deleted (net 64) and fix round 2's is 47/6 (net 41). Nothing outside
-  `ccc/internal/ccc/`: `codex_target.go` carries no diff.
-- **Prose and docs as the budget enumerates them** (goal file, plans, evidence, citations; fix round 1's own
-  share is 30): 47 + 4 + 23 + 73 + 2 + 2 + 2 + 1 + 31 + 242 = **427 added**, **over the ≤400 aim by 27**.
-  Beyond the clauses' list sit three disclosed edits: `docs/goals/README.md`'s status row,
-  `docs/plans/0009a-native-oracle.md`'s superseded pointer, and the 30-line `Q-0009a-v3-oracle-scope` +
-  `Q-0009a-v3-oracle-lock` entries in `docs/decisions/OPEN-QUESTIONS.md`.
+- **Totals: 17 files, +987/−64.** The Go side is every `ccc/**` row; the prose and docs side is every
+  `docs/**` row — the budget's enumeration names a subset of the latter, and the rows outside it are
+  `docs/goals/README.md`, `docs/plans/0009a-native-oracle.md` and `docs/decisions/OPEN-QUESTIONS.md`.
+  Both aims are overrun: the Go side adds 512 and nets 500 against the ≤350 aim, the prose side adds 475
+  and nets 423 against the ≤400 aim; the delta is fix-round and consolidation cost.
+- Nothing outside `ccc/internal/ccc/` on the Go side: `codex_target.go` carries no diff.
 - The frozen expectation is 93 fixture lines (10 of them the artifact's own JSONL records), deliverable 3
   rather than prose.
 

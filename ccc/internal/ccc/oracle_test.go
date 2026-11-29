@@ -13,13 +13,6 @@ import (
 	"unicode/utf8"
 )
 
-// This file is the goal-0009 oracle: it and the frozen tree it reads (testdata/oracle/) are read-only
-// for the rest of the goal. The oracle lock (docs/plans/0009-decomposition.md) blocks a fix round that
-// moves them alongside production code -- if the judge must change to pass, that is an escalation.
-
-// oracleReceipt is the frozen expectation beside the artifact: the inputs the conversion is replayed
-// with, then the container facts of the bytes they produce. It is written by internal/ccc/fixturegen
-// from one call of the writer; this test never re-derives a field of it from the writer.
 type oracleReceipt struct {
 	ConversationSHA256 string   `json:"conversation_sha256"`
 	SessionID          string   `json:"session_id"`
@@ -32,7 +25,6 @@ type oracleReceipt struct {
 	LineSHA256         []string `json:"line_sha256"`
 }
 
-// readOracleFile reads one committed file of the frozen oracle tree.
 func readOracleFile(t *testing.T, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "oracle", name))
@@ -42,15 +34,11 @@ func readOracleFile(t *testing.T, name string) []byte {
 	return data
 }
 
-// oracleDigest is the digest every oracle anchor is stated as.
 func oracleDigest(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-// canonicalTurnID reports whether id is the canonical UUID v7 spelling the writer states a generated
-// turn identity takes: 8-4-4-4-12 lowercase hex with hyphens, version nibble 7, variant nibble in
-// [89ab].
 func canonicalTurnID(id string) bool {
 	if len(id) != 36 {
 		return false
@@ -78,11 +66,6 @@ func canonicalTurnID(id string) bool {
 	return true
 }
 
-// pinGeneratedTurnIDs rewrites each payload.turn_id member of the writer's output to the pinned value,
-// leaving every other byte as written (a turn's identity is fresh, uuid.NewV7, on every conversion). It
-// returns the rewritten bytes, the identities substituted, the 1-based lines whose declared identity it
-// did not substitute, and the declared identities whose shape is not the canonical UUID v7 spelling the
-// writer states it produces -- none of which may travel as a frozen line or be normalized away.
 func pinGeneratedTurnIDs(data []byte, pinned string) ([]byte, int, []int, []string) {
 	lines := bytes.SplitAfter(data, []byte("\n"))
 	substituted := 0
@@ -120,7 +103,6 @@ func pinGeneratedTurnIDs(data []byte, pinned string) ([]byte, int, []int, []stri
 	return bytes.Join(lines, nil), substituted, unsubstituted, malformed
 }
 
-// pinnedTurnIDs counts the frozen artifact's lines whose payload.turn_id is the pinned value.
 func pinnedTurnIDs(data []byte, pinned string) int {
 	count := 0
 	for _, line := range bytes.SplitAfter(data, []byte("\n")) {
@@ -136,15 +118,6 @@ func pinnedTurnIDs(data []byte, pinned string) int {
 	return count
 }
 
-// TestCodexContainerFactsMatchTheFrozenReceipt pins the container fact of the Codex artifact with one
-// Go producer, over the bytes ConvertToCodexRollout returns for the committed conversation fixture
-// (testdata/oracle/conversation.json): valid UTF-8, whole LF-terminated JSONL lines, no CR, no trailing
-// partial line, no empty trailing element, one JSON object per line, and the frozen byte count,
-// whole-file SHA-256 and per-line SHA-256 anchors.
-//
-// The expectation is data, never a second reading of the writer: testdata/oracle/artifact.jsonl is what
-// one conversion produced, and the receipt states the inputs to replay it with and the anchors to check
-// it against. A writer change turns this red, and so does a change to the frozen tree alone.
 func TestCodexContainerFactsMatchTheFrozenReceipt(t *testing.T) {
 	conversationBytes := readOracleFile(t, "conversation.json")
 	artifact := readOracleFile(t, "artifact.jsonl")
@@ -174,13 +147,10 @@ func TestCodexContainerFactsMatchTheFrozenReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("converting the committed conversation fixture: %v", err)
 	}
-	// The receipt's raw byte count is checked before any normalization can hide a moved byte: the pinned
-	// identity is the same width as a generated one, so raw output of any other length has moved
-	// something the frozen tree does not hold, and a same-width identity is normalized only where its
-	// shape is the canonical UUID v7 spelling the writer states.
 	if len(rollout.Data) != receipt.ArtifactBytes {
 		t.Errorf("the writer's raw output holds %d byte(s), the receipt states %d", len(rollout.Data), receipt.ArtifactBytes)
 	}
+	// A generated turn identity is a fresh uuid v7 on every conversion, so it cannot be frozen; the pin rewrites it.
 	data, substituted, unsubstituted, malformed := pinGeneratedTurnIDs(rollout.Data, receipt.PinnedTurnID)
 	for _, identity := range malformed {
 		t.Errorf("declared turn identity %s is not the canonical UUID v7 spelling the writer states it produces: 36-character 8-4-4-4-12 lowercase hex with hyphens, version nibble 7, variant nibble in [89ab]", identity)

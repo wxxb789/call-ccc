@@ -24,9 +24,10 @@ artifact itself is produced, and nothing else is built.
   the writer produced for the fixture and `testdata/oracle/receipt.json` holds the replay inputs
   (session id, instant, provider) and the container anchors. The test replays the frozen conversion and
   compares the writer's bytes against the committed files; it derives no expectation from the writer.
-- **The frozen data is reproducible**: `internal/ccc/fixturegen` writes the whole oracle tree (it calls the
-  writer for the artifact and digests what it wrote), and the existing generator pin test
-  (`TestFixturesMatchTheirGenerator`) covers the tree, so the committed bytes have one documented origin.
+- **The frozen data is reproducible**: `internal/ccc/oraclegen` — a command of its own, so `fixturegen`
+  keeps its cgo-free build — writes the whole oracle tree (it calls the writer for the artifact and digests
+  what it wrote), and the existing generator pin test (`TestFixturesMatchTheirGenerator`) re-runs it into a
+  scratch root and covers the tree, so the committed bytes have one documented origin.
 - **The oracle lock now names the Go file** (owner instrument, `docs/plans/0009-decomposition.md`): a round
   that moves `ccc/internal/ccc/oracle_test.go` or its frozen expectation alongside production code blocks
   the series.
@@ -47,16 +48,15 @@ of the writer file before and after.
 
 ## Budget
 
-The dispatch's aim: ≤350 lines of net-new Go (the test and the fixturegen extension); ≤400 lines of net-new
+The dispatch's aim: ≤350 lines of net-new Go (the test and the oracle writer); ≤400 lines of net-new
 prose and docs (goal, this plan, evidence, citations); nothing outside `ccc/internal/ccc/` plus this
 increment's own plan/evidence/citations files and the goal file; **zero Python changes** (this branch's base
 has nothing to delete). The aim was dispatch-side, not a measured estimate; the honest increment does not
 fit it, and the owner kept the increment and accepted the overrun (2026-11-29, decision option 1).
 
-Measured on the final tree, uncommitted changes included (`git diff --numstat origin/main`): 14 files,
-+991/−61 — the Go side +462/−20 = 442 net, **over the ≤350 aim by 92**, the prose and docs side 414 added,
-**over the ≤400 aim by 14**. The delta is fix-round cost: fix round 1 added 98/34 (net 64) of the Go side,
-fix round 2 added 47/6 (net 41), stating this finding and re-deriving the probe record against the test.
+Measured on the final tree, uncommitted changes included: the file-by-file `git diff --numstat origin/main`
+table and the totals are stated once, in [`docs/evidence/0009a-native-oracle-v3.md`](../evidence/0009a-native-oracle-v3.md)
+§6. Both aims were overrun; the delta is fix-round and consolidation cost, not a dispatch estimate error.
 
 ## Stage order
 
@@ -69,5 +69,5 @@ One thing the plan did not foresee: a conversion's turn identity is generated fr
 call, so the artifact is **not** byte-reproducible as written — measured: two generator runs differed in
 exactly the `turn_context` line's `turn_id`. The frozen artifact therefore pins that one member to a fixed
 value named in the receipt, while every other byte is the writer's own; the test pins the writer's fresh
-identity the same way before comparing. This is disclosed in the goal's "What is frozen" and in the test
-file, not hidden.
+identity the same way before comparing. This is disclosed in the goal's "What is frozen" and in the
+receipt's pinned value, not hidden.
