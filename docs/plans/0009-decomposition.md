@@ -63,3 +63,15 @@ Replace the single byte rule with four measurements, keeping the **verdict seman
   separate the two non-contractive runs from the nine that converged.
 - Goal **0009** itself is no longer a runnable id; it survives as the umbrella contract. The route fan-out
   (0018–0021) now depends on **0009d**.
+
+## v3 re-cut of A2-1 (2026-11-29)
+
+A2-1's first two attempts were closed unmerged (PR #19, 16 rounds; PR #22, 10 rounds, +6,147/−293, 0 lines
+of Go product change, head `archive/0009a-native-oracle-v2-r12b`). The operator's cross-family consult —
+verified claim by claim in the adjudication — classified the design as an **abstraction-boundary failure
+with an unbounded bound**; its prescribed fork is adopted here (plan: [`0009a-native-oracle-v3.md`](0009a-native-oracle-v3.md)).
+The Codex **container fact** is now one gate-runnable Go test over `ConvertToCodexRollout`'s bytes for a
+committed conversation fixture (`ccc/internal/ccc/oracle_test.go` against the frozen
+`ccc/internal/ccc/testdata/oracle/`): no Python module, no mutation DSL, no private JSON dialect, no
+host-contract lint, no nested self-running suite, no prose ledger. **The oracle lock now names that Go
+test** and its frozen expectation: a round that moves them alongside production code blocks the series.

@@ -96,6 +96,21 @@ func growthRoot(t *testing.T) string {
 	return root
 }
 
+// oracleRoot is the committed conversion oracle tree: the conversation fixture, the artifact one
+// conversion produced for it, and the receipt of that artifact's container facts. The frozen test
+// (oracle_test.go) judges the writer against it, and the same generator writes it.
+func oracleRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.Abs(filepath.Join("testdata", "oracle"))
+	if err != nil {
+		t.Fatalf("resolving the oracle root: %v", err)
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("oracle root %s: %v", root, err)
+	}
+	return root
+}
+
 // growthFragment is one committed growth fragment's bytes.
 func growthFragment(t *testing.T, name string) []byte {
 	t.Helper()
@@ -171,11 +186,12 @@ func hashTree(t *testing.T, root string) map[string]string {
 	return hashes
 }
 
-// TestFixturesMatchTheirGenerator pins that the committed fixtures — and the growth fragments a test or the
-// native check appends to a *copy* of one — are exactly what the committed generator writes, so the bytes
-// in testdata cannot drift from the shape their comments describe.
+// TestFixturesMatchTheirGenerator pins that the committed fixtures — the growth fragments a test or the
+// native check appends to a *copy* of one, and the frozen conversion oracle — are exactly what the
+// committed generator writes, so the bytes in testdata cannot drift from the shape their comments
+// describe.
 //
-// The generator writes both trees in one run, and both of its roots are therefore named here: their
+// The generator writes all three trees in one run, and their roots are therefore named here: their
 // defaults are relative to the working directory (the repository root, which is where the documented
 // invocation runs from), while a test's working directory is this package, so a root left to its default
 // would land under `internal/ccc/internal/…` instead of the committed tree.
@@ -183,6 +199,7 @@ func TestFixturesMatchTheirGenerator(t *testing.T) {
 	trees := []struct{ name, committed, generated string }{
 		{"fixtures", fixtureRoot(t), "fixtures"},
 		{"growth fragments", growthRoot(t), "growth"},
+		{"frozen conversion oracle", oracleRoot(t), "oracle"},
 	}
 	committed := map[string]map[string]string{}
 	for _, tree := range trees {
@@ -192,7 +209,8 @@ func TestFixturesMatchTheirGenerator(t *testing.T) {
 	regenerated := t.TempDir()
 	cmd := exec.Command("go", "run", "./fixturegen",
 		"-root", filepath.Join(regenerated, "fixtures"),
-		"-growth-root", filepath.Join(regenerated, "growth"))
+		"-growth-root", filepath.Join(regenerated, "growth"),
+		"-oracle-root", filepath.Join(regenerated, "oracle"))
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("running fixturegen: %v\n%s", err, output)

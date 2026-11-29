@@ -12,6 +12,9 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -20,7 +23,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"go.kenn.io/agentsview/ccc/internal/ccc"
+	"go.kenn.io/agentsview/internal/parser"
 	"go.kenn.io/agentsview/internal/testjsonl"
 )
 
@@ -1004,14 +1010,17 @@ func main() {
 		"directory to write the fixtures into (relative to the working directory)")
 	growth := flag.String("growth-root", filepath.Join("internal", "ccc", "testdata", "growth"),
 		"directory to write the growth fragments into (relative to the working directory)")
+	oracle := flag.String("oracle-root", filepath.Join("internal", "ccc", "testdata", "oracle"),
+		"directory to write the frozen conversion oracle into (relative to the working directory)")
 	flag.Parse()
 
-	// Both trees are written in one run, and a caller that names one root without the other gets the other
-	// tree at its *default* root -- which is relative to the working directory, i.e. the committed tree
-	// only when this command runs from the repository root. Every path it wrote is printed below, so a run
-	// into a throw-away tree says where each tree landed.
+	// All three trees are written in one run, and a caller that names one root without the others gets the
+	// others at their *default* roots -- which are relative to the working directory, i.e. the committed
+	// trees only when this command runs from the repository root. Every path it wrote is printed below, so
+	// a run into a throw-away tree says where each tree landed.
 	writeAll(*root, fixtureFiles())
 	writeAll(*growth, growthFiles())
+	writeAll(*oracle, oracleFiles())
 }
 
 // writeAll writes one tree of generated files, creating the directories they need. Both trees are written
@@ -1039,6 +1048,157 @@ func writeAll(root string, files map[string]string) {
 	}
 	for _, path := range paths {
 		fmt.Println("wrote", path)
+	}
+}
+
+// The oracle tree freezes the container facts of one conversion: the conversation document the frozen
+// test replays (internal/ccc/oracle_test.go), the artifact bytes the writer produced for it, and the
+// receipt of that conversion's inputs and container anchors. The test compares the writer against these
+// committed files and this generator is their only origin, so the frozen bytes can be re-derived.
+const (
+	oracleSessionID = "61c7f0aa-3e2d-4b95-8d41-0f6a5c2e9b73"
+	oracleProvider  = "example-provider"
+	oracleSourceID  = "b41c8e07-2d5a-4f39-a6c1-8e07f2b4d915"
+	// oracleTurnID is what the artifact's generated turn identity is pinned to: a turn's identity is
+	// fresh (uuid.NewV7) on every conversion -- measured: two runs differ in exactly that member -- so it
+	// is the one member the artifact cannot hold as written. Every other byte is the writer's own.
+	oracleTurnID = "00000000-0000-7000-8000-000000000000"
+)
+
+// pinGeneratedTurnIDs rewrites each generated turn identity to the pinned value and leaves every other
+// byte of the artifact as written, so the frozen artifact holds a value a later run can reproduce.
+func pinGeneratedTurnIDs(data []byte, pinned string) []byte {
+	lines := bytes.SplitAfter(data, []byte("\n"))
+	for index, line := range lines {
+		var envelope struct {
+			Type    string `json:"type"`
+			Payload struct {
+				TurnID string `json:"turn_id"`
+			} `json:"payload"`
+		}
+		if err := json.Unmarshal(line, &envelope); err != nil ||
+			envelope.Payload.TurnID == "" || envelope.Payload.TurnID == pinned {
+			continue
+		}
+		lines[index] = bytes.Replace(line, []byte(`"`+envelope.Payload.TurnID+`"`), []byte(`"`+pinned+`"`), 1)
+	}
+	return bytes.Join(lines, nil)
+}
+
+// oracleReceipt is the frozen expectation of one conversion in the shape the container test reads it:
+// the inputs the conversion is replayed with, then the artifact's own container facts.
+type oracleReceipt struct {
+	ConversationSHA256 string   `json:"conversation_sha256"`
+	SessionID          string   `json:"session_id"`
+	ConvertedAt        string   `json:"converted_at"`
+	Provider           string   `json:"provider"`
+	PinnedTurnID       string   `json:"pinned_turn_id"`
+	ArtifactBytes      int      `json:"artifact_bytes"`
+	ArtifactLines      int      `json:"artifact_lines"`
+	ArtifactSHA256     string   `json:"artifact_sha256"`
+	LineSHA256         []string `json:"line_sha256"`
+}
+
+// oracleFiles writes the oracle tree. The artifact is one call of the writer under the frozen inputs;
+// the receipt digests what that call returned, each line's anchor being the digest of the line's own
+// bytes with its line feed included, so the expectation and the artifact are written together.
+func oracleFiles() map[string]string {
+	start := time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC)
+	conversation := oracleConversation(start)
+	rollout, err := ccc.ConvertToCodexRollout(conversation, ccc.CodexTargetOptions{
+		SessionID: oracleSessionID,
+		Now:       start,
+		Provider:  oracleProvider,
+	})
+	if err != nil {
+		panic(err)
+	}
+	conversationJSON, err := json.MarshalIndent(conversation, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	conversationJSON = append(conversationJSON, '\n')
+	artifact := pinGeneratedTurnIDs(rollout.Data, oracleTurnID)
+	// A whole-line artifact ends with a line feed, so the split's own last element is the empty text
+	// after it and every other element is one line including its terminator.
+	lines := bytes.SplitAfter(artifact, []byte("\n"))
+	lines = lines[:len(lines)-1]
+	digests := make([]string, 0, len(lines))
+	for _, line := range lines {
+		digests = append(digests, oracleDigest(line))
+	}
+	receipt := oracleReceipt{
+		ConversationSHA256: oracleDigest(conversationJSON),
+		SessionID:          oracleSessionID,
+		ConvertedAt:        start.Format(time.RFC3339Nano),
+		Provider:           oracleProvider,
+		PinnedTurnID:       oracleTurnID,
+		ArtifactBytes:      len(artifact),
+		ArtifactLines:      len(lines),
+		ArtifactSHA256:     oracleDigest(artifact),
+		LineSHA256:         digests,
+	}
+	receiptJSON, err := json.MarshalIndent(receipt, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	receiptJSON = append(receiptJSON, '\n')
+	return map[string]string{
+		"conversation.json": string(conversationJSON),
+		"artifact.jsonl":    string(artifact),
+		"receipt.json":      string(receiptJSON),
+	}
+}
+
+func oracleDigest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// oracleConversation is the document the oracle tree converts: one invented session with a recorded
+// exchange, a tool call answered by its result and two persisted reasoning traces. Dialogue is the text
+// the record itself carries; the roles are the carried reader's own spellings, because the writer
+// recognises a record's role by that value.
+func oracleConversation(start time.Time) ccc.Conversation {
+	at := func(offset int) time.Time { return start.Add(time.Duration(offset) * time.Second) }
+	return ccc.Conversation{
+		Source: ccc.SourceIdentity{
+			Provider:     "claude",
+			Agent:        "Claude Code",
+			SessionID:    oracleSourceID,
+			SourcePath:   "/home/user/code/example-api/.claude/projects/-home-user-code-example-api/" + oracleSourceID + ".jsonl",
+			Cwd:          "/home/user/code/example-api",
+			GitBranch:    "main",
+			GitRemote:    "https://example.invalid/example-api.git",
+			Fingerprint:  "oracle-fixture",
+			FileModified: start,
+		},
+		Fidelity: ccc.Fidelity{ReadFrom: "source"},
+		Messages: []ccc.Message{
+			{Ordinal: 0, Role: string(parser.RoleUser), Timestamp: at(0),
+				Content:  "Summarize the retry policy in internal/retry/policy.go.",
+				Dialogue: "Summarize the retry policy in internal/retry/policy.go."},
+			{Ordinal: 1, Role: string(parser.RoleAssistant), Timestamp: at(1),
+				Content:  "I will read the policy first.\n[Read: internal/retry/policy.go]",
+				Dialogue: "I will read the policy first.",
+				Thinking: "The retry policy lives in internal/retry/policy.go.",
+				ToolCalls: []ccc.ToolCall{{
+					ToolUseID: "toolu_0009a000000000000000001",
+					Name:      "Read",
+					InputJSON: `{"file_path":"internal/retry/policy.go"}`,
+				}}},
+			{Ordinal: 2, Role: string(parser.RoleUser), Timestamp: at(2),
+				ToolResults: []ccc.ToolResult{{
+					ToolUseID:   "toolu_0009a000000000000000001",
+					Timestamp:   at(2),
+					ContentRaw:  `"// policy.go records the retry cap.\nconst maxAttempts = 4\n"`,
+					ContentSize: 58,
+				}}},
+			{Ordinal: 3, Role: string(parser.RoleAssistant), Timestamp: at(3),
+				Content:  "Four attempts with exponential backoff, capped at 30s between attempts.",
+				Dialogue: "Four attempts with exponential backoff, capped at 30s between attempts.",
+				Thinking: "The cap and the backoff window are both in the policy."},
+		},
 	}
 }
 

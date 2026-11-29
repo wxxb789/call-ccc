@@ -1,52 +1,59 @@
-# 0009a — Freeze the native oracle
+# 0009a — Freeze the Codex container fact
 
-**Status:** **Held 2026-11-21 — rescope pending** (owner fork A2: goal 0009 decomposed into four ordered increments — the
-native oracle frozen first, so the verifier can never again be co-mutated with the implementation it judges).
-This file's offline-oracle premise is superseded: the Codex well-formedness judgment belongs to the `codex`
-binary itself, not to a standalone specification this repository freezes and mutates. **The hold is
-operator-enforced** — the dispatcher checks a goal's prerequisites, not the index's status column, and 0003 is
-already accepted, so this status line plus the operator's stand-down are what keep the increment from being
-dispatched. The clauses below are **on record unchanged while the hold stands** — they are **not a live contract**, and the re-scope **replaces** them rather than reactivating them; the increment stays undispatchable until that replacement merges. The two sections the hold supersedes are marked below.
-**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](0009-selective-context.md); the
-decomposition's rationale, the two cross-family consults it came from, and the per-increment proof obligations
-are in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
+**Status:** **Re-cut v3, live (2026-11-29): Go-first.** The goal was held 2026-11-21 pending a re-scope: the
+offline-oracle premise (a standalone Python specification of the Codex format, with hand-constructed
+fixtures and a mutation DSL) is superseded, and the re-cut **replaces** the held clauses rather than
+reactivating them. What is frozen now is the **container fact** of the artifact this build's own writer
+produces, established by one gate-runnable **Go** test (`ccc/internal/ccc/oracle_test.go`) against a
+committed expectation beside it — no Python oracle, no mutation DSL, no prose ledger. The classification
+that prescribed this re-cut (a cross-family consult and the operator's per-claim adjudication) is recorded
+with the decomposition: [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
+**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](0009-selective-context.md);
+the decomposition's rationale and the per-increment proof obligations are in
+[`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md); this increment's plan is
+[`docs/plans/0009a-native-oracle-v3.md`](../plans/0009a-native-oracle-v3.md).
 
 **Prerequisite:** [0003 — Continue a Codex session in Claude Code](archive/0003-codex-to-claude-continuation.md).
 
-## Intended advance *(superseded by the hold above — the re-scope replaces this)*
+## What is frozen
 
-`scripts/codex-native-check.py`'s Codex well-formedness rules become a **standalone, frozen
-specification**: it validates Codex session artifacts — including reduced/selective ones — against
-hand-constructed positive and negative fixtures, with **no Go changes at all** in this increment. Once merged,
-the file is **read-only for the rest of goal 0009**; the conductor's oracle-lock signal enforces that.
+The Codex container fact of one conversion: the byte string `ConvertToCodexRollout` returns for a committed
+conversation fixture, its whole-line JSONL framing, and its byte count and digests.
+`ccc/internal/ccc/oracle_test.go` and the expectation it reads (`ccc/internal/ccc/testdata/oracle/`) are
+read-only for the rest of goal 0009. A conversion's generated turn identity is the one member the frozen
+artifact cannot hold as written — it is generated fresh by every conversion (uuid v7) — so the receipt
+names the fixed value it is pinned to, and every other byte of the artifact is the writer's own.
+
+## Done when
+
+- **D1 — The container fact has one Go producer.** A gate-runnable Go test in `ccc/internal/ccc/`
+  establishes, over the bytes `ConvertToCodexRollout` returns for a committed fixture, every container fact
+  named above (UTF-8; whole LF-terminated JSONL lines; one JSON object per line; byte count; whole-file and
+  per-line SHA-256).
+- **D2 — The expectation is frozen data, not a second reader.** The expected container facts come from a
+  committed artifact/receipt beside the test, and the test compares the writer's own bytes against it.
+- **D3 — Breaking the rule turns the named test red.** Each clause has a mutation that must kill it, probed
+  from the operator's side (broken → the named test fails; restored → byte-identical). The probes and their
+  outcomes are recorded.
+- **D4 — The existing acceptance path is unchanged.** The unflagged Codex acceptance still reports the same
+  verdict, with the command and its verbatim output in the evidence record.
+- **D5 — The freeze is stated where a later lane reads it**, and the reason is mechanical: a fix round that
+  moves this Go test together with production code blocks the series (oracle lock).
 
 ## Bounds
 
-No Go change; nothing outside `scripts/codex-native-check.py`, its tests and synthetic Codex
-fixtures; the existing unflagged Codex acceptance keeps reporting the same verdict.
-
-## Done when *(superseded by the hold above — a re-scope replaces these clauses before dispatch resumes)*
-
-- **D1 — Every oracle rule has its own negative fixture.** Each well-formedness rule is stated over
-  **synthetic Codex JSONL fixtures**, with a mutation that removes the rule and turns its fixture red.
-- **D2 — The oracle needs no knowledge of the source or the selection.** Its input is the **artifact** (plus,
-  at most, an explicit manifest receipt); it never re-derives Claude Code structure or selection semantics
-  from a transcript. A reduced artifact is validated with the source absent from the process.
-- **D3 — The existing acceptance path is unchanged.** The check on the unflagged Codex acceptance still
-  produces the same verdict, and this increment's report says so with the verbatim output.
-- **D4 — The freeze is stated where a later lane reads it**, and the reason is mechanical, not moral: a round
-  that moves this checker together with production code blocks the series (oracle lock).
-
-## Non-scope
-
-Any Go change; the manifest receipt's *producer* (0009c/0009d); the other four target routes.
+No behavioural change to the writer; no change outside `ccc/internal/ccc/` (plus this increment's own
+plan/evidence/citations files and the goal file). Non-scope: any Python check, any harness/gate portability
+work, the other routes, the manifest receipt's producer (0009c/0009d).
 
 ## Acceptance surface
 
-`docs/evidence/0009a-citations.tsv` — discrete decisions plus the Codex native-load check.
+`docs/evidence/0009a-citations.tsv` — one row per clause above that a gate-runnable Go test discharges —
+and `docs/evidence/0009a-native-oracle-v3.md` (the commands with exit codes, the D3 mutation probes, the D4
+verbatim acceptance output, the LOC counts).
 
 ## Stop and report
 
-If the conductor's convergence signal fires, or a source read cannot establish a region a caller named,
-report the gap — do not invent a recovered region or a raised bound. Stop on missing user-only authority or
-irreversible changes; otherwise use reversible defaults and end with evidence paired to every clause above.
+If the honest increment cannot fit its budget, stop and report that instead of growing the surface. Stop on
+missing user-only authority or irreversible changes; otherwise use reversible defaults and end with evidence
+paired to every clause above.

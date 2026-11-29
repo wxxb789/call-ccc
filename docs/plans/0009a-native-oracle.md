@@ -1,5 +1,9 @@
 # Plan — 0009a — Freeze the native oracle
 
+**Superseded 2026-11-29 by the v3 re-cut — [`0009a-native-oracle-v3.md`](0009a-native-oracle-v3.md).**
+This file records the first attempt's plan; the live contract is in
+[`docs/goals/0009a-native-oracle.md`](../goals/0009a-native-oracle.md).
+
 Contract: [`docs/goals/0009a-native-oracle.md`](../goals/0009a-native-oracle.md).
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).

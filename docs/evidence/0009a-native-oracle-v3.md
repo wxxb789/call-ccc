@@ -1,0 +1,210 @@
+# Evidence — 0009a (re-cut v3): the Codex container fact, frozen in Go
+
+Increment branch `feat/0009a-native-oracle-v3`, worktree `~/claw/tasks/2026-11-29/call-ccc-recut/wt/call-ccc`,
+branched from `origin/main` at `5c2b9c2`. Contract:
+[`docs/goals/0009a-native-oracle.md`](../goals/0009a-native-oracle.md); plan:
+[`docs/plans/0009a-native-oracle-v3.md`](../plans/0009a-native-oracle-v3.md). Nothing here is committed; the
+operator does the mechanical git work. The closed v2 attempt (tag `archive/0009a-native-oracle-v2-r12b`) is
+not a base and contributed no file to this tree.
+
+## 1. The frozen tree and its one producer
+
+- `ccc/internal/ccc/oracle_test.go` — the D1/D2 test (159 lines), read-only for the rest of goal 0009.
+- `ccc/internal/ccc/testdata/oracle/conversation.json` — the committed conversation fixture (61 lines).
+- `ccc/internal/ccc/testdata/oracle/artifact.jsonl` — the frozen artifact: 10 whole JSONL lines, 2091 bytes,
+  sha256 `bcf0d1f71426116687cb7ae0bbc94389126cb8ff86e95b370968d835e3fff9b4`.
+- `ccc/internal/ccc/testdata/oracle/receipt.json` — the frozen expectation: the replay inputs and the
+  container anchors, sha256 `9ff4e81c41c1209b15b0792a166641112c476200bed36589b6eb8faf0ec26d57`.
+- Producer and pin: `internal/ccc/fixturegen` writes the tree (`oracleFiles()` calls
+  `ConvertToCodexRollout` and digests what it wrote); `TestFixturesMatchTheirGenerator` re-runs the
+  generator and compares the tree's hashes, so the committed bytes cannot drift from their one origin.
+- Reproducibility, measured from `ccc/`: two runs of
+  `go run ./internal/ccc/fixturegen -root <tmp>/fixtures -growth-root <tmp>/growth -oracle-root <tmp>/oracle`
+  (exit 0) diffed byte-identical (`diff -r`, exit 0), and a run with `-oracle-root internal/ccc/testdata/oracle`
+  reproduced the committed tree (exit 0).
+- The one member the artifact cannot hold as written: a turn identity is generated fresh (uuid v7) by every
+  conversion — measured, two runs differed only in the `turn_context` line's `turn_id`. The artifact pins it
+  to the value the receipt names (`00000000-0000-7000-8000-000000000000`); every other byte is the writer's.
+
+## 2. D1/D2 — the named test, green
+
+```
+$ cd ccc && go test -count=1 -run '^TestCodexContainerFactsMatchTheFrozenReceipt$' ./internal/ccc/
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.023s
+
+$ cd ccc && go test -count=1 -run '^(TestCodexContainerFactsMatchTheFrozenReceipt|TestFixturesMatchTheirGenerator)$' ./internal/ccc/
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.258s
+
+$ cd ccc && go test -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	5.934s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	16.264s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	1.049s
+```
+
+The first full-module run above (without `-tags fts5`) is not quoted: the inherited parity suite needs the
+tag the gate's own flags carry, and the tagged run is the one that decides.
+
+## 3. D3 — mutation probes (run from the operator's side)
+
+Method: each probe inserts one or two lines before `return rollout, nil` in
+`ccc/internal/ccc/codex_target.go` (or edits one byte of a frozen file for P8/P9), runs the named test, then
+restores from a snapshot taken before the series and proves the restore with sha256. Baseline hashes: writer
+`bcbc99978a46601253ba396b29f2b2e0786c9b3fba3c2e4a82d9c3310739d17c`, receipt
+`9ff4e81c41c1209b15b0792a166641112c476200bed36589b6eb8faf0ec26d57`, artifact
+`bcf0d1f71426116687cb7ae0bbc94389126cb8ff86e95b370968d835e3fff9b4`. Every restore printed
+`…: OK` in `sha256sum -c`, and every restored run printed `ok`.
+
+| probe | clause | mutation | observed (failing assertions, verbatim) |
+| --- | --- | --- | --- |
+| P1 | D1 UTF-8 | one byte of a written path replaced with `\xff` (same length) | `oracle_test.go:112: the converted bytes are not valid UTF-8` |
+| P2 | D1 no CR, whole LF lines | every `\n` replaced with `\r\n` | `oracle_test.go:115: the converted bytes hold a CR at offset 385` |
+| P3 | D1 no trailing partial line | the final byte dropped | `oracle_test.go:119: the converted bytes end with a partial line: 223 byte(s) after the last line feed` |
+| P4 | D1 no empty trailing element | one `\n` appended | `oracle_test.go:128: line 11 is not a JSON object: unexpected end of JSON input` |
+| P5 | D1 one JSON object per line | line 1 replaced by a valid JSON array `[]` | `oracle_test.go:128: line 1 is not a JSON object: json: cannot unmarshal array into Go value of type map[string]jsontext.Value` |
+| P6 | D1 byte count, whole-file and per-line anchors | one whole record appended | `oracle_test.go:136: the artifact holds 2115 byte(s), the receipt states 2091`; `:139` whole-file sha256 `5c39ff45…` against the receipt's `bcf0d1f7…` |
+| P7 | D1 whole-file and per-line SHA-256 | same-length in-place flip (`Summarize` → `Summarizf`) | `oracle_test.go:133` differs at byte 691 (2091 byte(s) written, 2091 frozen); `:139` whole-file sha256 `678a5392…` against `bcf0d1f7…`; `:152: line 3's sha256 is 4d36db75…, the receipt states 000dc41b…` |
+| P8 | D2 the expectation is the committed receipt | one hex digit of `artifact_sha256` flipped in `receipt.json` | `oracle_test.go:139: …the receipt states acf0d1f7…`; `:156: the committed artifact is not the bytes the receipt froze: sha256 bcf0d1f7… against acf0d1f7…, 2091 against 2091 byte(s)` |
+| P9 | D2 the artifact is frozen bytes | one byte flipped (`"originator":"ccc"` → `"originator":"ccd"`) | `oracle_test.go:133` differs at byte 200 (2091/2091); `:156: …sha256 980cc69c… against bcf0d1f7…` |
+
+After the series: all three `sha256sum -c` checks OK, `git status --short` lists only this increment's files,
+and the named test ran `ok` again.
+
+## 4. D4 — the unflagged Codex acceptance, unchanged
+
+```
+$ python3 scripts/codex-native-check.py
+repo:        /home/azureuser/claw/tasks/2026-11-29/call-ccc-recut/wt/call-ccc
+codex:       /home/azureuser/.local/share/mise/installs/codex/latest/bin/codex
+codex home:  /home/azureuser/.hermes/cache/scratch/ccc-native-check-0iz60rc4/codex-home
+seeded from: /home/azureuser/.codex/config.toml — copied model; not copied (the throw-away home is not a copy of the host's configuration: it is seeded with the settings that answer the loader's question, never with one that can hold a credential, so a provider whose credential is written there must take it from the environment): [model_providers.tencent-litellm], model_reasoning_effort, plan_mode_reasoning_effort, approvals_reviewer, model_post_turn_compact_threshold_percent, model_auto_compact_token_limit, [projects], [features] and 1 more
+source:      ccc/internal/ccc/testdata/fixtures/claude/-home-user-code-example-api/9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl
+copy:        source/-home-user-code-example-api/9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl (the fixture's bytes; this is what grows)
+growth:      ccc/internal/ccc/testdata/growth/claude-complete-turn.jsonl (489 bytes)
+scratch:     /home/azureuser/.hermes/cache/scratch/ccc-native-check-0iz60rc4
+
+PASS: ccc builds with the flags upstream ships
+PASS: the conversion reports carried evidence and a non-zero loss category — 5 message(s), 1 tool call(s), 31 loss categories
+PASS: the conversion reports the boundary of the source copy it read — boundary={"state": "taken", "detail": "the conversation's own source file, read after the session and before anything was written", "path": "/home/azureuser/.hermes/cache/scratch/ccc-native-check-0iz60rc4/source/-home-user-code-example-api/9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl", "bytes": 2051, "sha256": "2bd510821d4abf83235752eff81e0e9824d0c41b3d2d4b84956d1130992467b6", "read_bytes": 2051, "read_coverage": "size-match", "read_coverage_detail": "the read's own snapshot of this file is 2051 byte(s) and the file holds 2051: the file is the size the read recorded, which is a size match and not a byte-identity check -- the read's own record holds no digest of the bytes it opened, so a same-length replacement of the file after it is not ruled out", "record_offsets": "claimed", "terminated_records_end_bytes": 2051}; 9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl is 2051 bytes, sha256 2bd510821d4abf83…
+PASS: the source copy is unchanged by the conversion — sha256 2bd510821d4abf83…, 2051 bytes, taken before and after
+PASS: the session is installed under the target's own sessions tree — sessions/2026/05/04/rollout-2026-05-04T09-15-00-01a2267a-5328-719b-9aaf-568a802da573.jsonl [hard-link]
+PASS: the target identity is new and is not the source's — 01a2267a-5328-719b-9aaf-568a802da573, not one of the 1 id(s) already in the home
+PASS: the installed file is one JSON object per line — 3928 bytes (the target's own read of it is the load check)
+PASS: the inherited reader reads the installed file back as what was written — ccc inspect codex:01a2267a-5328-719b-9aaf-568a802da573: {"messages": 7, "user_messages": 2, "assistant_messages": 5, "system_messages": 0, "tool_messages": 0, "system_records": 1, "sidechain_messages": 0, "compact_boundaries": 1, "tool_calls": 1, "tool_results": 1}; conversion carried: 2 user message(s), 1 tool call(s), 1 tool result(s), 1 boundary(ies)
+PASS: the target harness's own loader opens the installed session — thread/resume -> 01a2267a-5328-719b-9aaf-568a802da573 [legacy] cwd=/home/user/code/example-api
+
+the target harness's own view of the installed session:
+    thread 01a2267a-5328-719b-9aaf-568a802da573 [legacy] provider=openai
+      turn rollout-2
+        userMessage: Summarize the retry policy in internal/retry/policy.go.
+        agentMessage: I will read the retry policy first.
+        agentMessage: Four attempts with exponential backoff, capped at 30s between attempts.
+      turn rollout-11
+        userMessage: Now check where the backoff cap is configured.
+        agentMessage: The cap is configured in internal/retry/config.go as maxBackoffSeconds.
+PASS: the target's own view lists the converted turns — 5 item(s) in the reply's own turn list
+PASS: the reported resume command selects the installation home — resume_command='CODEX_HOME=/home/azureuser/.hermes/cache/scratch/ccc-native-check-0iz60rc4/codex-home /home/azureuser/.local/share/mise/installs/codex/latest/bin/codex resume 01a2267a-5328-719b-9aaf-568a802da573' exec_resume_command="CODEX_HOME=/home/azureuser/.hermes/cache/scratch/ccc-native-check-0iz60rc4/codex-home /home/azureuser/.local/share/mise/installs/codex/latest/bin/codex exec resume 01a2267a-5328-719b-9aaf-568a802da573 '<prompt>'" environment={'CODEX_HOME': '/home/azureuser/.hermes/cache/scratch/ccc-native-check-0iz60rc4/codex-home'}
+SKIP: a real turn continues from the installed session — not attempted: pass --resume-prompt to run one
+PASS: the source copy still holds the bytes the first conversion read — sha256 2bd510821d4abf83…, 2051 bytes, against the 2bd510821d4abf83…, 2051 bytes taken before the first conversion
+PASS: the source copy grew by exactly the appended turn — 2051 -> 2540 bytes (+489 from ccc/internal/ccc/testdata/growth/claude-complete-turn.jsonl), sha256 e2921e995915855d…
+PASS: the second conversion reports the boundary of the grown source copy — boundary={"state": "taken", "detail": "the conversation's own source file, read after the session and before anything was written", "path": "/home/azureuser/.hermes/cache/scratch/ccc-native-check-0iz60rc4/source/-home-user-code-example-api/9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl", "bytes": 2540, "sha256": "e2921e995915855d41b1b945e847ed751a8e92d9d053ae19e5c05ac19c81a02f", "read_bytes": 2540, "read_coverage": "size-match", "read_coverage_detail": "the read's own snapshot of this file is 2540 byte(s) and the file holds 2540: the file is the size the read recorded, which is a size match and not a byte-identity check -- the read's own record holds no digest of the bytes it opened, so a same-length replacement of the file after it is not ruled out", "record_offsets": "claimed", "terminated_records_end_bytes": 2540}; 9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl is 2540 bytes, sha256 e2921e995915855d…; the first conversion's boundary was {"state": "taken", "detail": "the conversation's own source file, read after the session and before anything was written", "path": "/home/azureuser/.hermes/cache/scratch/ccc-native-check-0iz60rc4/source/-home-user-code-example-api/9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl", "bytes": 2051, "sha256": "2bd510821d4abf83235752eff81e0e9824d0c41b3d2d4b84956d1130992467b6", "read_bytes": 2051, "read_coverage": "size-match", "read_coverage_detail": "the read's own snapshot of this file is 2051 byte(s) and the file holds 2051: the file is the size the read recorded, which is a size match and not a byte-identity check -- the read's own record holds no digest of the bytes it opened, so a same-length replacement of the file after it is not ruled out", "record_offsets": "claimed", "terminated_records_end_bytes": 2051}
+PASS: the second conversion's identity is new, not the source's and not the first session's — 01a2267a-554d-70e4-b2b9-c7fcb237abba at sessions/2026/05/04/rollout-2026-05-04T09-15-00-01a2267a-554d-70e4-b2b9-c7fcb237abba.jsonl
+PASS: the second installed file is one JSON object per line — 4878 bytes
+PASS: the second conversion carries the history the source gained — carried user messages 2 -> 3, assistant messages 3 -> 4; the appended turn's own words are in the second document and not in the first
+PASS: the first conversion's session is unchanged by the second — sha256 71f3c0418620f003… before and after the second conversion
+PASS: the source copy is unchanged by the second conversion — sha256 e2921e995915855d…, 2540 bytes, taken before and after the second conversion
+PASS: the inherited reader reads the second installed file back as what was written — ccc inspect codex:01a2267a-554d-70e4-b2b9-c7fcb237abba: {"messages": 9, "user_messages": 3, "assistant_messages": 6, "system_messages": 0, "tool_messages": 0, "system_records": 1, "sidechain_messages": 0, "compact_boundaries": 1, "tool_calls": 1, "tool_results": 1}; conversion carried: 3 user message(s), 1 tool call(s), 1 tool result(s), 1 boundary(ies)
+PASS: the target harness's own loader opens the second installed session — thread/resume -> 01a2267a-554d-70e4-b2b9-c7fcb237abba [legacy] cwd=/home/user/code/example-api
+
+the target harness's own view of the second installed session:
+    thread 01a2267a-554d-70e4-b2b9-c7fcb237abba [legacy] provider=openai
+      turn rollout-2
+        userMessage: Summarize the retry policy in internal/retry/policy.go.
+        agentMessage: I will read the retry policy first.
+        agentMessage: Four attempts with exponential backoff, capped at 30s between attempts.
+      turn rollout-11
+        userMessage: Now check where the backoff cap is configured.
+        agentMessage: The cap is configured in internal/retry/config.go as maxBackoffSeconds.
+      turn rollout-15
+        userMessage: What budget do retries share per session?
+        agentMessage: The retry budget is 120 seconds per session, held in internal/retry/budget.go.
+PASS: the target's own view of the second session lists the appended turn — 7 item(s) in the reply's own turn list; the appended turn's own words are in its own view
+PASS: the first session's own view does not hold the appended turn — the first session's own view holds 5 item(s), none of them the turn the source gained after it was converted
+SKIP: a real turn continues from the second installed session — not attempted: pass --repeat-resume-prompt to run one
+
+conversions: 2 session(s) installed (01a2267a-5328-719b-9aaf-568a802da573 then 01a2267a-554d-70e4-b2b9-c7fcb237abba); real turn(s) run: 0
+PASS: the source session is unchanged — sha256 2bd510821d4abf83… (fixture tree identical, ccc/internal/ccc/testdata/growth/claude-complete-turn.jsonl identical; the converted copy identical too: sha256 e2921e995915855d…, 2540 bytes)
+PASS: the unrelated session in the target home is unchanged — sha256 59ff49ca30baf622…
+PASS: no pre-existing session in the target home changed — 0 pre-existing session file(s)
+
+26 check(s) passed, 0 failed, 2 skipped
+exit=0
+```
+
+The verdict is the same as the baseline run taken on the unmodified tree before this increment's files
+existed: `26 check(s) passed, 0 failed, 2 skipped`, exit 0. The 2 skips are the two real-turn checks, not
+requested by `--resume-prompt`/`--repeat-resume-prompt`.
+
+## 5. Gate
+
+```
+$ python3 scripts/gate.py
+gate: /home/azureuser/claw/tasks/2026-11-29/call-ccc-recut/wt/call-ccc
+gate: go=/home/azureuser/.local/share/mise/installs/go/1.27.4/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
+  PASS     gofmt       3624 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        3 package(s) ok (in ccc)
+  PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at /home/azureuser/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> /home/azureuser/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
+  PASS     selftest    Ran 489 tests in 11.217s (rc=0)
+  PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5777 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
+  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified
+  PASS     secrets     no leaks found in 204 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+GATE: PASS
+gate-exit=0
+```
+
+Every step PASS, exit 0 — the required `parity`, `citations` and `selftest` included; `portability` ran
+against the pin (network was available) rather than skipping. The `test` step is the same whole module
+whose tagged run §2 quotes.
+
+## 6. LOC
+
+Re-derived at the increment's end. `git diff --numstat` for the tracked changes:
+
+```
+164	4	ccc/internal/ccc/fixturegen/main.go
+23	5	ccc/internal/ccc/fixtures_test.go
+47	40	docs/goals/0009a-native-oracle.md
+1	1	docs/goals/README.md
+12	0	docs/plans/0009-decomposition.md
+4	0	docs/plans/0009a-native-oracle.md
+```
+
+and the new files' line counts (`wc -l`):
+
+```
+159	ccc/internal/ccc/oracle_test.go
+ 93	ccc/internal/ccc/testdata/oracle/ (conversation.json, artifact.jsonl, receipt.json)
+ 67	docs/plans/0009a-native-oracle-v3.md
+ 29	docs/evidence/0009a-citations.tsv
+210	docs/evidence/0009a-native-oracle-v3.md (this record)
+```
+
+- **Go: 346 added, 9 deleted, net 337** (164 + 23 + 159 added; budget ≤350). Nothing outside
+  `ccc/internal/ccc/` — `codex_target.go` carries no diff, the probes were restored to its own bytes.
+- **Prose and docs as the budget enumerates them** (goal file, plans, evidence, citations): 47 + 4 + 12 + 67
+  + 1 + 29 + 210 = **370 added** (budget ≤400). Beyond the clauses' clearance list sit two disclosed
+  one-line edits: `docs/goals/README.md`'s 0009a status row (held → re-cut v3) and
+  `docs/plans/0009a-native-oracle.md`'s superseded pointer; both keep the docs from contradicting the live
+  contract.
+- The frozen expectation is 93 fixture lines (10 of them the artifact's own JSONL records), deliverable 3
+  rather than prose.
+
+## 7. Not verified on this host
+
+- No `windows-latest` leg ran here. The new Go test and the generator use no host-specific path, tool or
+  separator (their only inputs are committed files and the writer), but that is a property by inspection,
+  not a Windows measurement.
+- The two real-turn Codex checks were not run (`--resume-prompt`), as the D4 acceptance is the load-level
+  run; a turn needs model access and is deliberately not part of this increment.
+- `scripts/portability.py` needs network; its status on this run is reported in §5 as the gate printed it.
