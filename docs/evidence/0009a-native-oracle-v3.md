@@ -7,16 +7,18 @@ branched from `origin/main` at `5c2b9c2`. Contract:
 operator does the mechanical git work. The closed v2 attempt (tag `archive/0009a-native-oracle-v2-r12b`) is
 not a base and contributed no file to this tree.
 
-Review fix round 1 (2026-11-29) re-derived §1–§3, §5 and §6 on the fixed tree; §4 is the increment's own
-measured run (the fix touches no file it exercises). Host-specific path prefixes in the transcripts are
-replaced by labeled placeholders — `<worktree>`, `<codex-install>`, `<go-install>`, `<host-config>`,
-`<scratch-home>`, `<pin-cache>`; nothing else was altered, and every count, exit code and SHA-256 is as
-measured.
+Review fix round 1 (2026-11-29) re-derived §1–§3, §5 and §6 on the fixed tree; review fix round 2 re-derived
+§2, §3 (every probe re-run; P12/P13 added), §5 and §6 on the final tree and updated §1's test description
+and line count. §4 is the increment's own measured run (neither fix round touches a file it exercises).
+Host-specific path prefixes in the transcripts are replaced by labeled placeholders — `<worktree>`,
+`<codex-install>`, `<go-install>`, `<host-config>`, `<scratch-home>`, `<pin-cache>`; nothing else was
+altered, and every count, exit code and SHA-256 is as measured.
 
 ## 1. The frozen tree and its one producer
 
-- `ccc/internal/ccc/oracle_test.go` — the D1/D2 test (199 lines), read-only for the rest of goal 0009: it
-  anchors the raw byte count before pinning and fails a declared turn identity it could not substitute.
+- `ccc/internal/ccc/oracle_test.go` — the D1/D2 test (240 lines), read-only for the rest of goal 0009: it
+  anchors the raw byte count before pinning, fails a declared turn identity it could not substitute, and
+  normalizes a declared identity only where it is the canonical UUID v7 spelling the writer states.
 - `ccc/internal/ccc/testdata/oracle/conversation.json` — the committed conversation fixture (61 lines).
 - `ccc/internal/ccc/testdata/oracle/artifact.jsonl` — the frozen artifact: 10 whole JSONL lines, 2091 bytes,
   sha256 `bcf0d1f71426116687cb7ae0bbc94389126cb8ff86e95b370968d835e3fff9b4`.
@@ -28,7 +30,7 @@ measured.
   `TestFixturesMatchTheirGenerator` re-runs the generator with `-write-oracle` and compares the tree's
   hashes; its oracle mismatch message names no command that rewrites the baseline, so a moved writer byte is
   reported, not regenerated away.
-- Reproducibility, measured from `ccc/` in this round: two runs of
+- Reproducibility, measured from `ccc/` in fix round 1: two runs of
   `go run ./internal/ccc/fixturegen -root <tmp>/fixtures -growth-root <tmp>/growth -oracle-root <tmp>/oracle -write-oracle`
   (exit 0 each) diffed byte-identical (`diff -r`, exit 0), and a run with
   `-write-oracle -oracle-root internal/ccc/testdata/oracle` reproduced the committed tree byte-identically
@@ -41,17 +43,17 @@ measured.
 
 ```
 $ cd ccc && go test -count=1 -run '^TestCodexContainerFactsMatchTheFrozenReceipt$' ./internal/ccc/
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.023s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.022s
 
 $ cd ccc && go test -count=1 -run '^(TestCodexContainerFactsMatchTheFrozenReceipt|TestFixturesMatchTheirGenerator)$' ./internal/ccc/
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.412s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.461s
 
 $ cd ccc && go test -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	5.790s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	16.132s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	6.081s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	16.318s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	0.922s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	0.925s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
 ```
 
@@ -61,34 +63,39 @@ tag the gate's own flags carry, and the tagged run is the one that decides.
 ## 3. D3 — mutation probes (run from the operator's side)
 
 Method: each probe inserts one or two lines before `return rollout, nil` in
-`ccc/internal/ccc/codex_target.go` (P10 one line of `startTurn`, P8/P9 one byte of a frozen file, G1 is the
-generator itself), runs the named test, then restores from a snapshot taken before the series and proves the
-restore with sha256. Baseline hashes: writer `bcbc99978a46601253ba396b29f2b2e0786c9b3fba3c2e4a82d9c3310739d17c`,
+`ccc/internal/ccc/codex_target.go` (P10, P12 and P13 one line of `startTurn`, P8/P9 one byte of a frozen
+file, G1 is the generator itself), runs the named test, then restores from a snapshot taken before the
+series and proves the restore with sha256. Baseline hashes: writer `bcbc99978a46601253ba396b29f2b2e0786c9b3fba3c2e4a82d9c3310739d17c`,
 receipt `9ff4e81c41c1209b15b0792a166641112c476200bed36589b6eb8faf0ec26d57`, artifact
 `bcf0d1f71426116687cb7ae0bbc94389126cb8ff86e95b370968d835e3fff9b4`. Every restore printed `…: OK` in
 `sha256sum -c`, every probe left `git status --short` holding only this increment's own files, and the named
-test ran `ok` again after the series. Fix round 1 re-ran every probe against the fixed tree; the failing
-assertions below are each run's output at the fixed test's line numbers, 64-hex digests shortened to their
+test ran `ok` again after the series. Fix round 2 re-ran every probe against the final tree; the failing
+assertions below are each run's output at the final test's line numbers, 64-hex digests shortened to their
 first 12 digits and marked `…`.
 
 | probe | clause | mutation | observed (failing assertions, as printed) |
 | --- | --- | --- | --- |
-| P1 | D1 UTF-8 | one byte of a written key replaced with `\xff` (same length) | `oracle_test.go:155: the converted bytes are not valid UTF-8` |
-| P2 | D1 no CR, whole LF lines | every `\n` replaced with `\r\n` | `oracle_test.go:144: the writer's raw output holds 2101 byte(s), the receipt states 2091`; `oracle_test.go:158: the converted bytes hold a CR at offset 385` |
-| P3 | D1 no trailing partial line | the final byte dropped | `oracle_test.go:144: the writer's raw output holds 2090 byte(s), the receipt states 2091`; `oracle_test.go:162: the converted bytes end with a partial line: 223 byte(s) after the last line feed` |
-| P4 | D1 no empty trailing element | one `\n` appended | `oracle_test.go:144: the writer's raw output holds 2092 byte(s), the receipt states 2091`; `oracle_test.go:171: line 11 is not a JSON object: unexpected end of JSON input` |
-| P5 | D1 one JSON object per line | line 1 replaced by a valid JSON array `[]` | `oracle_test.go:144: the writer's raw output holds 1708 byte(s), the receipt states 2091`; `oracle_test.go:171: line 1 is not a JSON object: json: cannot unmarshal array into Go value of type map[string]jsontext.Value` |
-| P6 | D1 byte count, whole-file and per-line anchors | one whole record appended | `oracle_test.go:144: the writer's raw output holds 2177 byte(s), the receipt states 2091`; `oracle_test.go:179: the artifact's whole-file sha256 is 03d3ef705ab2…, the receipt states bcf0d1f71426…`; `oracle_test.go:185: the artifact holds 11 line(s), the receipt states 10` |
-| P7 | D1 whole-file and per-line SHA-256 | same-length in-place flip (`Summarize` → `Summarizf`) | `oracle_test.go:176: the converted bytes differ from the frozen artifact (2091 byte(s) written, 2091 frozen)`; `oracle_test.go:179: the artifact's whole-file sha256 is 678a5392116e…, the receipt states bcf0d1f71426…`; `oracle_test.go:192: line 3's sha256 is 4d36db75f4f2…, the receipt states 000dc41b5efb…` |
-| P8 | D2 the expectation is the committed receipt | one hex digit of `artifact_sha256` flipped in `receipt.json` | `oracle_test.go:179: the artifact's whole-file sha256 is bcf0d1f71426…, the receipt states acf0d1f71426…`; `oracle_test.go:196: the committed artifact is not the bytes the receipt froze: sha256 bcf0d1f71426… against acf0d1f71426…, 2091 against 2091 byte(s)` |
-| P9 | D2 the artifact is frozen bytes | one byte flipped (`"originator":"ccc"` → `"ccd"`) | `oracle_test.go:176: the converted bytes differ from the frozen artifact (2091 byte(s) written, 2091 frozen)`; `oracle_test.go:196: the committed artifact is not the bytes the receipt froze: sha256 980cc69cee90… against bcf0d1f71426…, 2091 against 2091 byte(s)` |
-| P10 | D1 the raw byte count anchors the writer's output (fix round 1) | the generated identity one character wide (`startTurn`: `turnID = id.String()[:1]`) | `oracle_test.go:144: the writer's raw output holds 2056 byte(s), the receipt states 2091` — and this same mutation prints `ok` against `HEAD`'s pre-fix test (control below) |
-| P11 | D1 a declared identity the pin could not substitute fails (fix round 1) | `payload.turn_id` rewritten to a 38-digit number (same length) | `oracle_test.go:148: line(s) [2] carry a turn identity the pin did not substitute`; `oracle_test.go:151: the conversion substituted 0 turn identity(ies), the frozen artifact holds 1` |
+| P1 | D1 UTF-8 | one byte of a written key replaced with `\xff` (same length) | `oracle_test.go:196: the converted bytes are not valid UTF-8` |
+| P2 | D1 no CR, whole LF lines | every `\n` replaced with `\r\n` | `oracle_test.go:182: the writer's raw output holds 2101 byte(s), the receipt states 2091`; `oracle_test.go:199: the converted bytes hold a CR at offset 385` |
+| P3 | D1 no trailing partial line | the final byte dropped | `oracle_test.go:182: the writer's raw output holds 2090 byte(s), the receipt states 2091`; `oracle_test.go:203: the converted bytes end with a partial line: 223 byte(s) after the last line feed` |
+| P4 | D1 no empty trailing element | one `\n` appended | `oracle_test.go:182: the writer's raw output holds 2092 byte(s), the receipt states 2091`; `oracle_test.go:212: line 11 is not a JSON object: unexpected end of JSON input` |
+| P5 | D1 one JSON object per line | line 1 replaced by a valid JSON array `[]` | `oracle_test.go:182: the writer's raw output holds 1708 byte(s), the receipt states 2091`; `oracle_test.go:212: line 1 is not a JSON object: json: cannot unmarshal array into Go value of type map[string]jsontext.Value` |
+| P6 | D1 byte count, whole-file and per-line anchors | the first record appended again | `oracle_test.go:182: the writer's raw output holds 2477 byte(s), the receipt states 2091`; `oracle_test.go:220: the artifact's whole-file sha256 is c6d2aa6ed57b…, the receipt states bcf0d1f71426…`; `oracle_test.go:226: the artifact holds 11 line(s), the receipt states 10` |
+| P7 | D1 whole-file and per-line SHA-256 | same-length in-place flip (`Summarize` → `Summarizf`) | `oracle_test.go:217: the converted bytes differ from the frozen artifact (2091 byte(s) written, 2091 frozen)`; `oracle_test.go:220: the artifact's whole-file sha256 is 678a5392116e…, the receipt states bcf0d1f71426…`; `oracle_test.go:233: line 3's sha256 is 4d36db75f4f2…, the receipt states 000dc41b5efb…` |
+| P8 | D2 the expectation is the committed receipt | one hex digit of `artifact_sha256` flipped in `receipt.json` | `oracle_test.go:220: the artifact's whole-file sha256 is bcf0d1f71426…, the receipt states acf0d1f71426…`; `oracle_test.go:237: the committed artifact is not the bytes the receipt froze: sha256 bcf0d1f71426… against acf0d1f71426…, 2091 against 2091 byte(s)` |
+| P9 | D2 the artifact is frozen bytes | one byte flipped (`"originator":"ccc"` → `"ccd"`) | `oracle_test.go:217: the converted bytes differ from the frozen artifact (2091 byte(s) written, 2091 frozen)`; `oracle_test.go:237: the committed artifact is not the bytes the receipt froze: sha256 980cc69cee90… against bcf0d1f71426…, 2091 against 2091 byte(s)` |
+| P10 | D1 the raw byte count anchors the writer's output (fix round 1) | the generated identity one character wide (`startTurn`: `turnID = id.String()[:1]`) | `oracle_test.go:182: the writer's raw output holds 2056 byte(s), the receipt states 2091`; `oracle_test.go:186: declared turn identity line 2: "0" is not the canonical UUID v7 spelling the writer states it produces: 36-character 8-4-4-4-12 lowercase hex with hyphens, version nibble 7, variant nibble in [89ab]`; `oracle_test.go:192: the conversion substituted 0 turn identity(ies), the frozen artifact holds 1` — and this same mutation prints `ok` against `71754ed`'s test (control below) |
+| P11 | D1 a declared identity the pin could not substitute fails (fix round 1) | `payload.turn_id` rewritten to a 38-digit number (same length) | `oracle_test.go:189: line(s) [2] carry a turn identity the pin did not substitute`; `oracle_test.go:192: the conversion substituted 0 turn identity(ies), the frozen artifact holds 1` |
+| P12 | D1 a same-width identity is normalized only in the canonical UUID v7 shape (fix round 2) | `startTurn`: `turnID = id.String()[:35] + "x"` (36 bytes, one non-hex character) | `oracle_test.go:186: declared turn identity line 2: "01a226e0-bca3-7dcf-8387-62edf1816e2x" is not the canonical UUID v7 spelling the writer states it produces: 36-character 8-4-4-4-12 lowercase hex with hyphens, version nibble 7, variant nibble in [89ab]`; `oracle_test.go:192: the conversion substituted 0 turn identity(ies), the frozen artifact holds 1` — the raw byte count matched (2091, no `oracle_test.go:182` failure), and this same mutation prints `ok` against `b4b217d`'s test (control below) |
+| P13 | D1 a fresh valid v7 identity still normalizes (fix round 2) | `startTurn`: the generated identity replaced by the fixed valid v7 `0198c3f4-5a6b-7c8d-ae0f-1a2b3c4d5e6f` (variant nibble `a`) | `ok` (exit 0) — the fresh identity is normalized to the pinned value and every anchor passes |
 | G1 | the frozen oracle is written only when asked (fix round 1) | none: a default `go run ./internal/ccc/fixturegen` from `ccc/` | exit 0; prints `untouched internal/ccc/testdata/oracle (pass -write-oracle to write the frozen tree)`; the oracle tree's three sha256 values unchanged; the fixtures/growth rewrite left `git status --short` at this increment's own files |
 
-Control for P10: with `HEAD`'s pre-fix test in place and the same one-character-identity mutation, the named
-test printed `ok` (exit 0) — the shorter identity was normalized back to the pinned value and every anchor
-passed. The fixed test was restored byte-identically afterwards, as every probe's restore was.
+Controls: with `71754ed`'s test (the revision before fix round 1) in place and the same one-character-identity
+mutation, the named test printed `ok` (exit 0) — the shorter identity was normalized back to the pinned value
+and every anchor passed; with `b4b217d`'s test (the revision before this round) and the P12 mutation, it
+printed `ok` (exit 0) again — the 36-byte non-hex identity was normalized away, the raw byte count matched
+and every anchor passed. Both swapped-in test files were restored byte-identically afterwards, as every
+probe's restore was.
 
 ## 4. D4 — the unflagged Codex acceptance, unchanged
 
@@ -176,7 +183,7 @@ gate: go=<go-install>/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at <pin-cache>/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> <pin-cache>/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
-  PASS     selftest    Ran 489 tests in 11.230s (rc=0)
+  PASS     selftest    Ran 489 tests in 11.418s (rc=0)
   PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5777 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified
   PASS     secrets     no leaks found in 204 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
@@ -184,36 +191,37 @@ GATE: PASS
 gate-exit=0
 ```
 
-Re-run on the fixed tree (fix round 1): every step PASS, exit 0 — the required `parity`, `citations` and
+Re-run on the final tree (fix round 2): every step PASS, exit 0 — the required `parity`, `citations` and
 `selftest` included; `portability` ran against the pin (network was available) rather than skipping. The
 `test` step is the same whole module whose tagged run §2 quotes.
 
 ## 6. LOC
 
-Re-derived after review fix round 1 (2026-11-29); `git diff --numstat` against `origin/main`'s merge base
-(the increment plus the fix round):
+Re-derived after review fix round 2 (2026-11-29) on the final tree, uncommitted changes included;
+`git diff --numstat origin/main` (the increment plus both fix rounds):
 
 ```
 173	7	ccc/internal/ccc/fixturegen/main.go
 49	13	ccc/internal/ccc/fixtures_test.go
-199	0	ccc/internal/ccc/oracle_test.go
+47	6	ccc/internal/ccc/oracle_test.go
 10	0	ccc/internal/ccc/testdata/oracle/artifact.jsonl
 61	0	ccc/internal/ccc/testdata/oracle/conversation.json
 22	0	ccc/internal/ccc/testdata/oracle/receipt.json
 22	0	docs/decisions/OPEN-QUESTIONS.md
 31	0	docs/evidence/0009a-citations.tsv
-230	0	docs/evidence/0009a-native-oracle-v3.md
+238	0	docs/evidence/0009a-native-oracle-v3.md
 47	40	docs/goals/0009a-native-oracle.md
 1	1	docs/goals/README.md
 20	0	docs/plans/0009-decomposition.md
-67	0	docs/plans/0009a-native-oracle-v3.md
+73	0	docs/plans/0009a-native-oracle-v3.md
 4	0	docs/plans/0009a-native-oracle.md
 ```
 
-- **Go: 421 added, 20 deleted, net 401** against the ≤350 budget — **over by 51**; the fix round's own share
-  is 98 added / 34 deleted (net 64). Nothing outside `ccc/internal/ccc/`: `codex_target.go` carries no diff.
-- **Prose and docs as the budget enumerates them** (goal file, plans, evidence, citations; the fix round's
-  own share is 30): 47 + 4 + 20 + 67 + 1 + 31 + 230 = **400 added**, and the ≤400 budget holds. Beyond the
+- **Go: 462 added, 20 deleted, net 442** against the ≤350 aim — **over by 92**; fix round 1's own share
+  is 98 added / 34 deleted (net 64) and fix round 2's is 47/6 (net 41). Nothing outside
+  `ccc/internal/ccc/`: `codex_target.go` carries no diff.
+- **Prose and docs as the budget enumerates them** (goal file, plans, evidence, citations; fix round 1's own
+  share is 30): 47 + 4 + 20 + 73 + 1 + 31 + 238 = **414 added**, **over the ≤400 aim by 14**. Beyond the
   clauses' list sit three disclosed edits: `docs/goals/README.md`'s status row,
   `docs/plans/0009a-native-oracle.md`'s superseded pointer, and the 22-line `Q-0009a-v3-oracle-scope`
   entry in `docs/decisions/OPEN-QUESTIONS.md`.

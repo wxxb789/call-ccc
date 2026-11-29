@@ -47,10 +47,16 @@ of the writer file before and after.
 
 ## Budget
 
-≤350 lines of net-new Go (the test and the fixturegen extension); ≤400 lines of net-new prose and docs
-(goal, this plan, evidence, citations); nothing outside `ccc/internal/ccc/` plus this increment's own
-plan/evidence/citations files and the goal file; **zero Python changes** (this branch's base has nothing to
-delete).
+The dispatch's aim: ≤350 lines of net-new Go (the test and the fixturegen extension); ≤400 lines of net-new
+prose and docs (goal, this plan, evidence, citations); nothing outside `ccc/internal/ccc/` plus this
+increment's own plan/evidence/citations files and the goal file; **zero Python changes** (this branch's base
+has nothing to delete). The aim was dispatch-side, not a measured estimate; the honest increment does not
+fit it, and the owner kept the increment and accepted the overrun (2026-11-29, decision option 1).
+
+Measured on the final tree, uncommitted changes included (`git diff --numstat origin/main`): 14 files,
++991/−61 — the Go side +462/−20 = 442 net, **over the ≤350 aim by 92**, the prose and docs side 414 added,
+**over the ≤400 aim by 14**. The delta is fix-round cost: fix round 1 added 98/34 (net 64) of the Go side,
+fix round 2 added 47/6 (net 41), stating this finding and re-deriving the probe record against the test.
 
 ## Stage order
 

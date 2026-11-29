@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,14 +48,46 @@ func oracleDigest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// canonicalTurnID reports whether id is the canonical UUID v7 spelling the writer states a generated
+// turn identity takes: 8-4-4-4-12 lowercase hex with hyphens, version nibble 7, variant nibble in
+// [89ab].
+func canonicalTurnID(id string) bool {
+	if len(id) != 36 {
+		return false
+	}
+	for index := range len(id) {
+		switch index {
+		case 8, 13, 18, 23:
+			if id[index] != '-' {
+				return false
+			}
+		case 14:
+			if id[index] != '7' {
+				return false
+			}
+		case 19:
+			if id[index] != '8' && id[index] != '9' && id[index] != 'a' && id[index] != 'b' {
+				return false
+			}
+		default:
+			if (id[index] < '0' || id[index] > '9') && (id[index] < 'a' || id[index] > 'f') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // pinGeneratedTurnIDs rewrites each payload.turn_id member of the writer's output to the pinned value,
 // leaving every other byte as written (a turn's identity is fresh, uuid.NewV7, on every conversion). It
-// returns the rewritten bytes, the identities substituted, and the 1-based lines whose declared identity
-// it did not substitute -- each of which must fail rather than travel as a frozen line.
-func pinGeneratedTurnIDs(data []byte, pinned string) ([]byte, int, []int) {
+// returns the rewritten bytes, the identities substituted, the 1-based lines whose declared identity it
+// did not substitute, and the declared identities whose shape is not the canonical UUID v7 spelling the
+// writer states it produces -- none of which may travel as a frozen line or be normalized away.
+func pinGeneratedTurnIDs(data []byte, pinned string) ([]byte, int, []int, []string) {
 	lines := bytes.SplitAfter(data, []byte("\n"))
 	substituted := 0
 	var unsubstituted []int
+	var malformed []string
 	for index, line := range lines {
 		var envelope struct {
 			Payload map[string]json.RawMessage `json:"payload"`
@@ -71,6 +104,10 @@ func pinGeneratedTurnIDs(data []byte, pinned string) ([]byte, int, []int) {
 			unsubstituted = append(unsubstituted, index+1)
 			continue
 		}
+		if !canonicalTurnID(id) {
+			malformed = append(malformed, fmt.Sprintf("line %d: %q", index+1, id))
+			continue
+		}
 		field := []byte(`"turn_id":"` + id + `"`)
 		at := bytes.Index(line, field)
 		if at < 0 {
@@ -80,7 +117,7 @@ func pinGeneratedTurnIDs(data []byte, pinned string) ([]byte, int, []int) {
 		lines[index] = bytes.Join([][]byte{line[:at], []byte(`"turn_id":"` + pinned + `"`), line[at+len(field):]}, nil)
 		substituted++
 	}
-	return bytes.Join(lines, nil), substituted, unsubstituted
+	return bytes.Join(lines, nil), substituted, unsubstituted, malformed
 }
 
 // pinnedTurnIDs counts the frozen artifact's lines whose payload.turn_id is the pinned value.
@@ -139,11 +176,15 @@ func TestCodexContainerFactsMatchTheFrozenReceipt(t *testing.T) {
 	}
 	// The receipt's raw byte count is checked before any normalization can hide a moved byte: the pinned
 	// identity is the same width as a generated one, so raw output of any other length has moved
-	// something the frozen tree does not hold.
+	// something the frozen tree does not hold, and a same-width identity is normalized only where its
+	// shape is the canonical UUID v7 spelling the writer states.
 	if len(rollout.Data) != receipt.ArtifactBytes {
 		t.Errorf("the writer's raw output holds %d byte(s), the receipt states %d", len(rollout.Data), receipt.ArtifactBytes)
 	}
-	data, substituted, unsubstituted := pinGeneratedTurnIDs(rollout.Data, receipt.PinnedTurnID)
+	data, substituted, unsubstituted, malformed := pinGeneratedTurnIDs(rollout.Data, receipt.PinnedTurnID)
+	for _, identity := range malformed {
+		t.Errorf("declared turn identity %s is not the canonical UUID v7 spelling the writer states it produces: 36-character 8-4-4-4-12 lowercase hex with hyphens, version nibble 7, variant nibble in [89ab]", identity)
+	}
 	if len(unsubstituted) > 0 {
 		t.Errorf("line(s) %v carry a turn identity the pin did not substitute", unsubstituted)
 	}
