@@ -47,25 +47,56 @@ func oracleDigest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// pinGeneratedTurnIDs rewrites each generated turn identity to the pinned value, leaving every other
-// byte of the artifact as written: a turn's identity is generated fresh (uuid.NewV7) by every
-// conversion, so it is the one member the frozen artifact cannot hold as the writer wrote it.
-func pinGeneratedTurnIDs(data []byte, pinned string) []byte {
+// pinGeneratedTurnIDs rewrites each payload.turn_id member of the writer's output to the pinned value,
+// leaving every other byte as written (a turn's identity is fresh, uuid.NewV7, on every conversion). It
+// returns the rewritten bytes, the identities substituted, and the 1-based lines whose declared identity
+// it did not substitute -- each of which must fail rather than travel as a frozen line.
+func pinGeneratedTurnIDs(data []byte, pinned string) ([]byte, int, []int) {
 	lines := bytes.SplitAfter(data, []byte("\n"))
+	substituted := 0
+	var unsubstituted []int
 	for index, line := range lines {
 		var envelope struct {
-			Type    string `json:"type"`
+			Payload map[string]json.RawMessage `json:"payload"`
+		}
+		if err := json.Unmarshal(line, &envelope); err != nil {
+			continue
+		}
+		raw, declared := envelope.Payload["turn_id"]
+		if !declared {
+			continue
+		}
+		var id string
+		if err := json.Unmarshal(raw, &id); err != nil || id == "" {
+			unsubstituted = append(unsubstituted, index+1)
+			continue
+		}
+		field := []byte(`"turn_id":"` + id + `"`)
+		at := bytes.Index(line, field)
+		if at < 0 {
+			unsubstituted = append(unsubstituted, index+1)
+			continue
+		}
+		lines[index] = bytes.Join([][]byte{line[:at], []byte(`"turn_id":"` + pinned + `"`), line[at+len(field):]}, nil)
+		substituted++
+	}
+	return bytes.Join(lines, nil), substituted, unsubstituted
+}
+
+// pinnedTurnIDs counts the frozen artifact's lines whose payload.turn_id is the pinned value.
+func pinnedTurnIDs(data []byte, pinned string) int {
+	count := 0
+	for _, line := range bytes.SplitAfter(data, []byte("\n")) {
+		var envelope struct {
 			Payload struct {
 				TurnID string `json:"turn_id"`
 			} `json:"payload"`
 		}
-		if err := json.Unmarshal(line, &envelope); err != nil ||
-			envelope.Payload.TurnID == "" || envelope.Payload.TurnID == pinned {
-			continue
+		if err := json.Unmarshal(line, &envelope); err == nil && envelope.Payload.TurnID == pinned {
+			count++
 		}
-		lines[index] = bytes.Replace(line, []byte(`"`+envelope.Payload.TurnID+`"`), []byte(`"`+pinned+`"`), 1)
 	}
-	return bytes.Join(lines, nil)
+	return count
 }
 
 // TestCodexContainerFactsMatchTheFrozenReceipt pins the container fact of the Codex artifact with one
@@ -106,7 +137,19 @@ func TestCodexContainerFactsMatchTheFrozenReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("converting the committed conversation fixture: %v", err)
 	}
-	data := pinGeneratedTurnIDs(rollout.Data, receipt.PinnedTurnID)
+	// The receipt's raw byte count is checked before any normalization can hide a moved byte: the pinned
+	// identity is the same width as a generated one, so raw output of any other length has moved
+	// something the frozen tree does not hold.
+	if len(rollout.Data) != receipt.ArtifactBytes {
+		t.Errorf("the writer's raw output holds %d byte(s), the receipt states %d", len(rollout.Data), receipt.ArtifactBytes)
+	}
+	data, substituted, unsubstituted := pinGeneratedTurnIDs(rollout.Data, receipt.PinnedTurnID)
+	if len(unsubstituted) > 0 {
+		t.Errorf("line(s) %v carry a turn identity the pin did not substitute", unsubstituted)
+	}
+	if frozen := pinnedTurnIDs(artifact, receipt.PinnedTurnID); substituted != frozen {
+		t.Errorf("the conversion substituted %d turn identity(ies), the frozen artifact holds %d", substituted, frozen)
+	}
 
 	if !utf8.Valid(data) {
 		t.Errorf("the converted bytes are not valid UTF-8")
@@ -131,9 +174,6 @@ func TestCodexContainerFactsMatchTheFrozenReceipt(t *testing.T) {
 
 	if !bytes.Equal(data, artifact) {
 		t.Errorf("the converted bytes differ from the frozen artifact (%d byte(s) written, %d frozen)", len(data), len(artifact))
-	}
-	if len(data) != receipt.ArtifactBytes {
-		t.Errorf("the artifact holds %d byte(s), the receipt states %d", len(data), receipt.ArtifactBytes)
 	}
 	if got := oracleDigest(data); got != receipt.ArtifactSHA256 {
 		t.Errorf("the artifact's whole-file sha256 is %s, the receipt states %s", got, receipt.ArtifactSHA256)

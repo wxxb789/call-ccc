@@ -1011,21 +1011,27 @@ func main() {
 	growth := flag.String("growth-root", filepath.Join("internal", "ccc", "testdata", "growth"),
 		"directory to write the growth fragments into (relative to the working directory)")
 	oracle := flag.String("oracle-root", filepath.Join("internal", "ccc", "testdata", "oracle"),
-		"directory to write the frozen conversion oracle into (relative to the working directory)")
+		"directory the frozen conversion oracle is written into with -write-oracle (relative to the working directory)")
+	writeOracle := flag.Bool("write-oracle", false,
+		"write the frozen conversion oracle tree: a deliberate, disclosed act, never the remedy for a pin mismatch")
 	flag.Parse()
 
-	// All three trees are written in one run, and a caller that names one root without the others gets the
-	// others at their *default* roots -- which are relative to the working directory, i.e. the committed
-	// trees only when this command runs from the repository root. Every path it wrote is printed below, so
-	// a run into a throw-away tree says where each tree landed.
+	// The fixtures and growth fragments are written on every run; the frozen oracle tree -- the judge of
+	// the Codex container fact for the rest of goal 0009 -- is written only when a caller asks for it by
+	// name, and left untouched (and said so) otherwise. Every path written is printed below, so a run into
+	// a throw-away tree says where each tree landed.
 	writeAll(*root, fixtureFiles())
 	writeAll(*growth, growthFiles())
-	writeAll(*oracle, oracleFiles())
+	if *writeOracle {
+		writeAll(*oracle, oracleFiles())
+	} else {
+		fmt.Println("untouched", *oracle, "(pass -write-oracle to write the frozen tree)")
+	}
 }
 
-// writeAll writes one tree of generated files, creating the directories they need. Both trees are written
-// the same way so a caller cannot generate one and forget the other: the committed bytes of the fixtures
-// and of the growth fragments are both pinned against this generator.
+// writeAll writes one tree of generated files, creating the directories they need. Every tree whose
+// committed bytes are pinned against this generator -- the fixtures, the growth fragments and the frozen
+// oracle -- is written through it, so one of them cannot drift into a shape the others are not written in.
 func writeAll(root string, files map[string]string) {
 	relatives := make([]string, 0, len(files))
 	for relative := range files {

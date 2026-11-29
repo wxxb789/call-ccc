@@ -3117,3 +3117,25 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** the owner's word on whether the Windows claim should be widened (it costs runner
   minutes and changes what a green Windows run proves), or an increment that lands (b) with its own
   measured run.
+
+## Q-0009a-v3-oracle-scope — Does the v3 frozen test satisfy 0009d D2's "the frozen oracle validates the installed artifact"?
+
+- **Status:** open (owner-only decision taken as its most reversible default; disclosed in the 0009a v3
+  increment's report).
+- **Question:** goal 0009d's D2 requires "the **frozen** oracle validates the installed artifact". The v3
+  re-cut of A2-1 froze a Go test that replays one committed conversation through `ConvertToCodexRollout`
+  and compares the bytes against `ccc/internal/ccc/testdata/oracle/`; it accepts no artifact input, so it
+  cannot validate an installed artifact on its own. Either D2 is read as naming the pair the 0009d
+  increment will actually run — the frozen baseline regression *plus* 0009d's own offline read-back and
+  native-loader checks — or 0009d's goal text needs to say so explicitly.
+- **Options:** (a) read D2 as naming that pair, with no goal file moving in this increment (the default
+  taken); (b) amend D2's wording in `docs/goals/0009d-codex-lowering.md` within 0009d's own increment (a
+  goal file is an owner-level contract); (c) extend the frozen test to accept an artifact and validate
+  it — refused here: artifact-input validation is what the read-back comparison and the native-loader
+  checks already do, against the artifact actually installed, and a second local reading of a foreign
+  loader's acceptance is the debt class goal 0009 exists to keep out.
+- **Default taken:** (a) — the v3 test stays exactly the baseline regression; this entry records that
+  only an owner sentence or 0009d's own increment can close the wording gap.
+- **Reversal:** the owner's sentence; if it is (b), amend D2 in 0009d's increment and supersede this
+  entry there.
+- **Settled by:** the owner, or the 0009d increment's review of its D2 against the tools it runs.

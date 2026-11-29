@@ -5,9 +5,11 @@
 #   D1–D5   the goal's five `Done when` clauses, in order (docs/goals/0009a-native-oracle.md);
 #   B1–B2   the goal's two `Bounds` clauses, in order.
 #
-# scripts/obligation-citations.py is the arbiter: every row's cited test must exist in the named package
-# and run and pass, and the `citations` step is required — a tree that lost this file, or a citation that
-# went stale, fails the gate instead of passing partially. Columns: rule_id, test, package, artifact.
+# scripts/obligation-citations.py is the arbiter: the `citations` step re-runs the rows of every manifest
+# it discovers — each cited test must exist in the named package and run and pass — and fails on an empty
+# discovery. That is what the step enforces, and no more: a tree that lost this file while the other
+# manifests remain would still pass it, so this file's read-only status for goal 0009 is an operator-side
+# lock, kept separate from what the gate proves. Columns: rule_id, test, package, artifact.
 # Tab-separated; `#` comments and blank lines are ignored; a rule id appears once.
 #
 # Deliberately not covered, with the reason (form-based: a row is one Go test in a package

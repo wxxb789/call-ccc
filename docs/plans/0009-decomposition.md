@@ -75,3 +75,11 @@ committed conversation fixture (`ccc/internal/ccc/oracle_test.go` against the fr
 `ccc/internal/ccc/testdata/oracle/`): no Python module, no mutation DSL, no private JSON dialect, no
 host-contract lint, no nested self-running suite, no prose ledger. **The oracle lock now names that Go
 test** and its frozen expectation: a round that moves them alongside production code blocks the series.
+
+**What the v3 frozen test is, and is not.** It is the **unflagged baseline regression** over the writer's
+bytes for one frozen conversation: it accepts no artifact input and re-derives no expectation, so it does
+not itself validate an installed artifact. The acceptance of a **selected** artifact stays with 0009d's own
+offline read-back plus its native-loader checks — where 0009d's D2 ("the frozen oracle validates the
+installed artifact") sits against this re-cut is an owner-level question of the goal file, filed as
+`Q-0009a-v3-oracle-scope` in [`docs/decisions/OPEN-QUESTIONS.md`](../decisions/OPEN-QUESTIONS.md) rather
+than amended here.
