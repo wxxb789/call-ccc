@@ -1,0 +1,33 @@
+# Obligation citations — goal 0009a (freeze the Codex container fact; re-cut v3, freeze only).
+#
+# One row per clause of this increment that a gate-runnable Go test discharges, in the increment's own id
+# spaces:
+#   D1–D5   the goal's five `Done when` clauses, in order (docs/goals/0009a-native-oracle.md);
+#   B1–B2   the goal's two `Bounds` clauses, in order.
+#
+# scripts/obligation-citations.py is the arbiter: the `citations` step re-runs the rows of every manifest
+# it discovers — each cited test must exist in the named package and run and pass — and fails on an empty
+# discovery. That is what the step enforces, and no more: a tree that lost this file while the other
+# manifests remain would still pass it, so the frozen tree's read-only status for goal 0009 is policy, not
+# gate-enforced — its mechanical enforcement is goal 0009f's subject (owner-approved 2026-11-30).
+# Columns: rule_id, test, package, artifact.
+# Tab-separated; `#` comments and blank lines are ignored; a rule id appears once.
+#
+# Deliberately not covered, with the reason (form-based: a row is one Go test in a package
+# scripts/gate-targets.txt covers):
+#   D3 — the mutation probes are run from the operator's side (broken → the named test fails; restored →
+#          byte-identical) and recorded in docs/evidence/0009a-native-oracle-v3.md, not re-derived by a test.
+#   D5 — a statement of where the freeze is read (the goal file and docs/plans/0009-decomposition.md); its
+#          mechanical enforcement is deferred to goal 0009f: nothing to run.
+#   B1 — "no behavioural change to the writer": D1's row is the evidence (the writer's bytes for the fixture
+#          are the frozen artifact byte for byte) and the writer's own suites are the gate's `test` step;
+#          this increment's diff carries no writer edit.
+#   B2 — "no change outside ccc/internal/ccc/" (plus this increment's own plan/evidence/citations files and
+#          the goal file): a property of the diff, re-derived by `git diff`.
+# D4's row holds the Go-test half of the existing acceptance — the offline route acceptance case. The
+# native half (the unflagged Codex acceptance run, its command and verbatim output) is recorded in
+# docs/evidence/0009a-native-oracle-v3.md.
+rule_id	test	package	artifact
+D1	TestCodexContainerFactsMatchTheFrozenReceipt	./internal/ccc	0009a-native-oracle.md §Done when D1 (UTF-8, whole LF-terminated JSONL lines, one JSON object per line, byte count, whole-file and per-line SHA-256 over the writer's bytes for the committed fixture)
+D2	TestCodexContainerFactsMatchTheFrozenReceipt	./internal/ccc	0009a-native-oracle.md §Done when D2 (the committed artifact and receipt beside the test; the writer is compared against frozen data, not against a second reading)
+D4	TestContinueConvertsInstallsAndReadsBackTheFixture	./internal/ccc	0009a-native-oracle.md §Done when D4 (the offline acceptance path's own case; the native half is the recorded unflagged run)

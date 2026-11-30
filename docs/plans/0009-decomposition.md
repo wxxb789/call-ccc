@@ -63,3 +63,15 @@ Replace the single byte rule with four measurements, keeping the **verdict seman
   separate the two non-contractive runs from the nine that converged.
 - Goal **0009** itself is no longer a runnable id; it survives as the umbrella contract. The route fan-out
   (0018–0021) now depends on **0009d**.
+
+## A2-1 re-cut, reduced (2026-11-30, owner decision)
+
+The v3 form of A2-1 (`feat/0009a-native-oracle-v3`, PR #23) stopped at review round 5 — findings 6 → 2 → 2 →
+2 → 5, a severity rise, non-contractive — and was re-decomposed rather than re-budgeted. What lands is the
+**freeze only**: `ccc/internal/ccc/oracle_test.go` plus its frozen `ccc/internal/ccc/testdata/oracle/` (goal
+0009a's live contract). The v3 remainder moves to goal **0009f** (owner-approved 2026-11-30): the `oraclegen`
+command and its hardening (an explicit output directory; refusing to overwrite an existing baseline); the
+oracle lock's mechanical conductor enforcement (a rejection receipt for a round that moves the frozen test
+together with production code); the pristine-module binding for any generator subprocess; and the
+gate/harness-portability work (retiring the nested full-suite self-run and the exact skip inventory). PR #23
+stays open for that record; this note is the decomposition's account of the move.
