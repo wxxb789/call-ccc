@@ -46,7 +46,10 @@ names the fixed value it is pinned to, and every other byte of the artifact is t
 ## Bounds
 
 No behavioural change to the writer; no change outside `ccc/internal/ccc/` (plus this increment's own
-plan/evidence/citations files and the goal file). Non-scope: any Python check, any harness/gate portability
+plan/evidence/citations files, the goal file, and — **widened by disclosure on review round 1, 2026-11-30** —
+the goal's index row in `docs/goals/README.md` and the A2-1 supersession marker in
+`docs/plans/0009-decomposition.md`, both required so the registry stops contradicting this file's live status).
+Non-scope: any Python check, any harness/gate portability
 work, the other routes, the manifest receipt's producer (0009c/0009d).
 
 ## Acceptance surface

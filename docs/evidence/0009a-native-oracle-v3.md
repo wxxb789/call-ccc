@@ -172,28 +172,31 @@ checks, not requested by `--resume-prompt`/`--repeat-resume-prompt`.
 $ python3 scripts/gate.py
 gate: <worktree>
 gate: go=<go-install>/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3624 file(s) gofmt-clean
+  PASS     gofmt       3625 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at <pin-cache>/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> <pin-cache>/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
-  PASS     selftest    Ran 489 tests in 11.811s (rc=0)
+  PASS     selftest    Ran 489 tests in 8.648s (rc=0)
   PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5777 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified
-  PASS     secrets     no leaks found in 200 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     secrets     no leaks found in 223 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS
 gate-exit=0
 ```
 
 Every step PASS, exit 0 — the required `parity`, `citations` and `selftest` included; `portability` ran
-against the pin (network was available) rather than skipping. This is the run with this record and the D4
-run's ignored build output present; the earlier run on the same tree, before both, printed the same step
-statuses (`files seen by git: 5776`, `no leaks found in 197 file(s)`).
+against the pin (network was available) rather than skipping. **This transcript is the operator's run on the
+staged head.** `gofmt` enumerates the *indexed* Go files (`scripts/gate.py`), so it reads **3,625** here — the
+new `ccc/internal/ccc/oracle_test.go` is staged, which is also why the run sees 5777 files and owns 223. The
+authoring agent's earlier run, with that file still untracked, printed the base count (`3624 file(s)` and
+`no leaks found in 197 file(s)`); same steps on the same bytes, the numbers moved only because the new file
+entered the index.
 
 ## 6. LOC
 
-The tracked edits, `git diff --numstat origin/main` (the index is untouched here: the operator stages
-everything after the fact, so the numstat lists the modified tracked files only):
+The tracked edits, `git diff --numstat origin/main` (measured with the index untouched — the authoring agent
+stages nothing; the operator's staged index lists all nine paths, §8):
 
 ```
 50	40	docs/goals/0009a-native-oracle.md
@@ -233,3 +236,18 @@ The new files, with their own line counts (`wc -l`):
 - D5's mechanical enforcement — a conductor rejection receipt for a round that moves the frozen test with
   production code — **does not exist in this tree** (deferred to goal 0009f, owner-approved 2026-11-30);
   nothing here measures such a block, and this record does not claim one.
+
+## 8. Review round 1 (PR #24, head `dd6389e`) — disposition
+
+Cross-family review round 1 returned 2 findings (1×P2 + 1×P3), both documentation-consistency failures, both
+**FIXED** here; the reviewed implementation (the Go freeze and its frozen tree) drew no finding.
+
+- **P2 `docs/goals/README.md:18` — the goal index still declared the operator-enforced hold** and the
+  superseded Python freeze target, contradicting this goal file's live status. **Fixed**: the index row now
+  reads *Re-cut v3, live (2026-11-30): the freeze only*, names the Go test, marks the implementation as on
+  `feat/0009a-v3-freeze` awaiting operator acceptance, and points the remainder at goal 0009f; the A2-1 row of
+  `docs/plans/0009-decomposition.md` is marked *superseded 2026-11-30*. The goal's `Bounds` records this
+  widening by disclosure.
+- **P3 `docs/evidence/0009a-native-oracle-v3.md:175` — the recorded formatting pass omitted the new test**
+  (§5 was the authoring agent's run on the *unstaged* tree, `gofmt 3624`). **Fixed**: §5 now quotes the
+  operator's staged run (`gofmt 3625`) and states why the count moved.
