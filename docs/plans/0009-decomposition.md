@@ -68,8 +68,10 @@ Replace the single byte rule with four measurements, keeping the **verdict seman
 
 The v3 form of A2-1 (`feat/0009a-native-oracle-v3`, PR #23) stopped at review round 5 — findings 6 → 2 → 2 →
 2 → 5, a severity rise, non-contractive — and was re-decomposed rather than re-budgeted. What lands is the
-**freeze only**: `ccc/internal/ccc/oracle_test.go` plus its frozen `ccc/internal/ccc/testdata/oracle/` (goal
-0009a's live contract). The v3 remainder moves to goal **0009f** (owner-approved 2026-11-30): the `oraclegen`
+**freeze only**: `ccc/internal/ccc/oracle_test.go` plus its frozen `ccc/internal/ccc/testdata/oracle/`, both
+**read-only for the rest of goal 0009** — that rule is live policy now, and the gate does not yet enforce it;
+its mechanical enforcement is one of the things 0009f adds (goal 0009a's live contract). The v3 remainder moves
+to goal **0009f** (owner-approved 2026-11-30): the `oraclegen`
 command and its hardening (an explicit output directory; refusing to overwrite an existing baseline); the
 oracle lock's mechanical conductor enforcement (a rejection receipt for a round that moves the frozen test
 together with production code); the pristine-module binding for any generator subprocess; and the

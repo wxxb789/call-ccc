@@ -204,18 +204,18 @@ staging nothing before the measurement:
 61	0	ccc/internal/ccc/testdata/oracle/conversation.json
 22	0	ccc/internal/ccc/testdata/oracle/receipt.json
 33	0	docs/evidence/0009a-citations.tsv
-272	0	docs/evidence/0009a-native-oracle-v3.md
+291	0	docs/evidence/0009a-native-oracle-v3.md
 54	38	docs/goals/0009a-native-oracle.md
 4	1	docs/goals/0009d-codex-lowering.md
 1	1	docs/goals/README.md
-14	2	docs/plans/0009-decomposition.md
+16	2	docs/plans/0009-decomposition.md
 80	0	docs/plans/0009a-native-oracle-v3.md
 ```
 
-- **Totals: 11 files. +761/−42.** The Go side adds 210 lines against the ≤350 aim; the prose and docs side
-  (added lines less the Go test and the three frozen-fixture files, 93 lines) nets 416 against the ≤400 aim —
-  a 16-line overrun, this record's own review-disposition sections (§8, §9); the delta is record-keeping,
-  not implementation.
+- **Totals: 11 files. +782/−42.** The Go side adds 210 lines against the ≤350 aim; the prose and docs side
+  (added lines less the Go test and the three frozen-fixture files, 93 lines) nets 437 against the ≤400 aim —
+  a 37-line overrun, this record's own review-disposition sections (§8–§10), which the plan's own budget text
+  calls a dispatch-side aim rather than a bound; the delta is record-keeping, not implementation.
 - Nothing outside `ccc/internal/ccc/` on the Go side: `codex_target.go` carries no diff; `fixtures_test.go`
   is byte-identical to `origin/main`.
 - The frozen expectation is 93 fixture lines (10 of them the artifact's own JSONL records), deliverable
@@ -270,3 +270,22 @@ carried paths) and the frozen receipt's byte count, line count and digests.
   `git diff --numstat origin/main` on the head this record travels with, rather than a pre-fix head's totals.
 - **Widened by disclosure**: the goal's `Bounds` now also name the 0009d D2 clause and the decomposition's
   A2-4 row.
+
+## 10. Review round 3 (PR #24, head `9268076`) — disposition
+
+Cross-family review round 3 (`gpt-6.2-sol` @ `ghc-proxy`; report and prompt under
+`~/claw/tasks/2026-11-30/call-ccc-v3-freeze/review-lane-r3/review-3/`) returned **1 finding (1×P3)** — no P1 or
+P2, and again no finding on the implementation (the Go freeze and its frozen tree). The reviewer independently
+re-verified the carried tree (all upstream entries against the pinned Git tree; the local entries against HEAD,
+the index and the working tree) and recomputed the frozen artifact's byte count, its ten LF-terminated
+JSON-object lines and its whole-file/per-line SHA-256 values.
+
+- **P3 `docs/plans/0009-decomposition.md:71` — the live re-cut never states the read-only rule.** D5 requires
+  both the goal and the decomposition to say that `oracle_test.go` and `testdata/oracle/` are read-only for the
+  rest of goal 0009; the decomposition's live section named the files and described only the enforcement
+  deferred to 0009f, while its one explicit read-only clause sat in the superseded Python row. **Fixed**: the
+  re-cut section now states the rule as live policy and says plainly that the gate does not enforce it yet —
+  policy and deferred enforcement stated separately, so a later lane reading the decomposition does not have to
+  infer either.
+- Findings by round: 2 → 2 → 1; severity 1×P2 + 1×P3 → 1×P2 + 1×P3 → **1×P3**. Every round's findings have been
+  on the documentation surface; the reviewed implementation has drawn none in any round.
