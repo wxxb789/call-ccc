@@ -30,10 +30,10 @@ cross-family consults converged (`proposals/0009-consult-2-gpt62.md`, `…-carbo
 
 | # | Increment | What it proves that the others cannot | Touches |
 |---|---|---|---|
-| **A2-1** | **Freeze the native oracle** — `scripts/codex-native-check.py` + its tests + synthetic Codex fixtures, **zero Go changes** | The validator is sound on its own, and it is then **read-only for the rest of goal 0009** → the `Impl ⊨ Oracle` co-mutation loop is deleted as a class | `scripts/codex-native-check.py`, `scripts/tests/test_codex_native_check.py`, fixtures |
+| **A2-1** *(superseded 2026-11-30 — the freeze moved into Go; see “A2-1 re-cut, reduced” below)* | **Freeze the native oracle** — `scripts/codex-native-check.py` + its tests + synthetic Codex fixtures, **zero Go changes** | The validator is sound on its own, and it is then **read-only for the rest of goal 0009** → the `Impl ⊨ Oracle` co-mutation loop is deleted as a class | `scripts/codex-native-check.py`, `scripts/tests/test_codex_native_check.py`, fixtures |
 | **A2-2** | **Source binding + route isolation** — materialise the read's cross-record facts once, wire the route table and CLI gating under a keep-all pass | Binding extraction over arbitrary Claude logs is lossless and behaviour-preserving across all five routes; `targets.go` / `route_shared.go` / `main.go` / the other three targets leave every later diff | `internal/ccc/conversation.go`, `route_shared.go`, `targets.go`, `pi/omp/opencode` targets, `cmd/ccc/main.go` |
 | **A2-3** | **Selection + closure, pure and offline** — the selector, its refusal surface, and **closure by construction** before any writer sees the stream | Every post-selection stream is closed and well-formed by construction; the closure obligation names **both occurrences** (`this call` + `this result`), not the records that contain them | `internal/ccc/selection.go`, `selection_test.go` |
-| **A2-4** | **Codex lowering + native acceptance** — the writer lowers each closed unit locally, against the frozen A2-1 oracle | `codex_target.go` is a stateless local homomorphism from closed units to Codex records, and Codex really opens the intended artifact | `internal/ccc/codex_target.go`, `codex_install.go`, `cmd/ccc/main.go` |
+| **A2-4** | **Codex lowering + native acceptance** — the writer lowers each closed unit locally, validated by this increment's own read-back (the frozen 0009a baseline protects the **unflagged** path and takes no installed artifact) | `codex_target.go` is a stateless local homomorphism from closed units to Codex records, and Codex really opens the intended artifact | `internal/ccc/codex_target.go`, `codex_install.go`, `cmd/ccc/main.go` |
 
 **Carried through all four:** the unflagged baseline stays a separate regression obligation; the flags are not
 exposed before A2-4; `--select`/`--strict-selection` remain refused by name on every pair but the reference one.
@@ -63,3 +63,17 @@ Replace the single byte rule with four measurements, keeping the **verdict seman
   separate the two non-contractive runs from the nine that converged.
 - Goal **0009** itself is no longer a runnable id; it survives as the umbrella contract. The route fan-out
   (0018–0021) now depends on **0009d**.
+
+## A2-1 re-cut, reduced (2026-11-30, owner decision)
+
+The v3 form of A2-1 (`feat/0009a-native-oracle-v3`, PR #23) stopped at review round 5 — findings 6 → 2 → 2 →
+2 → 5, a severity rise, non-contractive — and was re-decomposed rather than re-budgeted. What lands is the
+**freeze only**: `ccc/internal/ccc/oracle_test.go` plus its frozen `ccc/internal/ccc/testdata/oracle/`, both
+**read-only for the rest of goal 0009** — that rule is live policy now, and the gate does not yet enforce it;
+its mechanical enforcement is one of the things 0009f adds (goal 0009a's live contract). The v3 remainder moves
+to goal **0009f** (owner-approved 2026-11-30): the `oraclegen`
+command and its hardening (an explicit output directory; refusing to overwrite an existing baseline); the
+oracle lock's mechanical conductor enforcement (a rejection receipt for a round that moves the frozen test
+together with production code); the pristine-module binding for any generator subprocess; and the
+gate/harness-portability work (retiring the nested full-suite self-run and the exact skip inventory). PR #23
+stays open for that record; this note is the decomposition's account of the move.

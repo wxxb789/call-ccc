@@ -23,7 +23,10 @@ unflagged baseline stays a separate regression obligation; the flags are exposed
 - **D1 — Every required occurrence has a truthful native representation, or the conversion refuses
   before installation** — no third outcome.
 - **D2 — Offline read-back proves the artifact matches the planned dispositions** (the plan being the carried
-  triple), and the **frozen** oracle validates the installed artifact.
+  triple), and proves the **selected** artifact that way — this increment's own validation, not the
+  frozen baseline's. The 0009a freeze (`ccc/internal/ccc/oracle_test.go`) holds one in-memory conversion
+  against committed bytes and takes no installed artifact: it protects the **unflagged** baseline as a
+  separate regression obligation and is not asked to validate a selected installation.
 - **D3 — Codex's own loader shows the expected history** for the selected fixture, and the excluded record's
   marker is absent — the two-tier native claim, with the selected arm re-runnable.
 - **D4 — The pair gate and the report behaviour are proved end to end**, and the report's per-record
