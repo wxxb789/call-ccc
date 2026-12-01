@@ -188,38 +188,34 @@ gate-exit=0
 Every step PASS, exit 0 — the required `parity`, `citations` and `selftest` included; `portability` ran
 against the pin (network was available) rather than skipping. **This transcript is the operator's run on the
 staged head.** `gofmt` enumerates the *indexed* Go files (`scripts/gate.py`), so it reads **3,625** here — the
-new `ccc/internal/ccc/oracle_test.go` is staged, which is also why the run sees 5777 files and owns 223. The
-authoring agent's earlier run, with that file still untracked, printed the base count (`3624 file(s)` and
-`no leaks found in 197 file(s)`); same steps on the same bytes, the numbers moved only because the new file
-entered the index.
+new `ccc/internal/ccc/oracle_test.go` is staged, while the authoring agent's earlier run, with that file still
+untracked, printed the base count (`3624 file(s)`). The `secrets` step does not read the index: it walks the
+working tree, untracked files included, so its count (223 here, against the earlier run's `197`) is not a
+staging effect and is not explained by one — the two runs differ in the files present on disk.
 
 ## 6. LOC
 
-The tracked edits, `git diff --numstat origin/main` (measured with the index untouched — the authoring agent
-stages nothing; the operator's staged index lists all nine paths, §8):
+`git diff --numstat origin/main` on the head this record travels with — the index untouched, the operator
+staging nothing before the measurement:
 
 ```
-50	40	docs/goals/0009a-native-oracle.md
-12	0	docs/plans/0009-decomposition.md
+210	0	ccc/internal/ccc/oracle_test.go
+10	0	ccc/internal/ccc/testdata/oracle/artifact.jsonl
+61	0	ccc/internal/ccc/testdata/oracle/conversation.json
+22	0	ccc/internal/ccc/testdata/oracle/receipt.json
+33	0	docs/evidence/0009a-citations.tsv
+272	0	docs/evidence/0009a-native-oracle-v3.md
+54	38	docs/goals/0009a-native-oracle.md
+4	1	docs/goals/0009d-codex-lowering.md
+1	1	docs/goals/README.md
+14	2	docs/plans/0009-decomposition.md
+80	0	docs/plans/0009a-native-oracle-v3.md
 ```
 
-The new files, with their own line counts (`wc -l`):
-
-```
-210	ccc/internal/ccc/oracle_test.go
-61	ccc/internal/ccc/testdata/oracle/conversation.json
-10	ccc/internal/ccc/testdata/oracle/artifact.jsonl
-22	ccc/internal/ccc/testdata/oracle/receipt.json
-80	docs/plans/0009a-native-oracle-v3.md
-33	docs/evidence/0009a-citations.tsv
-235	docs/evidence/0009a-native-oracle-v3.md
-```
-
-- **Totals: 9 files. +713/−40** — 62 lines added and 40 deleted in the two tracked edits, plus 651 lines in
-  the seven new files (the six above and this record's own 235).
-- The Go side adds 210 lines against the ≤350 aim; the prose and docs side adds 410 and nets 370 against the
-  ≤400 aim — the adds overrun it by ten lines (this record's own 235 among them), the net fits; the delta
-  is record-keeping, not implementation.
+- **Totals: 11 files. +761/−42.** The Go side adds 210 lines against the ≤350 aim; the prose and docs side
+  (added lines less the Go test and the three frozen-fixture files, 93 lines) nets 416 against the ≤400 aim —
+  a 16-line overrun, this record's own review-disposition sections (§8, §9); the delta is record-keeping,
+  not implementation.
 - Nothing outside `ccc/internal/ccc/` on the Go side: `codex_target.go` carries no diff; `fixtures_test.go`
   is byte-identical to `origin/main`.
 - The frozen expectation is 93 fixture lines (10 of them the artifact's own JSONL records), deliverable
@@ -251,3 +247,26 @@ Cross-family review round 1 returned 2 findings (1×P2 + 1×P3), both documentat
 - **P3 `docs/evidence/0009a-native-oracle-v3.md:175` — the recorded formatting pass omitted the new test**
   (§5 was the authoring agent's run on the *unstaged* tree, `gofmt 3624`). **Fixed**: §5 now quotes the
   operator's staged run (`gofmt 3625`) and states why the count moved.
+
+## 9. Review round 2 (PR #24, head `75e538b`) — disposition
+
+Cross-family review round 2 (`gpt-6.2-sol` over `ghc-proxy`'s Responses route; report and prompt under
+`~/claw/tasks/2026-11-30/call-ccc-v3-freeze/review-lane-r2/review-2/`) returned 2 findings (1×P2 + 1×P3), both
+documentation-consistency failures, both **FIXED** here. The reviewed implementation — the Go freeze and its
+frozen tree — again drew no finding, and the reviewer independently re-verified carried-tree parity (5,579
+carried paths) and the frozen receipt's byte count, line count and digests.
+
+- **P2 `docs/plans/0009-decomposition.md:36` — the re-cut left 0009d depending on a validator that no longer
+  exists.** `docs/goals/0009d-codex-lowering.md` D2 required the **frozen** oracle to validate the *installed*
+  artifact, but `ccc/internal/ccc/oracle_test.go` converts one committed conversation in memory and takes no
+  installed artifact, so a 0009d lane cannot discharge that clause by running it. **Fixed**: the 0009d D2
+  clause and the decomposition's A2-4 row now separate baseline preservation from selected-artifact
+  verification — the freeze protects the **unflagged** baseline as a separate regression obligation, while the
+  selected artifact's offline validation (against the planned dispositions) and Codex's own loader stay
+  0009d's own obligations.
+- **P3 `docs/evidence/0009a-native-oracle-v3.md:187` — the evidence misattributed the scan-count change and
+  reported the previous head's diff totals.** **Fixed**: §5 no longer explains the `secrets` count by staging
+  (that step walks the working tree, untracked files included, so the index cannot explain it); §6 now quotes
+  `git diff --numstat origin/main` on the head this record travels with, rather than a pre-fix head's totals.
+- **Widened by disclosure**: the goal's `Bounds` now also name the 0009d D2 clause and the decomposition's
+  A2-4 row.

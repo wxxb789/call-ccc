@@ -48,7 +48,10 @@ names the fixed value it is pinned to, and every other byte of the artifact is t
 No behavioural change to the writer; no change outside `ccc/internal/ccc/` (plus this increment's own
 plan/evidence/citations files, the goal file, and — **widened by disclosure on review round 1, 2026-11-30** —
 the goal's index row in `docs/goals/README.md` and the A2-1 supersession marker in
-`docs/plans/0009-decomposition.md`, both required so the registry stops contradicting this file's live status).
+`docs/plans/0009-decomposition.md`, both required so the registry stops contradicting this file's live status;
+**widened again on review round 2, 2026-12-01** — the 0009d handoff clause in
+`docs/goals/0009d-codex-lowering.md` D2 and the A2-4 row of `docs/plans/0009-decomposition.md`, required so a
+later increment's contract stops naming a validator this re-cut removed).
 Non-scope: any Python check, any harness/gate portability
 work, the other routes, the manifest receipt's producer (0009c/0009d).
 
