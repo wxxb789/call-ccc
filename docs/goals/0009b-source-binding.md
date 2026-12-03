@@ -15,9 +15,10 @@ are in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
 ## Intended advance
 
 The read's **cross-record facts are materialised once**, into a bound source representation that carries
-**only what the read established**, and the route table plus the CLI gate the selection flags to the
-reference pair under a **keep-all** pass — behaviour preserving for every route, so nothing downstream has
-to reconstruct what the read already knew.
+**only what the read established**; the route table learns which pairs are the reference pair, and the CLI
+**refuses the selection flags by name on every pair** — this build accepts nothing and filters nothing, and
+the keep-all pass the engine already runs stays behaviour-preserving for every route, so nothing downstream
+has to reconstruct what the read already knew.
 
 ## Bounds
 
@@ -44,12 +45,14 @@ its own route increment characterizes it.
   recorded outcome, and a statusless carrier row a parser emits for pairing. **A recorded identity is not the
   same as a reader-generated one**: when the read itself synthesizes a row — Claude's IDE-context envelope
   (the carried fixture at `agentsview/internal/parser/claude_parser_test.go:449`) emits a derived
-  `SourceUUID` beside the original prompt with the same parent — that row's identity and its line membership
-  are `unestablished`, and the read must mark identity origin rather than leaving a later stage to tell a
-  derived id from a native one. That fixture is the negative case this clause is proved against; a suffix or
-  shape heuristic on the id is not an answer. Any other provider dialect is `unestablished` by contract until
-  0018–0021 characterize it — **a finding that names one more parser's quirk is answered by this clause, not
-  by a new branch, field or inference.**
+  `SourceUUID` (`uuid-entry-1:ide-context`) beside the original prompt with the same parent — that row's
+  identity and its line membership are `unestablished`. A row whose identity the read cannot attribute to the
+  source's own record stays `unestablished`; **no layer in `ccc` may infer the origin from the id's shape or
+  suffix**, and if carrying an origin requires a change to the inherited parser, that is a **declared limit**
+  recorded as one, never a heuristic here nor a prerequisite this increment silently assumes. That fixture is
+  the negative case this clause is proved against. Any other provider dialect is `unestablished` by contract
+  until 0018–0021 characterize it — **a finding that names one more parser's quirk is answered by this clause,
+  not by a new branch, field or inference.**
 - **D2b — Legacy writer behaviour is named and separate.** The pre-existing line-walk the unflagged writers
   use (its fallback on a missing parent, its chain-through-a-tool-result rule) stays, for D1 byte identity,
   and is **named as unflagged writer lowering** — it is not established source truth and no other consumer
@@ -69,9 +72,9 @@ its own route increment characterizes it.
   hand-enumerated.
 - **D4 — Route isolation is provable from the file list:** this increment's changed paths include
   `targets.go`, `route_shared.go`, the three non-reference targets and `cmd/ccc/main.go`, and no later
-  increment of goal 0009 may touch the route table or those three writers. `cmd/ccc/main.go` is the one
-  shared file: this increment freezes its **route-gating and refusal surface**, while 0009d adds the
-  selection acceptance surface its own contract names — a later diff touching that file must be the
+  increment of goal 0009 may touch `targets.go`, `route_shared.go` or those three writers. `cmd/ccc/main.go`
+  is the one shared file: this increment freezes its **route-gating and refusal surface**, while 0009d adds
+  the selection acceptance surface its own contract names — a later diff touching that file must be the
   acceptance surface and nothing else.
 
 ## Declared limits (not defects, never re-reviewed)

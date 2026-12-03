@@ -42,17 +42,30 @@ the flags are exposed at that increment, so A2-2 accepts nothing and filters not
 
 ## The instrument change (both consults; operator-owned, reported not asked)
 
-Replace the single byte rule with four measurements, keeping the **verdict semantics** the owner chose
-(one convergence rule that blocks a non-contractive loop):
+**As implemented (instrument v2, 2026-11-21):** the predicates that actually block a run are
+`conductor.py:contractive_breach` — whole-diff growth past its threshold **and** its 128 KiB floor; executable
+surface (implementation + gate/checker scripts, tests discounted) past 25 % **and** 30 KiB; a P0/P1 rise
+conjoined with ≥ 16 KiB of executable churn; the oracle lock on checker growth **> 50 % and ≥ 4 KiB with no
+production prerequisite**; a harness-only increment's checker against its own lower floor — plus the absolute
+review budget. Two candidate additions (the raw finding-count trend and "self-excitation") were measured over
+the series' 124 recorded rounds and rejected: both fire on histories that landed
+(`probes/self-excitation-probe.py`).
+
+**The original design sketch, for the record** (kept because it names the intent; where it differs from the
+implemented predicates above, the implementation governs):
 
 1. **Round-0 non-test entry ceiling** — refuse to enter the review loop when the initial **non-test** diff
    exceeds single-pass audit capacity (a saturated reviewer spends rounds, it does not converge).
 2. **Non-test churn breaker** — growth and round-over-round churn computed on **non-test executable files
    only**; test/fixture growth gets its own, much higher runaway ceiling.
-3. **Oracle lock** — block immediately when a fix round moves a gate/checker script **alongside** production
-   code: if the judge must change to pass, that is an escalation, not an iteration.
+3. **Oracle lock** — block when a fix round moves a gate/checker script alongside production code: if the
+   judge must change to pass, that is an escalation, not an iteration. *As implemented the production-code
+   prerequisite was dropped and replaced by the checker's own growth threshold, so a checker-only round can
+   trip it.*
 4. **Severity monotonicity** — block on **any rise in P0/P1 count** (this catches PR #16 with zero dependence
-   on bytes) and on a hunk-overlap defect yield ≥ findings retired.
+   on bytes) and on a hunk-overlap defect yield ≥ findings retired. *As implemented the byte-free form was
+   conjoined with executable churn, because the byte-free form misfires on this series' healthy histories
+   (`pr3` r3, `pr4` r3, `pr9` r9, `pr15` r2 — all P0/P1 rises that converged).*
 
 ## What the owner decided, and what superseded what
 

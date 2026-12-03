@@ -86,7 +86,8 @@ round added* ("self-excitation") — was measured over all 124 recorded rounds o
 (`~/claw/tasks/2026-11-14/call-ccc/probes/self-excitation-probe.py`; the run's output is
 `probes/self-excitation-probe-output.txt`). **Every variant fires on histories that landed**: on production
 paths conjoined with "the finding count did not strictly decrease" it fires on `pr7`, `pr8`, `pr9` and `pr12`;
-adding a two-hit threshold narrows that to `pr7` and `pr9` (and keeps the pathology, `pr25`). It is therefore
+requiring at least two findings of which one is on a production path narrows that to `pr7` and `pr9` (and keeps
+the pathology, `pr25`). It is therefore
 not added as a breaker, and the class-level question — is the fix operator retiring *classes* or re-siting
 them? — is semantic: it stays with the operator, decided on a cross-family consult (the two 0009b consults are
 the worked example) and executed as a re-cut. What stops a stalled loop mechanically is `gdd`'s per-stage cap,
