@@ -76,19 +76,30 @@ mentions the rule.
   so the read takes `parseLinear`; every record that fallback ordered is `unestablished`.
 - **T4** — joined read: a DAG-parsed head joined with a linear-parsed companion; the head's verdict is not
   extended, and the companion's rows are `unestablished` as to membership.
-- **T5** — identity origin, including the two indistinguishable envelope shapes (a derived envelope whose
-  prompt survived, and a standalone envelope whose prompt did not, projecting to the same row): both
-  `unestablished`, pinned as a pair, and no shape/suffix heuristic can make either established.
-- **T6** — the positive arm first: over an inherited Claude read, the exact call occurrence a result belongs
-  to is carried and an explicit `errored` status is preserved; then the negative arms: removing, duplicating
-  or un-recording an id/status never yields `established`/`completed`.
+- **T5** — identity origin over the surfaced document, including the two indistinguishable envelope
+  shapes (a derived envelope whose prompt survived, and a standalone envelope whose prompt did not,
+  projecting to the same row): the two projections are asserted equal as whole `Message` values before
+  either answer is read, and both are `unestablished` — pinned as a pair, with no shape or suffix
+  heuristic able to make either established and no content tweak able to leave the pair half-checked.
+- **T6** — the positive arm first: over an inherited Claude read, the handle the binding minted for the
+  read's own result occurrence carries the exact call occurrence it belongs to and its explicit `errored`
+  status; then the negative arms: removing, duplicating or un-recording an id/status — or editing the
+  value after the read — never yields `established`/`completed`.
 - **T7** — refusal matrix, generated from the route table over **every accepted source × every target**: named
   error, usage exit code, **zero reader calls**, no files written under the target home, the refusal
   happening before a configuration that cannot be read can mask it, and the reference-pair diagnostic itself
   — not the usage text — naming `0009d`.
 - **T8** — both help surfaces state that the build performs no selection and name the increment that adds it.
-- **T9** — no positional cache: mutating a read document cannot panic a writer or apply stale membership
-  (or rebinding is an explicit operation that the test exercises).
+- **T9** — no positional cache and no value-keyed occurrence: every query takes a handle the keep-all pass
+  minted (`recordHandle`/`resultHandle`), so mutating, reordering or truncating a read document cannot
+  panic a writer, move an answered fact, apply stale membership, or mint a handle the read never surfaced;
+  mutating the snapshot's own record value is impossible to observe through a handle because the snapshot
+  holds its own copy.
+- **T10** — a caller-forged, replaced, duplicated or reordered record cannot be attributed anything:
+  value-cloning is unrepresentable by type (a compile-time interface assertion binds the query method
+  names to handle parameters, so a value-keyed method under one of those names cannot compile), a handle
+  minted by another read's pass is answered by nothing, and one handle names exactly one surfaced
+  occurrence.
 
 ## Stage order and the convergence rule
 
@@ -137,19 +148,21 @@ three rules the goal file lists. The control file and the conductor now state th
 The accepted re-cut left the plumbing open; these are the choices the implementation took, all inside the
 clauses above:
 
-- **The pass and the seam.** `keepAll` (binding.go) runs in `continueWith` between the read and the route's
+- **The pass and the seam.** `keepAll` (binding.go) runs in the production route boundary
+  (`convertWithBinding`, the one conversion entry `continueWith` calls) between the read and the route's
   conversion entry, and its product — the binding — is an explicit parameter of `targetRoute.Convert`. Each
   route's conversion entry moved out of the route table into its own target file (`convertToCodexTarget`,
   `convertToClaudeTarget`, `convertToPiTarget`, `convertToOMPTarget`, `convertToOpenCodeTarget`), which is
-  what puts the three non-reference targets in this increment's changed paths (D4). The binding is
-  materialised once over the document the read returned — the identity the read attributed to each record
-  occurrence, whether the read selected it on the source's own line, and its per-result answer — and every
-  answer is bound to **the record occurrence's own carried value** (`recordFingerprint`), never to a position
-  in the message slice and never to a repeatable value alone: a cut that keeps a record verbatim keeps its
-  answers, while a replacement that repeats the record's uuid, an edited field, and a query over a different
-  document all answer unestablished rather than inheriting them (D2c). A result's answer is the one the read
-  materialised at that result's index in the record it held, so an equal-valued result in another record, or
-  one the record no longer carries, answers unestablished too.
+  what puts the three non-reference targets in this increment's changed paths (D4). The pass freezes an
+  immutable snapshot of the records the read surfaced — each carrying an unforgeable handle minted inside
+  the pass (`recordHandle` per record, `resultHandle` per result), the record's own value with its slices
+  copied, the identity the read attributed, whether the read selected it on the source's own line, and its
+  per-result answers — and every query takes such a handle, never a `Message`/`ToolResult` value and never
+  a hash of one: a caller-constructed copy, a replacement that repeats the record's uuid, an edited field,
+  a duplicated equal-valued record, a reordered slice and a query over a different read all answer
+  unestablished or not-held rather than inheriting another occurrence's answers (D2c). The compile-time
+  interface assertion in `binding_test.go` binds the query method names to handle parameters, so a
+  value-keyed lookup under one of those names cannot compile.
 - **What the reader states, carried once.** `Conversation.Branch` (reader.go's `conversationFromParse`)
   carries the inherited Claude reader's own verdict — resolved DAG against `parseLinear` fallback — and
   whether the read joined several transcripts; the binding is its only consumer. Membership itself is the
@@ -175,10 +188,10 @@ clauses above:
 - **Result facts.** A result links to the call occurrence a unique carried call names through the result's
   own recorded id (no trimming, no order rule, no fallback), and only where that call travels on a record
   whose identity the read attributed; the answer comes from the table `keepAll` materialised over the read
-  — one entry per result, under the record occurrence that held it — rather than recomputed over whatever
-  document a query is asked against; its lifecycle is the word its own status field stated where the read
-  held that occurrence, and a result value the read never held (a replacement, an edited field, the same
-  value in another record) answers unestablished rather than inheriting either fact.
+  — one entry per result, named by the handle minted for that occurrence — rather than recomputed over
+  whatever document a query is asked against; its lifecycle is the word its own status field stated where
+  the read held that occurrence, and a result value the read never held (a replacement, an edited field,
+  the same value in another record) answers unestablished rather than inheriting either fact.
 - **The refusal surface.** `ContinueOptions.Selection`/`StrictSelection` are presence pointers, the core's
   `CheckSelectionRequest` is asked by the CLI before the configuration is loaded and by `Continue` before a
   home is resolved, and `SourceReads` was introduced so the zero-reader-call assertion has a seam
@@ -188,7 +201,13 @@ clauses above:
   (`TestTheRouteTablePinsTheReferencePair`).
 - **The evidence.** The comparator the receipts rest on is committed and gate-run (`T1a`), and the gate
   also re-derives every conversion against the before arm's receipts (`T1b`); the cross-revision probe
-  sources and outputs live under `docs/evidence/0009b-probe/`. The comparator mints aliases only for
-  identifier slots that define an identity (`parent…` slots reference one and mint nothing, so a parent
-  edge that changed between the arms stays a form difference) and decodes numbers as their own literals
-  (`UseNumber`), so a one-digit change in a large integer tool argument cannot round away.
+  receipts — the before arm's outputs and this tree's two runs — live under `docs/evidence/0009b-probe/`,
+  the gate-run test is the comparator's single source (no duplicated probe source copies), and that test
+  carries the tables. The comparator knows a format's identity slots from an **explicit per-route
+  `(definition, reference)` schema**, not from key-name heuristics: a string in a definition slot that
+  differs between two runs of one input is a fresh mint and is aliased one-to-one; a reference slot is
+  rewritten only where its value names a minted definition and never mints itself, so a changed or
+  dangling parent edge stays a form difference; a value outside the schema's slots is compared byte for
+  byte; each record line (and the OpenCode document) must hold exactly one JSON object with nothing after
+  it, so trailing JSON is refused rather than silently skipped; and numbers are decoded as their own
+  literals (`UseNumber`), so a one-digit change in a large integer tool argument cannot round away.

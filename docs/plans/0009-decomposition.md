@@ -118,7 +118,8 @@ what the read can establish, and never add another per-dialect inference.** Doss
 and the claim→verdict→evidence adjudication: `~/claw/tasks/2026-12-03/call-ccc-0009b/consult/`.
 
 What lands as A2-2 now: the read→binding seam with an **established-only** contract scoped to the
-characterized source (the Claude Code transcript), the refusal surface for the five routes — **refused by name
+characterized source's **surfaced document** (a Claude Code transcript as the carried reader returns it), the
+refusal surface for the five routes — **refused by name
 on every pair, including the reference one**, with both help surfaces stating that this build performs no
 selection and naming where the capability arrives — and route isolation, with the positional cache retired and
 the unflagged writer's line-walk named as a separate concept. Two contract points the re-cut settled, because

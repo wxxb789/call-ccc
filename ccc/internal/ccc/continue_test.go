@@ -2493,3 +2493,48 @@ func TestContinueDisclosesARetryableRead(t *testing.T) {
 		t.Errorf("source_needs_retry = %+v, want a zero count that still says what the category is", loss)
 	}
 }
+
+// TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter pins the production route boundary: the
+// conversion entry continueWith calls must hand the writer the binding materialised over the document
+// the read returned -- not an empty one and not a second pass's product. The instrumented route
+// observes what the boundary passes; replacing the pass's product with an empty binding there leaves
+// the snapshot empty and turns this red, which is what distinguishes a receipt re-derived beside the
+// production path from one that exercises it.
+func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
+	conversation := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
+	route := codexRoute()
+	inner := route.Convert
+	var handed sourceBinding
+	var handedConversation Conversation
+	route.Convert = func(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+		handed, handedConversation = bound, conv
+		return inner(conv, bound, in)
+	}
+	target, err := convertWithBinding(route, conversation, targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)})
+	if err != nil {
+		t.Fatalf("converting through the production route boundary: %v", err)
+	}
+	if len(target.Data) == 0 {
+		t.Fatal("the boundary wrote no target bytes")
+	}
+	if handedConversation.Source.SessionID != conversation.Source.SessionID ||
+		len(handedConversation.Messages) != len(conversation.Messages) {
+		t.Fatalf("the writer was not handed the read's document: %+v", handedConversation.Source)
+	}
+	if !handed.characterized {
+		t.Fatalf("the binding handed to the writer does not characterize the Claude read")
+	}
+	if len(handed.records) != len(conversation.Messages) {
+		t.Fatalf("the writer received %d bound record(s) for the read's %d message(s)",
+			len(handed.records), len(conversation.Messages))
+	}
+	prompt := handed.records[1]
+	if id, established := handed.occurrenceIdentity(prompt.id); !established || id != craftedClaudeEnvelopeUUID {
+		t.Errorf("the handed snapshot answers the prompt's identity as (%q, %v), want %q established",
+			id, established, craftedClaudeEnvelopeUUID)
+	}
+	if onLine, established := handed.onSourceLine(prompt.id); !established || !onLine {
+		t.Errorf("the handed snapshot answers the prompt's membership as (%v, %v), want it established "+
+			"on the selected line", onLine, established)
+	}
+}

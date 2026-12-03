@@ -412,6 +412,13 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 	return continueWith(ctx, opts, route, level)
 }
 
+// convertWithBinding runs the keep-all pass (binding.go) over the document the read returned and hands
+// its product to the route's conversion entry: it is the production route boundary every conversion
+// crosses between the read and its writer.
+func convertWithBinding(route targetRoute, conversation Conversation, in targetConvertInput) (convertedTarget, error) {
+	return route.Convert(conversation, keepAll(conversation), in)
+}
+
 // continueWith runs one conversion along a target's route.
 func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, level string) (ContinueResult, error) {
 	result := ContinueResult{Ref: opts.Ref, Target: route.Name}
@@ -507,8 +514,7 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	// The keep-all pass every conversion runs between the read and its writer (binding.go): it keeps
 	// every record and materialises the read's established cross-record facts once, which the route's
 	// conversion entry receives beside the document. The writer's bytes are the unflagged ones (D1).
-	bound := keepAll(conversation)
-	session, err := route.Convert(conversation, bound, targetConvertInput{
+	session, err := convertWithBinding(route, conversation, targetConvertInput{
 		CLIVersion:     facts.CLIVersion,
 		Provider:       facts.ModelProvider,
 		Model:          facts.Model,

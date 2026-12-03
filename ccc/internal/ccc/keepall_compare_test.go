@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -60,39 +61,218 @@ var keepAllBeforeArmReceipts = map[string]string{
 	"pi/synthetic-projected":       "b407008a6e14eb4891892a6c73e9a610a71b59a4f785613408bf140b5a76aeb3",
 }
 
-// keepAllIdentifierKey answers whether one JSON member's name is an identifier slot: the name, with
-// `_`/`-` removed and case folded, ends with `id`. Every identifier a target writer mints or carries
-// travels under such a name (id, uuid, parentUuid, parentId, sessionId, turn_id, call_id, …), which is
-// all the canonicaliser needs -- it never has to know a format's vocabulary beyond that.
-func keepAllIdentifierKey(name string) bool {
-	normalized := strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(name))
-	return strings.HasSuffix(normalized, "id")
+// keepAllJSONStep is one step of a path through a decoded target value: an object member, or an array
+// element.
+type keepAllJSONStep struct {
+	key   string
+	index bool
 }
 
-// keepAllReferenceKey answers whether one identifier slot names a parent edge rather than an identity
-// of its own: a `parent…` slot (parentUuid, parentId, parent_id) points at a record defined elsewhere.
-// A reference value that differs between the two runs is no proof of a fresh mint: two conversions that
-// each wrote a *different dangling* parent would otherwise canonicalise alike, hiding exactly the
-// parent-edge change the comparison exists to catch. A reference is therefore never minted as an alias
-// of its own; it is rewritten only by matching an alias a definition elsewhere minted.
-func keepAllReferenceKey(name string) bool {
-	normalized := strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(name))
-	return strings.HasPrefix(normalized, "parent")
+func keepAllMember(key string) keepAllJSONStep { return keepAllJSONStep{key: key} }
+
+var keepAllElement = keepAllJSONStep{index: true}
+
+// keepAllJSONPath is one path pattern: concrete member names and array-element wildcards, matched
+// against a decoded value from its record's own root.
+type keepAllJSONPath []keepAllJSONStep
+
+// keepAllSchema is one route's explicit table of the slots its writer mints identities in
+// (definitions) and the slots that reference such an identity (references), as paths relative to one
+// record -- or, for the OpenCode import document, to the whole document. A definition slot whose value
+// differs between two conversions of one input is an identifier the writer minted fresh and is
+// canonicalised one-to-one; a reference slot is rewritten only where its value names a minted
+// definition and never mints itself, so a changed or dangling edge stays a difference. The table is the
+// comparator's whole knowledge of a format's vocabulary: a value that merely looks like an id but stands
+// outside these paths is compared byte for byte.
+type keepAllSchema struct {
+	definitions []keepAllJSONPath
+	references  []keepAllJSONPath
+}
+
+func keepAllSchemas() map[string]keepAllSchema {
+	// The Pi-family writers share one entry, block and message vocabulary (pi_target.go's piEntry,
+	// piContentBlock and piMessage marshalling, which OMP writes too).
+	piFamily := keepAllSchema{
+		definitions: []keepAllJSONPath{
+			{keepAllMember("id")},
+			{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")},
+		},
+		references: []keepAllJSONPath{
+			{keepAllMember("parentId")},
+			{keepAllMember("firstKeptEntryId")},
+			{keepAllMember("message"), keepAllMember("toolCallId")},
+		},
+	}
+	return map[string]keepAllSchema{
+		TargetClaude: {
+			definitions: []keepAllJSONPath{
+				{keepAllMember("sessionId")},
+				{keepAllMember("uuid")},
+				{keepAllMember("message"), keepAllMember("id")},
+				{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")},
+			},
+			references: []keepAllJSONPath{
+				{keepAllMember("parentUuid")},
+				{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("tool_use_id")},
+			},
+		},
+		// A Codex rollout's pairing key defines the call it names on both the call record and its output
+		// record (codexFunctionCallPayload and codexFunctionCallOutputPayload share `call_id`).
+		TargetCodex: {
+			definitions: []keepAllJSONPath{
+				{keepAllMember("payload"), keepAllMember("id")},
+				{keepAllMember("payload"), keepAllMember("turn_id")},
+				{keepAllMember("payload"), keepAllMember("call_id")},
+			},
+		},
+		TargetPi:  piFamily,
+		TargetOMP: piFamily,
+		TargetOpenCode: {
+			definitions: []keepAllJSONPath{
+				{keepAllMember("info"), keepAllMember("id")},
+				{keepAllMember("messages"), keepAllElement, keepAllMember("id")},
+				{keepAllMember("messages"), keepAllElement, keepAllMember("content"), keepAllElement, keepAllMember("id")},
+			},
+		},
+	}
+}
+
+func keepAllPathMatches(path []keepAllJSONStep, pattern keepAllJSONPath) bool {
+	if len(path) != len(pattern) {
+		return false
+	}
+	for index, step := range pattern {
+		if step.index {
+			if !path[index].index {
+				return false
+			}
+			continue
+		}
+		if path[index].index || path[index].key != step.key {
+			return false
+		}
+	}
+	return true
+}
+
+func keepAllMatchesAny(path []keepAllJSONStep, patterns []keepAllJSONPath) bool {
+	for _, pattern := range patterns {
+		if keepAllPathMatches(path, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+func keepAllChild(path []keepAllJSONStep, step keepAllJSONStep) []keepAllJSONStep {
+	child := make([]keepAllJSONStep, len(path)+1)
+	copy(child, path)
+	child[len(path)] = step
+	return child
+}
+
+// keepAllAliases is the canonicaliser's one-to-one map between the two runs' minted values: the alias
+// each pair of fresh identities is rewritten to, and the run-owned value each alias was minted from.
+type keepAllAliases struct {
+	pairs  []keepAllAliasPair
+	first  map[string]int
+	second map[string]int
+}
+
+type keepAllAliasPair struct {
+	first  string
+	second string
+	alias  string
+}
+
+func newKeepAllAliases() *keepAllAliases {
+	return &keepAllAliases{first: map[string]int{}, second: map[string]int{}}
+}
+
+// register binds one minted value from each run to one alias, reusing the pair (or the run's own value)
+// an earlier occurrence registered: a value repeated across records is one identity, and a value only
+// one run holds is still minted, so its absence on the other side stays a difference rather than
+// becoming an equality.
+func (a *keepAllAliases) register(first, second string, hasSecond bool) {
+	if index, seen := a.first[first]; seen {
+		if hasSecond {
+			if _, bound := a.second[second]; !bound {
+				a.second[second] = index
+			}
+		}
+		return
+	}
+	if hasSecond {
+		if index, seen := a.second[second]; seen {
+			a.first[first] = index
+			return
+		}
+	}
+	index := len(a.pairs)
+	a.pairs = append(a.pairs, keepAllAliasPair{first: first, second: second})
+	a.first[first] = index
+	if hasSecond {
+		a.second[second] = index
+	}
+}
+
+// keepAllAssignAliases numbers the pairs in deterministic first-appearance order, past every string
+// either run keeps verbatim, so a preserved value that merely spells an alias is never rewritten into
+// one -- a dangling reference spelled "#1" and a reference to each run's own minted root must stay
+// different forms.
+func keepAllAssignAliases(values, again []any, aliases *keepAllAliases) {
+	preserved := map[string]struct{}{}
+	keepAllCollectStrings(values, preserved)
+	keepAllCollectStrings(again, preserved)
+	used := map[string]struct{}{}
+	for index := range aliases.pairs {
+		candidate := fmt.Sprintf("#%d", index+1)
+		for {
+			_, kept := preserved[candidate]
+			_, taken := used[candidate]
+			if !kept && !taken {
+				break
+			}
+			candidate = "#" + candidate
+		}
+		aliases.pairs[index].alias = candidate
+		used[candidate] = struct{}{}
+	}
+}
+
+// keepAllCollectStrings gathers every string of one decoded run: the namespace aliases must stay out
+// of, because any of them may travel verbatim in the canonical output.
+func keepAllCollectStrings(value any, out map[string]struct{}) {
+	switch typed := value.(type) {
+	case []any:
+		for _, member := range typed {
+			keepAllCollectStrings(member, out)
+		}
+	case map[string]any:
+		for _, member := range typed {
+			keepAllCollectStrings(member, out)
+		}
+	case string:
+		out[typed] = struct{}{}
+	}
 }
 
 // keepAllCanonicalForm answers the structural form of one route's target bytes against a second
-// conversion of the same input: a string in an identifier slot that defines an identity
-// (keepAllIdentifierKey, not keepAllReferenceKey) and differs between the two runs is an identifier the
-// writer minted fresh (a turn identity, a session id, …) and is replaced, at every occurrence as a
-// whole string, by a positional alias assigned in first-appearance order. Every value
-// the two runs agree on -- the probe's fixed provider/model names, the source's own recorded ids, a
-// parent edge naming a stable record -- stays verbatim, so changing one changes the form; a differing
-// value in a parent-reference slot mints nothing and travels verbatim unless it references a minted
-// definition, and a dangling reference that differed between two runs is therefore a form difference
-// rather than an alias. The comparison normalises only writer-minted values, one-to-one, never a value
-// the arms are supposed to agree on. An alias is reserved out of the preserved values' namespace
-// (keepAllReserveAliases), so a preserved string that merely spells an alias is not rewritten into one.
+// conversion of the same input: a string standing in one of the route schema's definition slots that
+// differs between the two runs is an identifier the writer minted fresh (a turn identity, a session id,
+// …) and is replaced, at every occurrence the schema names -- definition or reference -- by a positional
+// alias assigned in deterministic first-appearance order. Every value the two runs agree on -- the
+// probe's fixed provider/model names, the source's own recorded ids, a parent edge naming a stable
+// record -- stays verbatim, so changing one changes the form; a differing value in a reference slot
+// mints nothing and travels verbatim unless it names a minted definition, and a dangling reference that
+// differed between two runs is therefore a form difference rather than an alias. The comparison
+// normalises only writer-minted values, one-to-one, and only where the schema says an identifier may
+// stand: a value outside those paths is compared byte for byte.
 func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
+	schema, known := keepAllSchemas()[route]
+	if !known {
+		return "", fmt.Errorf("no identifier schema is declared for route %q", route)
+	}
 	values, err := keepAllTargetValues(route, data)
 	if err != nil {
 		return "", err
@@ -101,11 +281,11 @@ func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("canonicalising %s: the rerun: %w", route, err)
 	}
-	aliases := map[string]string{}
-	keepAllCollectMintedIdentifiers(values, again, aliases)
-	keepAllReserveAliases(values, aliases)
+	aliases := newKeepAllAliases()
+	keepAllCollectMintedIdentifiers(values, again, schema, aliases)
+	keepAllAssignAliases(values, again, aliases)
 	for index, value := range values {
-		values[index] = keepAllRewriteIdentifiers(value, aliases)
+		values[index] = keepAllRewriteIdentifiers(value, nil, schema, aliases)
 	}
 	canonical, err := json.Marshal(values)
 	if err != nil {
@@ -116,24 +296,23 @@ func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 }
 
 // keepAllCollectMintedIdentifiers walks the two conversions of one input in parallel -- array by
-// index, object by sorted key -- and records, in first-appearance order, every identifier the writer
-// minted: a non-empty string in an identifier slot that defines one (keepAllIdentifierKey and not
-// keepAllReferenceKey) and differs between the runs. A position whose counterpart the rerun does not
-// hold (a structural difference between two runs of one input) is read conservatively as differing,
-// which turns the two arms' forms apart rather than hiding the difference. A differing value in a
-// reference slot mints nothing: it is a parent edge, and whether it references a minted definition is
-// decided by the alias lookup at rewrite time, never by the value's own difference.
-func keepAllCollectMintedIdentifiers(values, again []any, aliases map[string]string) {
+// index, object by sorted key -- and registers, in first-appearance order, every value standing in one
+// of the route schema's definition slots that differs between the runs: that is an identifier the
+// writer minted fresh. A slot whose counterpart the rerun does not hold is read conservatively as
+// differing, which turns the two arms' forms apart rather than hiding the difference. A value in a
+// reference slot is never registered here: whether it names a minted definition is decided by the alias
+// lookup at rewrite time, never by the value's own difference.
+func keepAllCollectMintedIdentifiers(values, again []any, schema keepAllSchema, aliases *keepAllAliases) {
 	for index, value := range values {
 		var counterpart any
 		if index < len(again) {
 			counterpart = again[index]
 		}
-		keepAllCollectMintedValue(value, counterpart, aliases)
+		keepAllCollectMintedValue(value, counterpart, nil, schema, aliases)
 	}
 }
 
-func keepAllCollectMintedValue(value, counterpart any, aliases map[string]string) {
+func keepAllCollectMintedValue(value, counterpart any, path []keepAllJSONStep, schema keepAllSchema, aliases *keepAllAliases) {
 	switch typed := value.(type) {
 	case []any:
 		mirrored, _ := counterpart.([]any)
@@ -142,88 +321,44 @@ func keepAllCollectMintedValue(value, counterpart any, aliases map[string]string
 			if index < len(mirrored) {
 				mirror = mirrored[index]
 			}
-			keepAllCollectMintedValue(member, mirror, aliases)
+			keepAllCollectMintedValue(member, mirror, keepAllChild(path, keepAllElement), schema, aliases)
 		}
 	case map[string]any:
 		mirrored, _ := counterpart.(map[string]any)
 		for _, key := range sortedStringKeys(typed) {
 			member := typed[key]
-			if keepAllIdentifierKey(key) && !keepAllReferenceKey(key) {
+			child := keepAllChild(path, keepAllMember(key))
+			if keepAllMatchesAny(child, schema.definitions) {
 				if text, ok := member.(string); ok && text != "" {
-					if other, ok := mirrored[key].(string); !ok || other != text {
-						if _, seen := aliases[text]; !seen {
-							aliases[text] = fmt.Sprintf("#%d", len(aliases)+1)
-						}
+					other, isText := mirrored[key].(string)
+					if !isText || other == "" || other != text {
+						aliases.register(text, other, isText && other != "")
 					}
 				}
 			}
-			keepAllCollectMintedValue(member, mirrored[key], aliases)
+			keepAllCollectMintedValue(member, mirrored[key], child, schema, aliases)
 		}
 	}
 }
 
-// keepAllReserveAliases moves every alias out of the namespace of the values the two runs are
-// canonicalised against: the first run's non-empty strings that are not themselves minted identifiers
-// stay verbatim, so an alias equal to one of them would rewrite a value the comparison must preserve --
-// a dangling reference spelled "#1" and a reference to each run's own minted root would then
-// canonicalise alike. A colliding candidate is extended with the alias marker until no preserved value
-// and no earlier alias holds it; that terminates because the preserved set is finite and extending keeps
-// the candidates pairwise distinct.
-func keepAllReserveAliases(values []any, aliases map[string]string) {
-	preserved := map[string]struct{}{}
-	keepAllCollectPreservedStrings(values, aliases, preserved)
-	used := make(map[string]struct{}, len(aliases))
-	for _, minted := range sortedStringKeys(aliases) {
-		candidate := aliases[minted]
-		for {
-			_, kept := preserved[candidate]
-			_, taken := used[candidate]
-			if !kept && !taken {
-				break
-			}
-			candidate = "#" + candidate
-		}
-		aliases[minted] = candidate
-		used[candidate] = struct{}{}
-	}
-}
-
-// keepAllCollectPreservedStrings collects every string of the canonicalised run that stays verbatim: a
-// string that is not a minted identifier's own text is preserved, wherever it stands, because
-// keepAllRewriteIdentifiers rewrites every whole-string occurrence of an alias -- not only the
-// identifier slots.
-func keepAllCollectPreservedStrings(value any, aliases map[string]string, preserved map[string]struct{}) {
-	switch typed := value.(type) {
-	case []any:
-		for _, member := range typed {
-			keepAllCollectPreservedStrings(member, aliases, preserved)
-		}
-	case map[string]any:
-		for _, member := range typed {
-			keepAllCollectPreservedStrings(member, aliases, preserved)
-		}
-	case string:
-		if _, minted := aliases[typed]; !minted {
-			preserved[typed] = struct{}{}
-		}
-	}
-}
-
-func keepAllRewriteIdentifiers(value any, aliases map[string]string) any {
+// keepAllRewriteIdentifiers answers one run's canonicalised value: at a slot the route schema names --
+// definition or reference -- a string the alias table minted is replaced by its alias, and every value
+// outside those slots, and every unminted value inside them, travels verbatim.
+func keepAllRewriteIdentifiers(value any, path []keepAllJSONStep, schema keepAllSchema, aliases *keepAllAliases) any {
 	switch typed := value.(type) {
 	case []any:
 		for index, member := range typed {
-			typed[index] = keepAllRewriteIdentifiers(member, aliases)
+			typed[index] = keepAllRewriteIdentifiers(member, keepAllChild(path, keepAllElement), schema, aliases)
 		}
 		return typed
 	case map[string]any:
 		for key, member := range typed {
-			typed[key] = keepAllRewriteIdentifiers(member, aliases)
-		}
-		return typed
-	case string:
-		if alias, ok := aliases[typed]; ok {
-			return alias
+			child := keepAllChild(path, keepAllMember(key))
+			if alias, aliased := keepAllAliasedValue(member, child, schema, aliases); aliased {
+				typed[key] = alias
+				continue
+			}
+			typed[key] = keepAllRewriteIdentifiers(member, child, schema, aliases)
 		}
 		return typed
 	default:
@@ -231,21 +366,50 @@ func keepAllRewriteIdentifiers(value any, aliases map[string]string) any {
 	}
 }
 
+func keepAllAliasedValue(member any, path []keepAllJSONStep, schema keepAllSchema, aliases *keepAllAliases) (string, bool) {
+	text, ok := member.(string)
+	if !ok || text == "" {
+		return "", false
+	}
+	if !keepAllMatchesAny(path, schema.definitions) && !keepAllMatchesAny(path, schema.references) {
+		return "", false
+	}
+	index, minted := aliases.first[text]
+	if !minted {
+		return "", false
+	}
+	return aliases.pairs[index].alias, true
+}
+
 // keepAllTargetValues decodes one route's target bytes: a JSONL transcript as its lines, and the
-// OpenCode import document as one document (it is one JSON object, not a line per record). Numbers are
-// decoded as their own literals (json.Decoder.UseNumber): decoding into float64 would round two
-// distinct large integers of equal byte length onto one value, and a changed raw tool argument would
-// then canonicalise -- and digest -- as unchanged.
+// OpenCode import document as one document (it is one object, not a line per record). Each line -- and
+// the document -- must hold exactly one JSON object; a second value after it is malformed framing that a
+// single Decode would silently leave unread, so it is refused rather than canonicalised as if only the
+// first value were there. Numbers are decoded as their own literals (json.Decoder.UseNumber): decoding
+// into float64 would round two distinct large integers of equal byte length onto one value, and a
+// changed raw tool argument would then canonicalise -- and digest -- as unchanged.
 func keepAllTargetValues(route string, data []byte) ([]any, error) {
-	decode := func(value any, input []byte) error {
+	decodeRecord := func(input []byte) (map[string]any, error) {
 		decoder := json.NewDecoder(bytes.NewReader(input))
 		decoder.UseNumber()
-		return decoder.Decode(value)
+		var record map[string]any
+		if err := decoder.Decode(&record); err != nil {
+			return nil, err
+		}
+		var trailing any
+		switch err := decoder.Decode(&trailing); {
+		case err == io.EOF:
+			return record, nil
+		case err == nil:
+			return nil, fmt.Errorf("a second JSON value follows the record")
+		default:
+			return nil, fmt.Errorf("bytes follow the record and are not JSON: %w", err)
+		}
 	}
 	if route == TargetOpenCode {
-		var document any
-		if err := decode(&document, data); err != nil {
-			return nil, fmt.Errorf("the OpenCode document is not JSON: %w", err)
+		document, err := decodeRecord(data)
+		if err != nil {
+			return nil, fmt.Errorf("the OpenCode document is not one JSON object: %w", err)
 		}
 		return []any{document}, nil
 	}
@@ -254,11 +418,11 @@ func keepAllTargetValues(route string, data []byte) ([]any, error) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		var value any
-		if err := decode(&value, []byte(line)); err != nil {
-			return nil, fmt.Errorf("line %d is not JSON: %w", lineIndex+1, err)
+		record, err := decodeRecord([]byte(line))
+		if err != nil {
+			return nil, fmt.Errorf("line %d is not one JSON object: %w", lineIndex+1, err)
 		}
-		values = append(values, value)
+		values = append(values, record)
 	}
 	return values, nil
 }
@@ -361,12 +525,12 @@ func keepAllProbeDocuments(t *testing.T) map[string]Conversation {
 	}
 }
 
-// keepAllProbeConvert runs one document through one route's conversion entry. On this tree that is the
-// keep-all pass plus the writer (the binding is what route.Convert receives); on the before worktree the
-// same call -- with the pass's argument substituted out of the copied probe, as the evidence records --
-// is today's direct conversion.
+// keepAllProbeConvert runs one document through the production route boundary: the keep-all pass plus
+// the writer, which is what convertWithBinding is. On the before worktree the same call with the
+// boundary substituted for the base's direct conversion (as the evidence records) is today's
+// conversion.
 func keepAllProbeConvert(route targetRoute, conversation Conversation) (convertedTarget, error) {
-	return route.Convert(conversation, keepAll(conversation), targetConvertInput{
+	return convertWithBinding(route, conversation, targetConvertInput{
 		CLIVersion:     "probe",
 		Provider:       "probe-provider",
 		Model:          "probe-model",
@@ -458,13 +622,15 @@ func TestKeepAllConversionsMatchTheBeforeArmReceipts(t *testing.T) {
 }
 
 // TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities pins the comparator the receipts rest
-// on: a changed parent edge, a changed dangling parent (stable within a pair of runs and differing
-// between them), a changed stable value -- the probe's fixed provider name, which travels under an
-// identifier-ish key -- and a one-digit change in a large integer tool argument each turn the canonical
-// form different, while two conversions of one unchanged document, fresh minted identities in each,
-// canonicalise alike. A comparator that aliased every value under an identifier key, that minted
-// aliases from parent references as if they were definitions, or that decoded numbers as float64 would
-// keep one of the change arms equal and fail its check.
+// on: a changed parent edge, a changed dangling reference (stable within a pair of runs and differing
+// between them), a reference that differs between the two runs of one conversion, a changed recorded
+// identifier both runs agree on, a changed value in an identifier-looking member outside the route's
+// schema, and a one-digit change in a large integer tool argument each turn the canonical form
+// different, while two conversions of one unchanged document, fresh minted identities in each,
+// canonicalise alike. A comparator that aliased every identifier-looking member regardless of the
+// schema, that minted aliases from references as if they were definitions, that minted values the runs
+// agree on, or that decoded numbers as float64 would keep one of the change arms equal and fail its
+// check.
 func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) {
 	source := func(parent string) Conversation {
 		return Conversation{
@@ -523,15 +689,18 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 		t.Errorf("the canonical form is identical across a changed parent edge (%s): it cannot detect "+
 			"one", viaFirstParent)
 	}
-	viaFirstGhost, err := keepAllCanonicalForm(TargetClaude,
-		[]byte(`{"type":"message","id":"mint-a","parentId":"ghost-one"}`+"\n"),
-		[]byte(`{"type":"message","id":"mint-b","parentId":"ghost-one"}`+"\n"))
+	claudeRecordForm := func(first, rerun string) (string, error) {
+		return keepAllCanonicalForm(TargetClaude, []byte(first+"\n"), []byte(rerun+"\n"))
+	}
+	viaFirstGhost, err := claudeRecordForm(
+		`{"type":"message","uuid":"mint-a","parentUuid":"ghost-one"}`,
+		`{"type":"message","uuid":"mint-b","parentUuid":"ghost-one"}`)
 	if err != nil {
 		t.Fatalf("canonicalising the dangling ghost-one reference: %v", err)
 	}
-	viaSecondGhost, err := keepAllCanonicalForm(TargetClaude,
-		[]byte(`{"type":"message","id":"mint-a","parentId":"ghost-two"}`+"\n"),
-		[]byte(`{"type":"message","id":"mint-b","parentId":"ghost-two"}`+"\n"))
+	viaSecondGhost, err := claudeRecordForm(
+		`{"type":"message","uuid":"mint-a","parentUuid":"ghost-two"}`,
+		`{"type":"message","uuid":"mint-b","parentUuid":"ghost-two"}`)
 	if err != nil {
 		t.Fatalf("canonicalising the dangling ghost-two reference: %v", err)
 	}
@@ -543,15 +712,15 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 	// it must not mint an alias of its own, or two conversions that each wrote a different dangling
 	// parent -- and two that assigned a minted edge to a fresh value -- would canonicalise alike and
 	// the comparison would certify a changed edge as unchanged.
-	firstDifferingGhost, err := keepAllCanonicalForm(TargetClaude,
-		[]byte(`{"type":"message","id":"mint-a","parentId":"ghost-one"}`+"\n"),
-		[]byte(`{"type":"message","id":"mint-b","parentId":"ghost-one-rerun"}`+"\n"))
+	firstDifferingGhost, err := claudeRecordForm(
+		`{"type":"message","uuid":"mint-a","parentUuid":"ghost-one"}`,
+		`{"type":"message","uuid":"mint-b","parentUuid":"ghost-one-rerun"}`)
 	if err != nil {
 		t.Fatalf("canonicalising the first differing dangling reference: %v", err)
 	}
-	secondDifferingGhost, err := keepAllCanonicalForm(TargetClaude,
-		[]byte(`{"type":"message","id":"mint-a","parentId":"ghost-two"}`+"\n"),
-		[]byte(`{"type":"message","id":"mint-b","parentId":"ghost-two-rerun"}`+"\n"))
+	secondDifferingGhost, err := claudeRecordForm(
+		`{"type":"message","uuid":"mint-a","parentUuid":"ghost-two"}`,
+		`{"type":"message","uuid":"mint-b","parentUuid":"ghost-two-rerun"}`)
 	if err != nil {
 		t.Fatalf("canonicalising the second differing dangling reference: %v", err)
 	}
@@ -559,6 +728,46 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 		t.Errorf("the canonical form is identical across two conversions that each wrote a different "+
 			"dangling parent (%s): a parent reference differs and must not be aliased as if minted",
 			firstDifferingGhost)
+	}
+	// A recorded identifier the two runs of a pair agree on is a value the arms must keep verbatim:
+	// minting every definition slot unconditionally would map both recorded spellings to one alias and
+	// certify a changed recorded id as unchanged.
+	recordedForm := func(uuid string) (string, error) {
+		return claudeRecordForm(
+			`{"type":"message","uuid":"`+uuid+`"}`,
+			`{"type":"message","uuid":"`+uuid+`"}`)
+	}
+	firstRecorded, err := recordedForm("recorded-one")
+	if err != nil {
+		t.Fatalf("canonicalising the first recorded identifier: %v", err)
+	}
+	secondRecorded, err := recordedForm("recorded-two")
+	if err != nil {
+		t.Fatalf("canonicalising the second recorded identifier: %v", err)
+	}
+	if firstRecorded == secondRecorded {
+		t.Errorf("the canonical form is identical across two unchanged-but-different recorded "+
+			"identifiers (%s): only values the two runs disagree on are minted", firstRecorded)
+	}
+	// A value that merely looks like an identifier -- an `…ID` member standing outside the route's
+	// schema -- is compared byte for byte, exactly like any other stable value: even a differing value
+	// in such a member mints nothing, so two conversions whose unlisted member differs stay different.
+	unlistedForm := func(first, rerun string) (string, error) {
+		return claudeRecordForm(
+			`{"type":"message","providerID":"`+first+`"}`,
+			`{"type":"message","providerID":"`+rerun+`"}`)
+	}
+	firstUnlisted, err := unlistedForm("probe-provider", "probe-provider-rerun")
+	if err != nil {
+		t.Fatalf("canonicalising the first unlisted identifier-looking value: %v", err)
+	}
+	secondUnlisted, err := unlistedForm("other-provider", "other-provider-rerun")
+	if err != nil {
+		t.Fatalf("canonicalising the second unlisted identifier-looking value: %v", err)
+	}
+	if firstUnlisted == secondUnlisted {
+		t.Errorf("the canonical form is identical across two unlisted identifier-looking values (%s): "+
+			"a value outside the route's schema must stay verbatim", firstUnlisted)
 	}
 	// A raw tool argument's large integer is a value like any other: decoded as a float64,
 	// 9007199254740992 and 9007199254740993 round to one value and a one-digit change in the argument
@@ -583,19 +792,19 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 	// A preserved value spelled like the alias namespace must stay verbatim too: an alias that overlaps
 	// it rewrites it, and a dangling reference to "#1" then canonicalises exactly like a reference to
 	// each run's actual minted root -- the same bytes for a graph without the edge and one with it.
-	danglingAlias, err := keepAllCanonicalForm(TargetClaude,
-		[]byte(`{"type":"message","id":"mint-root-a","parentId":""}`+"\n"+
-			`{"type":"message","id":"mint-child-a","parentId":"#1"}`+"\n"),
-		[]byte(`{"type":"message","id":"mint-root-b","parentId":""}`+"\n"+
-			`{"type":"message","id":"mint-child-b","parentId":"#1"}`+"\n"))
+	danglingAlias, err := claudeRecordForm(
+		`{"type":"message","uuid":"mint-root-a","parentUuid":""}`+"\n"+
+			`{"type":"message","uuid":"mint-child-a","parentUuid":"#1"}`,
+		`{"type":"message","uuid":"mint-root-b","parentUuid":""}`+"\n"+
+			`{"type":"message","uuid":"mint-child-b","parentUuid":"#1"}`)
 	if err != nil {
 		t.Fatalf("canonicalising the alias-spelled dangling reference: %v", err)
 	}
-	realEdge, err := keepAllCanonicalForm(TargetClaude,
-		[]byte(`{"type":"message","id":"mint-root-a","parentId":""}`+"\n"+
-			`{"type":"message","id":"mint-child-a","parentId":"mint-root-a"}`+"\n"),
-		[]byte(`{"type":"message","id":"mint-root-b","parentId":""}`+"\n"+
-			`{"type":"message","id":"mint-child-b","parentId":"mint-root-b"}`+"\n"))
+	realEdge, err := claudeRecordForm(
+		`{"type":"message","uuid":"mint-root-a","parentUuid":""}`+"\n"+
+			`{"type":"message","uuid":"mint-child-a","parentUuid":"mint-root-a"}`,
+		`{"type":"message","uuid":"mint-root-b","parentUuid":""}`+"\n"+
+			`{"type":"message","uuid":"mint-child-b","parentUuid":"mint-root-b"}`)
 	if err != nil {
 		t.Fatalf("canonicalising the reference to each run's minted root: %v", err)
 	}
@@ -622,6 +831,121 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 	if repeated != viaFirstParent {
 		t.Errorf("two conversions of one document canonicalise differently (%s and %s): the comparator "+
 			"leaks a minted identity", viaFirstParent, repeated)
+	}
+}
+
+// TestKeepAllCanonicalisationRefusesMalformedFraming pins the decoder the receipts rest on: exactly one
+// JSON object per line -- or, for the OpenCode import document, one object in the whole document -- and
+// nothing after it. A single Decode would accept the first value and leave a second unread, so a record
+// with ` {}` appended on its own line would canonicalise, and digest, as the unmodified record.
+func TestKeepAllCanonicalisationRefusesMalformedFraming(t *testing.T) {
+	record := []byte(`{"type":"message","id":"a","parentId":""}` + "\n")
+	malformed := []struct {
+		name string
+		data []byte
+	}{
+		{"a second object follows the record on its line", []byte(`{"type":"message","id":"a","parentId":""} {}` + "\n")},
+		{"a record that is not an object", []byte(`[1,2]` + "\n")},
+		{"bytes after the record are not JSON", []byte(`{"type":"message","id":"a"} not-json` + "\n")},
+	}
+	for _, route := range Targets() {
+		for _, tc := range malformed {
+			if digest, err := keepAllCanonicalForm(route, tc.data, tc.data); err == nil {
+				t.Errorf("%s: %s canonicalised as %s, want a refusal", route, tc.name, digest)
+			}
+		}
+	}
+	clean, err := keepAllCanonicalForm(TargetPi, record, record)
+	if err != nil {
+		t.Fatalf("canonicalising the clean Pi record: %v", err)
+	}
+	trailing := append(append([]byte(nil), record[:len(record)-1]...), []byte(" {}\n")...)
+	if digest, err := keepAllCanonicalForm(TargetPi, trailing, trailing); err == nil && digest == clean {
+		t.Errorf("appending an object to a Pi record left its canonical digest unchanged (%s)", digest)
+	}
+}
+
+// keepAllCollectDifferingPaths walks two conversions of one input in parallel and records every leaf
+// path whose value differs, for the schema-coverage check's failure message.
+func keepAllCollectDifferingPaths(value, counterpart any, path []keepAllJSONStep, uncovered *[]string, schema keepAllSchema) {
+	switch typed := value.(type) {
+	case []any:
+		mirrored, _ := counterpart.([]any)
+		for index, member := range typed {
+			var mirror any
+			if index < len(mirrored) {
+				mirror = mirrored[index]
+			}
+			keepAllCollectDifferingPaths(member, mirror, keepAllChild(path, keepAllElement), uncovered, schema)
+		}
+	case map[string]any:
+		mirrored, _ := counterpart.(map[string]any)
+		for _, key := range sortedStringKeys(typed) {
+			keepAllCollectDifferingPaths(typed[key], mirrored[key], keepAllChild(path, keepAllMember(key)), uncovered, schema)
+		}
+	case string:
+		other, isText := counterpart.(string)
+		if !isText || other != typed {
+			if !keepAllMatchesAny(path, schema.definitions) && !keepAllMatchesAny(path, schema.references) {
+				*uncovered = append(*uncovered, keepAllPathString(path)+" ("+typed+")")
+			}
+		}
+	}
+}
+
+func keepAllPathString(path []keepAllJSONStep) string {
+	var builder strings.Builder
+	for _, step := range path {
+		if step.index {
+			builder.WriteString("[]")
+			continue
+		}
+		builder.WriteString(".")
+		builder.WriteString(step.key)
+	}
+	if builder.Len() == 0 {
+		return "."
+	}
+	return builder.String()
+}
+
+// TestKeepAllSchemasCoverEveryMintedValueInTheProbe pins the explicit schema tables against the probe's
+// own conversions: every leaf that differs between two conversions of one input must stand in a slot
+// the route's schema names -- a definition or a reference -- so no identity a writer mints can travel
+// outside the table, where a comparison could neither normalise it between two runs of one input nor
+// keep it a difference between two inputs. A writer that starts minting in a new place fails here until
+// the route's table names it.
+func TestKeepAllSchemasCoverEveryMintedValueInTheProbe(t *testing.T) {
+	for label, run := range keepAllProbeTargets(t) {
+		route, _, ok := strings.Cut(label, "/")
+		if !ok {
+			t.Fatalf("probe label %q names no route", label)
+		}
+		schema, known := keepAllSchemas()[route]
+		if !known {
+			t.Fatalf("%s: no identifier schema is declared for the route", label)
+		}
+		values, err := keepAllTargetValues(route, run.target.Data)
+		if err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		again, err := keepAllTargetValues(route, run.rerun.Data)
+		if err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		var uncovered []string
+		for index, value := range values {
+			var mirror any
+			if index < len(again) {
+				mirror = again[index]
+			}
+			keepAllCollectDifferingPaths(value, mirror, nil, &uncovered, schema)
+		}
+		if len(uncovered) > 0 {
+			sort.Strings(uncovered)
+			t.Errorf("%s: %d differing path(s) stand outside the route's schema: %s",
+				label, len(uncovered), strings.Join(uncovered, ", "))
+		}
 	}
 }
 

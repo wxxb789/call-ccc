@@ -20,6 +20,15 @@ import (
 // count). A binding that re-read the projected graph alone could not answer them differently, which is
 // what the pair pins.
 
+// The seam's shape is part of the contract: every query is keyed by a handle keepAll minted, never by a
+// Message or ToolResult value and never by a digest of one. This assertion is the compile-time half of
+// that rule -- a mutation that puts a value-keyed method back under one of these names cannot compile.
+var _ interface {
+	occurrenceIdentity(recordHandle) (string, bool)
+	onSourceLine(recordHandle) (bool, bool)
+	result(resultHandle) (resultFacts, bool)
+} = sourceBinding{}
+
 const craftedClaudeSession = "11111111-2222-4333-8444-555555555555"
 
 // craftedClaudeEnvelopeUUID is the root entry's own uuid; the reader derives "<it>:ide-context" for the
@@ -104,6 +113,33 @@ func craftedClaudeDagFiles() map[string]string {
 	}
 }
 
+// boundRecordByUUID answers the bound record occurrence naming a recorded uuid; the tests use it to
+// reach a handle by the read's own answer, never by a value-keyed lookup in the binding.
+func boundRecordByUUID(t *testing.T, binding sourceBinding, uuid string) boundRecord {
+	t.Helper()
+	for _, record := range binding.records {
+		if record.message.SourceUUID == uuid {
+			return record
+		}
+	}
+	t.Fatalf("the binding holds no record naming uuid %q: %+v", uuid, binding.records)
+	return boundRecord{}
+}
+
+// boundResultByID answers the bound record and result handle naming a recorded tool-use id.
+func boundResultByID(t *testing.T, binding sourceBinding, id string) (boundRecord, resultHandle) {
+	t.Helper()
+	for _, record := range binding.records {
+		for index, result := range record.message.ToolResults {
+			if result.ToolUseID == id {
+				return record, record.results[index]
+			}
+		}
+	}
+	t.Fatalf("the binding holds no result naming id %q: %+v", id, binding.records)
+	return boundRecord{}, resultHandle{}
+}
+
 // TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished is T2: on a resolvable
 // DAG read, the real prompt's identity and membership are established, and the reader-synthesized
 // envelope row -- whose identity the read derived -- is unestablished in both.
@@ -116,23 +152,26 @@ func TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablishe
 		t.Fatalf("the read produced %d message(s), want 3 (hidden envelope row, prompt, answer)", len(conversation.Messages))
 	}
 	binding := keepAll(conversation)
-	hidden, prompt, answer := conversation.Messages[0], conversation.Messages[1], conversation.Messages[2]
-	if !hidden.IsSystem {
-		t.Fatalf("the synthesized envelope row is not marked system-injected: %+v", hidden)
+	if len(binding.records) != 3 {
+		t.Fatalf("the binding holds %d record(s), want the read's 3", len(binding.records))
 	}
-	if id, established := binding.occurrenceIdentity(hidden); established {
+	hidden, prompt, answer := binding.records[0], binding.records[1], binding.records[2]
+	if !hidden.message.IsSystem {
+		t.Fatalf("the synthesized envelope row is not marked system-injected: %+v", hidden.message)
+	}
+	if id, established := binding.occurrenceIdentity(hidden.id); established {
 		t.Errorf("the synthesized row's identity is established as %q, want unestablished", id)
 	}
-	if _, established := binding.onSourceLine(hidden); established {
+	if _, established := binding.onSourceLine(hidden.id); established {
 		t.Errorf("the synthesized row's membership is established, want unestablished")
 	}
-	if id, established := binding.occurrenceIdentity(prompt); !established || id != craftedClaudeEnvelopeUUID {
+	if id, established := binding.occurrenceIdentity(prompt.id); !established || id != craftedClaudeEnvelopeUUID {
 		t.Errorf("the prompt's identity = %q (established %v), want the entry's own uuid %q", id, established, craftedClaudeEnvelopeUUID)
 	}
-	if onLine, established := binding.onSourceLine(prompt); !established || !onLine {
+	if onLine, established := binding.onSourceLine(prompt.id); !established || !onLine {
 		t.Errorf("the prompt's membership = (%v established %v), want it established on the selected line", onLine, established)
 	}
-	if onLine, established := binding.onSourceLine(answer); !established || !onLine {
+	if onLine, established := binding.onSourceLine(answer.id); !established || !onLine {
 		t.Errorf("the answer's membership = (%v established %v), want it established on the selected line", onLine, established)
 	}
 }
@@ -158,10 +197,53 @@ func TestBindingLeavesAFallbackReadsMembershipUnestablished(t *testing.T) {
 		}
 	}
 	binding := keepAll(fallback)
-	for index, message := range fallback.Messages {
-		if _, established := binding.onSourceLine(message); established {
-			t.Errorf("message %d of a fallback read has an established membership, want unestablished", index)
+	for index, record := range binding.records {
+		if _, established := binding.onSourceLine(record.id); established {
+			t.Errorf("record %d of a fallback read has an established membership, want unestablished", index)
 		}
+	}
+}
+
+// TestBindingDoesNotCarryFactsAcrossReads pins the seam against the cross-read inheritance the review
+// round measured: the DAG and fallback reads project message values that are asserted equal, so a lookup
+// keyed by a value -- or by a position in a shared slice -- would answer one read's record with the
+// other's established facts. Every fact is bound to a handle minted inside one read's own pass, and a
+// handle the DAG binding never minted is not answered by it, however equal the records are.
+func TestBindingDoesNotCarryFactsAcrossReads(t *testing.T) {
+	dag := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
+	fallback := readCraftedClaude(t, craftedClaudeSession, map[string]string{
+		"-work-project/" + craftedClaudeSession + ".jsonl": craftedClaudeHiddenRootEntry() + craftedClaudeEnvelopeEntry() + craftedClaudeAnswerEntry(),
+	})
+	if len(dag.Messages) != len(fallback.Messages) {
+		t.Fatalf("the arms' projected graphs differ in length (%d, %d)", len(dag.Messages), len(fallback.Messages))
+	}
+	for index := range dag.Messages {
+		if !reflect.DeepEqual(dag.Messages[index], fallback.Messages[index]) {
+			t.Fatalf("message %d differs between the arms: %+v vs %+v", index, dag.Messages[index], fallback.Messages[index])
+		}
+	}
+	dagFacts := keepAll(dag)
+	fallbackFacts := keepAll(fallback)
+	if dagFacts.binding == fallbackFacts.binding {
+		t.Fatalf("two reads share one binding identity (%d)", dagFacts.binding)
+	}
+	if len(fallbackFacts.records) != len(dagFacts.records) {
+		t.Fatalf("the two bindings hold %d and %d record(s)", len(dagFacts.records), len(fallbackFacts.records))
+	}
+	if onLine, established := dagFacts.onSourceLine(dagFacts.records[1].id); !established || !onLine {
+		t.Fatalf("the DAG arm's prompt is not established before the cross-read lookup: (%v, %v)", onLine, established)
+	}
+	for index, record := range fallbackFacts.records {
+		if _, held := dagFacts.record(record.id); held {
+			t.Errorf("the DAG binding answers the fallback read's record %d (%+v): a handle names an "+
+				"occurrence of the read that minted it", index, record.message.SourceUUID)
+		}
+		if _, established := fallbackFacts.onSourceLine(record.id); established {
+			t.Errorf("the fallback binding establishes record %d's membership", index)
+		}
+	}
+	if id, established := dagFacts.occurrenceIdentity(fallbackFacts.records[1].id); established {
+		t.Errorf("the DAG binding answers the fallback prompt's identity as %q", id)
 	}
 }
 
@@ -191,15 +273,16 @@ func TestBindingLeavesADeferredAttachmentsMembershipUnestablished(t *testing.T) 
 		t.Fatalf("the hook row's recorded identity = %q, want the attachment's own uuid", hook.SourceUUID)
 	}
 	binding := keepAll(conversation)
-	if id, established := binding.occurrenceIdentity(hook); !established || id != hook.SourceUUID {
+	boundHook := boundRecordByUUID(t, binding, hook.SourceUUID)
+	if id, established := binding.occurrenceIdentity(boundHook.id); !established || id != hook.SourceUUID {
 		t.Errorf("the hook row's identity = (%q, %v), want its recorded uuid established", id, established)
 	}
-	if _, established := binding.onSourceLine(hook); established {
+	if _, established := binding.onSourceLine(boundHook.id); established {
 		t.Errorf("the hook row's membership is established, want unestablished (the reader spliced the " +
 			"row in by timestamp after its branch walk and routed its unresolved parent to the main " +
 			"result by default)")
 	}
-	if onLine, established := binding.onSourceLine(conversation.Messages[1]); !established || !onLine {
+	if onLine, established := binding.onSourceLine(binding.records[1].id); !established || !onLine {
 		t.Errorf("the prompt's membership = (%v, %v), want established", onLine, established)
 	}
 }
@@ -228,9 +311,9 @@ func TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts(t *testing.T) {
 		t.Fatalf("the joined read holds no companion messages: %d message(s)", len(joined.Messages))
 	}
 	binding := keepAll(joined)
-	for index, message := range joined.Messages {
-		if _, established := binding.onSourceLine(message); established {
-			t.Errorf("joined message %d has an established membership, want unestablished (the head's "+
+	for index, record := range binding.records {
+		if _, established := binding.onSourceLine(record.id); established {
+			t.Errorf("joined record %d has an established membership, want unestablished (the head's "+
 				"verdict is no per-member verdict)", index)
 		}
 	}
@@ -238,7 +321,7 @@ func TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts(t *testing.T) {
 		t.Fatalf("the unjoined head's branch answer = %+v, want resolved and not joined", headOnly.Branch)
 	}
 	control := keepAll(headOnly)
-	if onLine, established := control.onSourceLine(headOnly.Messages[1]); !established || !onLine {
+	if onLine, established := control.onSourceLine(control.records[1].id); !established || !onLine {
 		t.Errorf("the unjoined head's prompt membership = (%v established %v), want established", onLine, established)
 	}
 }
@@ -255,7 +338,6 @@ func TestBindingCarriesNoIdentityOriginForSynthesizedRows(t *testing.T) {
 			uuid + `","parentUuid":""}`)
 	}
 	dag := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
-	derived := dag.Messages[0]
 	plain := readCraftedClaude(t, craftedClaudeSession, map[string]string{
 		"-work-project/" + craftedClaudeSession + ".jsonl": standalone("uuuuuuuu-0000-4000-8000-00000000000b"),
 	})
@@ -266,30 +348,34 @@ func TestBindingCarriesNoIdentityOriginForSynthesizedRows(t *testing.T) {
 		t.Fatalf("the standalone arms produced %d and %d message(s), want one each",
 			len(plain.Messages), len(matching.Messages))
 	}
-	if matching.Messages[0].SourceUUID != derived.SourceUUID {
-		t.Fatalf("the pair is not indistinguishable: the derived row's uuid is %q, the recorded one %q",
-			derived.SourceUUID, matching.Messages[0].SourceUUID)
+	dagBinding := keepAll(dag)
+	derived := dagBinding.records[0]
+	if !reflect.DeepEqual(derived.message, matching.Messages[0]) {
+		t.Fatalf("the pair is not indistinguishable: the derived row and the standalone row spelled "+
+			"like its uuid differ:\nthe derived row: %+v\nthe recorded arm: %+v", derived.message, matching.Messages[0])
 	}
+	plainBinding := keepAll(plain)
+	matchingBinding := keepAll(matching)
 	for name, arm := range map[string]struct {
 		binding sourceBinding
-		row     Message
+		row     boundRecord
 	}{
-		"the derived envelope row":                             {binding: keepAll(dag), row: derived},
-		"a standalone envelope with its own uuid":              {binding: keepAll(plain), row: plain.Messages[0]},
-		"a standalone envelope spelled like the derived value": {binding: keepAll(matching), row: matching.Messages[0]},
+		"the derived envelope row":                             {binding: dagBinding, row: derived},
+		"a standalone envelope with its own uuid":              {binding: plainBinding, row: plainBinding.records[0]},
+		"a standalone envelope spelled like the derived value": {binding: matchingBinding, row: matchingBinding.records[0]},
 	} {
-		if !arm.row.IsSystem {
-			t.Errorf("%s is not marked system-injected: %+v", name, arm.row)
+		if !arm.row.message.IsSystem {
+			t.Errorf("%s is not marked system-injected: %+v", name, arm.row.message)
 			continue
 		}
-		if id, established := arm.binding.occurrenceIdentity(arm.row); established {
+		if id, established := arm.binding.occurrenceIdentity(arm.row.id); established {
 			t.Errorf("%s: identity established as %q, want unestablished", name, id)
 		}
-		if _, established := arm.binding.onSourceLine(arm.row); established {
+		if _, established := arm.binding.onSourceLine(arm.row.id); established {
 			t.Errorf("%s: membership established, want unestablished", name)
 		}
 	}
-	if id, established := keepAll(dag).occurrenceIdentity(dag.Messages[1]); !established || id != craftedClaudeEnvelopeUUID {
+	if id, established := dagBinding.occurrenceIdentity(dagBinding.records[1].id); !established || id != craftedClaudeEnvelopeUUID {
 		t.Errorf("the prompt beside the derived row lost its established identity (%q, %v)", id, established)
 	}
 }
@@ -310,24 +396,27 @@ func TestBindingRequiresAnUnambiguousOccurrence(t *testing.T) {
 		if len(conversation.Messages) != 3 {
 			t.Fatalf("the read produced %d message(s), want 3 (hidden envelope row, prompt, colliding child)", len(conversation.Messages))
 		}
-		hidden, prompt, child := conversation.Messages[0], conversation.Messages[1], conversation.Messages[2]
-		if child.SourceUUID != hidden.SourceUUID {
-			t.Fatalf("the arm is not the collision it pins: the child's uuid is %q, the hidden row's %q",
-				child.SourceUUID, hidden.SourceUUID)
-		}
 		binding := keepAll(conversation)
-		for name, row := range map[string]Message{
+		if len(binding.records) != 3 {
+			t.Fatalf("the binding holds %d record(s), want 3", len(binding.records))
+		}
+		hidden, child := binding.records[0], binding.records[2]
+		if child.message.SourceUUID != hidden.message.SourceUUID {
+			t.Fatalf("the arm is not the collision it pins: the child's uuid is %q, the hidden row's %q",
+				child.message.SourceUUID, hidden.message.SourceUUID)
+		}
+		for name, row := range map[string]boundRecord{
 			"the synthesized envelope row":          hidden,
 			"the real child naming the value twice": child,
 		} {
-			if id, established := binding.occurrenceIdentity(row); established {
+			if id, established := binding.occurrenceIdentity(row.id); established {
 				t.Errorf("%s: identity established as %q, want unestablished (two records name it)", name, id)
 			}
-			if _, established := binding.onSourceLine(row); established {
+			if _, established := binding.onSourceLine(row.id); established {
 				t.Errorf("%s: membership established, want unestablished", name)
 			}
 		}
-		if id, established := binding.occurrenceIdentity(prompt); !established || id != craftedClaudeEnvelopeUUID {
+		if id, established := binding.occurrenceIdentity(binding.records[1].id); !established || id != craftedClaudeEnvelopeUUID {
 			t.Errorf("the prompt's identity = (%q, %v), want its unique recorded uuid established", id, established)
 		}
 	})
@@ -347,16 +436,19 @@ func TestBindingRequiresAnUnambiguousOccurrence(t *testing.T) {
 			t.Fatalf("the crafted read's branch answer = %+v, want the reader's own fallback verdict", conversation.Branch)
 		}
 		binding := keepAll(conversation)
-		for _, message := range conversation.Messages {
-			if message.SourceUUID == sharedUUID {
-				if _, established := binding.occurrenceIdentity(message); established {
-					t.Errorf("a call-bearing row's identity is established although two records name it")
+		for index, record := range binding.records {
+			if record.message.SourceUUID == sharedUUID {
+				if _, established := binding.occurrenceIdentity(record.id); established {
+					t.Errorf("record %d: a call-bearing row's identity is established although two records name it", index)
 				}
 			}
 		}
 		for _, id := range []string{"toolu_shared_1", "toolu_shared_2"} {
-			message, result := resultOccurrence(t, conversation.Messages, id)
-			facts := binding.resolveResult(message, result)
+			_, handle := boundResultByID(t, binding, id)
+			facts, held := binding.result(handle)
+			if !held {
+				t.Fatalf("the result %q is not held by its own read's binding", id)
+			}
 			if facts.Linked {
 				t.Errorf("the result %q linked to %+v, want unestablished: its call rides a uuid two rows share", id, facts.Call)
 			}
@@ -390,10 +482,11 @@ func TestBindingEstablishesARecordedCompactionBoundary(t *testing.T) {
 		t.Fatalf("the boundary row = %+v, want the recorded u2 entry under u1", boundary)
 	}
 	binding := keepAll(conversation)
-	if id, established := binding.occurrenceIdentity(boundary); !established || id != "u2" {
+	boundBoundary := binding.records[1]
+	if id, established := binding.occurrenceIdentity(boundBoundary.id); !established || id != "u2" {
 		t.Errorf("the boundary's identity = (%q, %v), want %q established", id, established, "u2")
 	}
-	if onLine, established := binding.onSourceLine(boundary); !established || !onLine {
+	if onLine, established := binding.onSourceLine(boundBoundary.id); !established || !onLine {
 		t.Errorf("the boundary's membership = (%v, %v), want established on the selected line", onLine, established)
 	}
 }
@@ -407,8 +500,11 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	conversation := readFixtureConversation(t, claudeToolingFixtureRef)
 	binding := keepAll(conversation)
 	erroredID, cleanID := "toolu_01Tooling00000000000000002", "toolu_01Tooling00000000000000001"
-	erroredRecord, errored := resultOccurrence(t, conversation.Messages, erroredID)
-	facts := binding.resolveResult(erroredRecord, errored)
+	_, erroredHandle := boundResultByID(t, binding, erroredID)
+	facts, held := binding.result(erroredHandle)
+	if !held {
+		t.Fatalf("the errored result's occurrence is not held by its own read's binding")
+	}
 	if !facts.Linked {
 		t.Fatalf("the errored result's call link is unestablished")
 	}
@@ -418,8 +514,11 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	if !facts.Stated || facts.Status != "errored" {
 		t.Errorf("the errored result's lifecycle = (%q stated %v), want the recorded word %q", facts.Status, facts.Stated, "errored")
 	}
-	cleanRecord, clean := resultOccurrence(t, conversation.Messages, cleanID)
-	cleanFacts := binding.resolveResult(cleanRecord, clean)
+	_, cleanHandle := boundResultByID(t, binding, cleanID)
+	cleanFacts, held := binding.result(cleanHandle)
+	if !held {
+		t.Fatalf("the clean result's occurrence is not held by its own read's binding")
+	}
 	if !cleanFacts.Linked {
 		t.Fatalf("the clean result's call link is unestablished")
 	}
@@ -438,116 +537,133 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 				ToolResults: []ToolResult{{ToolUseID: "toolu_x", Status: "errored", ContentRaw: "boom"}}},
 		}
 	}
-	link := func(messages []Message, result ToolResult) resultFacts {
-		return keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: messages}).
-			resolveResult(messages[1], result)
+	read := func(messages []Message) sourceBinding {
+		return keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: messages})
+	}
+	linkOf := func(b sourceBinding) resultFacts {
+		if len(b.records) != 2 || len(b.records[1].results) != 1 {
+			t.Fatalf("the pair's binding holds %d record(s) and unexpected result handles: %+v", len(b.records), b.records)
+		}
+		facts, held := b.result(b.records[1].results[0])
+		if !held {
+			t.Fatalf("the pair's own result occurrence is not held by its binding")
+		}
+		return facts
 	}
 	baseline := pair()
-	if facts := link(baseline, baseline[1].ToolResults[0]); !facts.Linked || facts.Call != (callOccurrence{MessageID: "a1", Call: 0}) {
+	if facts := linkOf(read(baseline)); !facts.Linked || facts.Call != (callOccurrence{MessageID: "a1", Call: 0}) {
 		t.Fatalf("the baseline pair's link = %+v, want the call at {a1 0}", facts)
 	}
-	// The read's answers are materialised once: a status word a caller writes into the read's own
-	// result value afterwards, and a replacement result occurrence with the same recorded id, are not
-	// the occurrence the read held, so neither inherits the read's lifecycle or link.
-	readBound := keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: baseline})
-	witness := readBound.resolveResult(baseline[1], baseline[1].ToolResults[0])
+	// The read's answers are frozen once: a status word a caller writes into the document afterwards is
+	// no longer the occurrence the read held, and the handle still answers the read's own stored facts,
+	// while a second read of the mutated document minted its own handles.
+	readBound := read(baseline)
+	witness := linkOf(readBound)
 	if !witness.Linked || !witness.Stated || witness.Status != "errored" {
 		t.Fatalf("the read's own result occurrence = %+v, want it linked and its status stated before the mutations", witness)
 	}
-	upgraded := baseline[1].ToolResults[0]
-	upgraded.Status = "completed"
-	if facts := readBound.resolveResult(baseline[1], upgraded); facts.Stated {
-		t.Errorf("a status word the read never held is answered as stated: %+v", facts)
+	frozenStatus := readBound.records[1].message.ToolResults[0].Status
+	baseline[1].ToolResults[0].Status = "completed"
+	baseline[1].ToolResults[0].ContentRaw = "a replacement"
+	if facts := linkOf(readBound); facts != witness {
+		t.Errorf("a document mutated after the read moved the answer behind its handle: %+v, want %+v", facts, witness)
 	}
-	replacement := ToolResult{ToolUseID: "toolu_x", ContentRaw: "a replacement", Status: "completed"}
-	if facts := readBound.resolveResult(baseline[1], replacement); facts.Linked || facts.Stated {
-		t.Errorf("a replacement result occurrence the read never held answered %+v, want unestablished", facts)
+	if got := readBound.records[1].message.ToolResults[0].Status; got != frozenStatus {
+		t.Errorf("the bound snapshot's own record moved with the document: status %q, want %q", got, frozenStatus)
+	}
+	second := read(baseline)
+	if _, held := second.result(readBound.records[1].results[0]); held {
+		t.Errorf("a second read's binding answered the first read's result handle")
 	}
 	withoutID := pair()
 	withoutID[1].ToolResults[0].ToolUseID = ""
-	if facts := link(withoutID, withoutID[1].ToolResults[0]); facts.Linked {
+	if facts := linkOf(read(withoutID)); facts.Linked {
 		t.Errorf("a result with no recorded id linked to %+v, want unestablished", facts.Call)
 	}
 	duplicated := pair()
 	duplicated[0].ToolCalls = append(duplicated[0].ToolCalls, ToolCall{ToolUseID: "toolu_x", Name: "Grep"})
-	if facts := link(duplicated, duplicated[1].ToolResults[0]); facts.Linked {
+	if facts := linkOf(read(duplicated)); facts.Linked {
 		t.Errorf("a result whose id two calls share linked to %+v, want unestablished", facts.Call)
 	}
-	ambiguousBinding := keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: duplicated})
-	if facts := ambiguousBinding.resolveResult(duplicated[1], duplicated[1].ToolResults[0]); facts.Linked {
+	ambiguousBinding := read(duplicated)
+	if facts := linkOf(ambiguousBinding); facts.Linked {
 		t.Fatalf("the duplicated pair's link = %+v, want unestablished before the cut", facts)
 	}
 	cut := []Message{duplicated[0], duplicated[1]}
 	cut[0].ToolCalls = cut[0].ToolCalls[:1]
-	if facts := ambiguousBinding.resolveResult(cut[1], cut[1].ToolResults[0]); facts.Linked {
+	if facts := linkOf(ambiguousBinding); facts.Linked {
 		t.Errorf("after the cut removed one of the two same-id calls the binding links to %+v, want "+
 			"unestablished (the read's own ambiguity is permanent)", facts.Call)
 	}
 	unknown := pair()
 	unknown[1].ToolResults[0].ToolUseID = "toolu_elsewhere"
-	if facts := link(unknown, unknown[1].ToolResults[0]); facts.Linked {
+	if facts := linkOf(read(unknown)); facts.Linked {
 		t.Errorf("a result naming no carried call linked to %+v, want unestablished", facts.Call)
 	}
 	unstated := pair()
 	unstated[1].ToolResults[0].Status = ""
-	if facts := link(unstated, unstated[1].ToolResults[0]); facts.Stated {
+	if facts := linkOf(read(unstated)); facts.Stated {
 		t.Errorf("a result with no recorded status states %q, want unestablished", facts.Status)
 	}
-	otherDialect := pair()
-	otherBinding := keepAll(Conversation{Source: SourceIdentity{Provider: "pi"}, Messages: otherDialect})
-	if facts := otherBinding.resolveResult(otherDialect[1], otherDialect[1].ToolResults[0]); facts.Linked || facts.Stated {
-		t.Errorf("a provider dialect this increment does not characterize answered %+v, want unestablished", facts)
+	otherDialect := keepAll(Conversation{Source: SourceIdentity{Provider: "pi"}, Messages: pair()})
+	if len(otherDialect.records) != 0 || len(otherDialect.results) != 0 {
+		t.Errorf("a provider dialect this increment does not characterize answered %d record(s) and %d "+
+			"result(s), want none", len(otherDialect.records), len(otherDialect.results))
+	}
+	if _, held := otherDialect.result(resultHandle{}); held {
+		t.Errorf("an uncharacterized dialect's binding answered a handle, want nothing held")
 	}
 }
 
 // TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache is T9: facts are bound to the
-// occurrences the read established and never to a position in the document's slice, so a replacement
-// row a caller adds -- a fresh uuid, a repeated uuid, an equal-valued result in a different record --
-// is answered unestablished, never with a read record's answer, and a document mutated or truncated
-// after the read cannot panic a query or a writer.
+// occurrences the read established -- each under a handle minted over the frozen snapshot -- and never
+// to a position in a mutable document, so a document mutated, reordered or truncated after the read
+// cannot panic a query or a writer, cannot move an answered fact, and cannot mint a handle for a record
+// the read never surfaced.
 func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.T) {
 	conversation := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
 	binding := keepAll(conversation)
-	prompt := conversation.Messages[1]
-	if id, established := binding.occurrenceIdentity(prompt); !established || id != craftedClaudeEnvelopeUUID {
+	if len(binding.records) != len(conversation.Messages) {
+		t.Fatalf("the binding holds %d record(s), the read surfaced %d", len(binding.records), len(conversation.Messages))
+	}
+	seen := map[recordHandle]struct{}{}
+	for index, record := range binding.records {
+		if _, duplicate := seen[record.id]; duplicate {
+			t.Fatalf("two bound records share the handle %+v", record.id)
+		}
+		seen[record.id] = struct{}{}
+		if !reflect.DeepEqual(record.message, conversation.Messages[index]) {
+			t.Errorf("bound record %d is not the read's own record:\n%+v\nwant\n%+v", index, record.message, conversation.Messages[index])
+		}
+	}
+	prompt := binding.records[1]
+	if id, established := binding.occurrenceIdentity(prompt.id); !established || id != craftedClaudeEnvelopeUUID {
 		t.Fatalf("the prompt's identity = (%q, %v) before the mutation, want established", id, established)
 	}
-	replacement := Message{Ordinal: 9, Role: "assistant", SourceUUID: "uuuuuuuu-0000-4000-8000-0000000000ff"}
-	if id, established := binding.occurrenceIdentity(replacement); established {
-		t.Errorf("a replacement row the read never held has an established identity %q", id)
-	}
-	if _, established := binding.onSourceLine(replacement); established {
-		t.Errorf("a replacement row the read never held has an established membership")
-	}
-	repeatedIdentity := Message{Ordinal: 9, Role: "assistant", Content: "a replacement row",
-		SourceUUID: craftedClaudeEnvelopeUUID}
-	if id, established := binding.occurrenceIdentity(repeatedIdentity); established {
-		t.Errorf("a replacement row repeating the prompt's recorded uuid has an established identity %q", id)
-	}
-	if _, established := binding.onSourceLine(repeatedIdentity); established {
-		t.Errorf("a replacement row repeating the prompt's recorded uuid has an established membership")
-	}
+
 	mutated := conversation
 	mutated.Messages = append([]Message(nil), conversation.Messages...)
 	mutated.Messages[1].SourceUUID = ""
-	if id, established := binding.occurrenceIdentity(mutated.Messages[1]); established {
-		t.Errorf("after the identity was cleared the binding answers %q (established), want unestablished", id)
+	mutated.Messages[1].Content = "an edited record"
+	mutated.Messages[0], mutated.Messages[2] = mutated.Messages[2], mutated.Messages[0]
+	if id, established := binding.occurrenceIdentity(prompt.id); !established || id != craftedClaudeEnvelopeUUID {
+		t.Errorf("after the document was edited and reordered the prompt's handle answers (%q, %v), "+
+			"want the read's own frozen answer", id, established)
 	}
-	if _, established := binding.onSourceLine(mutated.Messages[1]); established {
-		t.Errorf("after the identity was cleared the binding still establishes the membership")
+	if onLine, established := binding.onSourceLine(prompt.id); !established || !onLine {
+		t.Errorf("after the document was edited and reordered the prompt's membership = (%v, %v), "+
+			"want the read's own frozen answer", onLine, established)
+	}
+	if !reflect.DeepEqual(binding.records[1].message, conversation.Messages[1]) {
+		t.Errorf("the snapshot's own record moved with the edited document:\n%+v\nwant\n%+v",
+			binding.records[1].message, conversation.Messages[1])
 	}
 	truncated := conversation
 	truncated.Messages = append([]Message(nil), conversation.Messages[:1]...)
-	for index, message := range truncated.Messages {
-		if _, established := binding.onSourceLine(message); established {
-			t.Errorf("truncated message %d's membership is established, want unestablished", index)
+	for index, record := range binding.records {
+		if _, held := binding.record(record.id); !held {
+			t.Errorf("truncating the document dropped bound record %d from its own snapshot", index)
 		}
-	}
-	kept := conversation
-	kept.Messages = append([]Message(nil), conversation.Messages[:2]...)
-	if onLine, established := binding.onSourceLine(kept.Messages[1]); !established || !onLine {
-		t.Errorf("the kept prompt's membership = (%v, %v) after the document was truncated, want the "+
-			"read's established answer", onLine, established)
 	}
 	if _, err := ConvertToCodexRollout(truncated, CodexTargetOptions{Now: keepAllProbeAt(0)}); err != nil {
 		t.Fatalf("converting the mutated document: %v", err)
@@ -562,29 +678,26 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 			"-work-project/" + session + ".jsonl": content,
 		})
 		toolBinding := keepAll(tooled)
-		carrier, result := resultOccurrence(t, tooled.Messages, "toolu_occurrence")
-		facts := toolBinding.resolveResult(carrier, result)
-		if !facts.Linked || !facts.Stated || facts.Status != "errored" {
-			t.Fatalf("the read's own result occurrence = %+v, want it linked with its recorded status", facts)
+		_, resultHandleOf := boundResultByID(t, toolBinding, "toolu_occurrence")
+		facts, held := toolBinding.result(resultHandleOf)
+		if !held || !facts.Linked || !facts.Stated || facts.Status != "errored" {
+			t.Fatalf("the read's own result occurrence = %+v (held %v), want it linked with its recorded status", facts, held)
 		}
-		otherRecord := Message{Ordinal: 9, Role: "user", ToolResults: []ToolResult{result}}
-		if facts := toolBinding.resolveResult(otherRecord, result); facts.Linked || facts.Stated {
-			t.Errorf("an equal-valued result in another record answered %+v, want unestablished", facts)
+		carrier := boundRecordByUUID(t, toolBinding, "e1111111-0000-4000-8000-000000000003")
+		editedRecord := carrier.message
+		editedRecord.ToolResults = append([]ToolResult(nil), editedRecord.ToolResults...)
+		editedRecord.ToolResults[0].Status = "completed"
+		editedMessages := append([]Message(nil), tooled.Messages[:len(tooled.Messages)-1]...)
+		editedMessages = append(editedMessages, editedRecord)
+		otherRead := keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: editedMessages})
+		if _, held := otherRead.result(resultHandleOf); held {
+			t.Errorf("a read of an edited document answered the first read's result handle")
 		}
-		repeatedRecord := Message{Ordinal: 9, Role: "user", SourceUUID: carrier.SourceUUID,
-			ToolResults: []ToolResult{result}}
-		if facts := toolBinding.resolveResult(repeatedRecord, result); facts.Linked || facts.Stated {
-			t.Errorf("a replacement record repeating the carrier's uuid answered %+v, want unestablished", facts)
-		}
-		edited := result
-		edited.Status = "completed"
-		if facts := toolBinding.resolveResult(carrier, edited); facts.Linked || facts.Stated {
-			t.Errorf("an edited result value answered %+v, want unestablished", facts)
-		}
-		cutMessages := append([]Message(nil), tooled.Messages...)
-		keptCarrier, keptResult := resultOccurrence(t, cutMessages, "toolu_occurrence")
-		if facts := toolBinding.resolveResult(keptCarrier, keptResult); !facts.Linked || facts.Status != "errored" {
-			t.Errorf("the kept result occurrence = %+v after a cut, want the read's established answer", facts)
+		keptRead := keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider},
+			Messages: append([]Message(nil), tooled.Messages...)})
+		_, keptHandle := boundResultByID(t, keptRead, "toolu_occurrence")
+		if facts, held := keptRead.result(keptHandle); !held || !facts.Linked || facts.Status != "errored" {
+			t.Errorf("the kept result occurrence = %+v (held %v) after a cut, want the read's established answer", facts, held)
 		}
 	})
 }
@@ -610,18 +723,22 @@ func TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory(t *t
 		t.Fatalf("the pruned read and the siblingless read are not identical:\nthe pruned arm: %+v\nthe "+
 			"siblingless arm: %+v", pruned.Messages, alone.Messages)
 	}
-	survivor := pruned.Messages[len(pruned.Messages)-1]
-	siblingless := alone.Messages[len(alone.Messages)-1]
 	prunedFacts := keepAll(pruned)
 	aloneFacts := keepAll(alone)
-	identity, established := prunedFacts.occurrenceIdentity(survivor)
-	aloneIdentity, aloneEstablished := aloneFacts.occurrenceIdentity(siblingless)
+	if len(prunedFacts.records) == 0 || len(aloneFacts.records) == 0 {
+		t.Fatalf("a read's binding holds no records: pruned %d, siblingless %d",
+			len(prunedFacts.records), len(aloneFacts.records))
+	}
+	survivor := prunedFacts.records[len(prunedFacts.records)-1]
+	siblingless := aloneFacts.records[len(aloneFacts.records)-1]
+	identity, established := prunedFacts.occurrenceIdentity(survivor.id)
+	aloneIdentity, aloneEstablished := aloneFacts.occurrenceIdentity(siblingless.id)
 	if !established || !aloneEstablished || identity != aloneIdentity {
 		t.Errorf("the two identical reads answered differently (pruned %q established %v, siblingless "+
 			"%q established %v): no ccc-side rule can separate them, so a one-sided answer is a "+
 			"transcript heuristic rather than a read fact", identity, established, aloneIdentity, aloneEstablished)
 	}
-	if onLine, known := prunedFacts.onSourceLine(survivor); !known || !onLine {
+	if onLine, known := prunedFacts.onSourceLine(survivor.id); !known || !onLine {
 		t.Errorf("the survivor's membership = (%v, %v), want the resolved walk's established answer "+
 			"over the records the read surfaced", onLine, known)
 	}
@@ -644,17 +761,4 @@ func occurrenceOfCall(t *testing.T, messages []Message, id string) callOccurrenc
 		t.Fatalf("the call carrying id %q travels on a message with no recorded identity", id)
 	}
 	return found
-}
-
-func resultOccurrence(t *testing.T, messages []Message, id string) (Message, ToolResult) {
-	t.Helper()
-	for _, message := range messages {
-		for _, result := range message.ToolResults {
-			if result.ToolUseID == id {
-				return message, result
-			}
-		}
-	}
-	t.Fatalf("no result carries id %q", id)
-	return Message{}, ToolResult{}
 }
