@@ -44,6 +44,9 @@ func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
 					opts.Ref, opts.Target = ref, target
 					opts.Reader = reads
 					opts.Config = fixtureConfig(t)
+					// The nonexistent binary keeps a bypassed refusal offline: the probe resolves and runs
+					// the default harness on PATH before the counting reader can stop the run.
+					opts.TargetBinary = missingTargetBinary
 					result, err := Continue(context.Background(), opts)
 					if !errors.Is(err, ErrSelectionUnsupported) {
 						t.Fatalf("error = %v, want ErrSelectionUnsupported", err)

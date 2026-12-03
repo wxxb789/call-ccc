@@ -952,8 +952,10 @@ func resetReader(reader SourceReads) SourceReads {
 // the reader's success: a caller-supplied reader's answer is classified by what it says it read (an
 // adapter around Archive.Read returns a document whose fidelity states the archive), so the report
 // cannot label an archive projection a native source read and the boundary pass cannot measure a file
-// the run never opened. A document that states neither provenance this build reports stops the run by
-// name rather than being presented as one of them.
+// the run never opened. The classification is exact -- the same comparison the binding and the boundary
+// checks make -- so a padded spelling is neither of the two provenances this build reports and stops the
+// run by name, rather than being read here as a source read that the binding then withholds every fact
+// of.
 //
 // Which failure a caller sees is decided by the archive, not by the source: the source's own error is
 // answered only when the archive holds no match for the reference (the two sides then say the same
@@ -965,7 +967,7 @@ func readForConversion(
 ) (Conversation, string, []string, error) {
 	conversation, err := reader.Read(ctx, ref)
 	if err == nil {
-		readFrom := strings.TrimSpace(conversation.Fidelity.ReadFrom)
+		readFrom := conversation.Fidelity.ReadFrom
 		switch readFrom {
 		case transcriptRead, archiveRead:
 			return conversation, readFrom, nil, nil

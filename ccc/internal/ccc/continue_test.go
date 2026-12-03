@@ -1068,6 +1068,23 @@ func TestContinueReportsTheReadsOwnProvenance(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "provenance") {
 		t.Errorf("the refusal %q does not name the document's provenance as the reason", err)
 	}
+
+	padded := readFixtureConversation(t, claudeFixtureRef)
+	padded.Fidelity.ReadFrom = " source "
+	if _, err := Continue(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       fixtureConfig(t),
+		Reader:       fixedCoreReads{conversation: padded},
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		Verify:       VerifyNone,
+	}); err == nil {
+		t.Fatalf("a document whose fidelity pads its provenance converted: the classification must " +
+			"read the fidelity exactly, as the binding and the boundary checks do")
+	} else if !strings.Contains(err.Error(), "provenance") {
+		t.Errorf("the refusal %q does not name the document's provenance as the reason", err)
+	}
 }
 
 // TestContinueReportsTheArchivesAmbiguityInsteadOfAbsence pins which failure a conversion reports when

@@ -108,8 +108,10 @@ func TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened(t *testing.T
 			for _, arm := range arms {
 				t.Run(source+"-to-"+target+"-"+arm.name, func(t *testing.T) {
 					targetHome := t.TempDir()
+					// The nonexistent binary keeps a bypassed refusal offline: the probe resolves and runs
+					// the default harness on PATH before the counting reader can stop the run.
 					args := append([]string{"continue", source + ":selection-refusal-test", "--to", target,
-						"--target-home", targetHome}, arm.args...)
+						"--target-home", targetHome, "--target-binary", missingTargetBinary}, arm.args...)
 					reads.calls = 0
 					code, stdout, stderr := runCLI(t, args...)
 					if code != exitUsage {
@@ -181,7 +183,7 @@ func TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad(t *testing.T) {
 	targetHome := t.TempDir()
 	for _, arm := range [][]string{{"--select", "0-"}, {"--strict-selection"}} {
 		args := append([]string{"continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", "codex",
-			"--target-home", targetHome}, arm...)
+			"--target-home", targetHome, "--target-binary", missingTargetBinary}, arm...)
 		reads.calls = 0
 		code, stdout, stderr := runCLI(t, args...)
 		if code != exitUsage {

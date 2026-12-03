@@ -76,13 +76,20 @@ var keepAllElement = keepAllJSONStep{index: true}
 // against a decoded value from its record's own root.
 type keepAllJSONPath []keepAllJSONStep
 
-// keepAllJSONPattern is one schema slot: the path to the member, plus -- where a member name alone does
-// not say what the slot is because two record kinds share it -- the member whose recorded value selects
-// this pattern. A Codex `payload.call_id` defines, on a function_call record, the call the writer minted
-// or carried, and references it on a function_call_output record; the record's own `payload.type`
-// selects which. A pattern whose kindPath is nil holds on every record.
+// keepAllJSONPattern is one schema slot: the path to the member, the identity kind the slot defines or
+// references, plus -- where a member name alone does not say what the slot is because two record kinds
+// share it -- the member whose recorded value selects this pattern. A Codex `payload.call_id` defines,
+// on a function_call record, the call the writer minted or carried, and references it on a
+// function_call_output record; the record's own `payload.type` selects which. A pattern whose kindPath
+// is nil holds on every record.
 type keepAllJSONPattern struct {
 	path keepAllJSONPath
+	// identity names what values in this slot are: a definition slot mints values of this kind, and a
+	// reference slot names a value such a definition minted. The correspondence is keyed by
+	// (identity, value), so a reference resolves only through a definition of its own kind -- a
+	// dangling parent whose spelling happens to equal the run's own session id is not the session it
+	// names, and stays a difference.
+	identity string
 	// kindPath and kindValue are the record's own member (a chain of members from the record's root)
 	// whose recorded value selects this pattern, and the value that selects it.
 	kindPath  keepAllJSONPath
@@ -94,9 +101,10 @@ type keepAllJSONPattern struct {
 // record -- or, for the OpenCode import document, to the whole document. A definition slot whose value
 // differs between two conversions of one input is an identifier the writer minted fresh and is
 // canonicalised one-to-one; a reference slot is rewritten only where its value names a minted
-// definition and never mints itself, so a changed or dangling edge stays a difference. The table is the
-// comparator's whole knowledge of a format's vocabulary: a value that merely looks like an id but stands
-// outside these paths is compared byte for byte.
+// definition of the reference's own identity kind and never mints itself, so a changed or dangling edge
+// stays a difference. The table is the comparator's whole knowledge of a format's vocabulary: a value
+// that merely looks like an id but stands outside these paths, or a reference value no definition of
+// its kind minted, is compared byte for byte.
 type keepAllSchema struct {
 	definitions []keepAllJSONPattern
 	references  []keepAllJSONPattern
@@ -107,13 +115,13 @@ func keepAllSchemas() map[string]keepAllSchema {
 	// piContentBlock and piMessage marshalling, which OMP writes too).
 	piFamily := keepAllSchema{
 		definitions: []keepAllJSONPattern{
-			{path: keepAllJSONPath{keepAllMember("id")}},
-			{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")}},
+			{path: keepAllJSONPath{keepAllMember("id")}, identity: "entry"},
+			{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")}, identity: "call"},
 		},
 		references: []keepAllJSONPattern{
-			{path: keepAllJSONPath{keepAllMember("parentId")}},
-			{path: keepAllJSONPath{keepAllMember("firstKeptEntryId")}},
-			{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("toolCallId")}},
+			{path: keepAllJSONPath{keepAllMember("parentId")}, identity: "entry"},
+			{path: keepAllJSONPath{keepAllMember("firstKeptEntryId")}, identity: "entry"},
+			{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("toolCallId")}, identity: "call"},
 		},
 	}
 	// A Codex rollout's pairing key is defined by the call record and only referenced by its output
@@ -123,33 +131,33 @@ func keepAllSchemas() map[string]keepAllSchema {
 	return map[string]keepAllSchema{
 		TargetClaude: {
 			definitions: []keepAllJSONPattern{
-				{path: keepAllJSONPath{keepAllMember("sessionId")}},
-				{path: keepAllJSONPath{keepAllMember("uuid")}},
-				{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("id")}},
-				{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")}},
+				{path: keepAllJSONPath{keepAllMember("sessionId")}, identity: "session"},
+				{path: keepAllJSONPath{keepAllMember("uuid")}, identity: "record"},
+				{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("id")}, identity: "message"},
+				{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")}, identity: "call"},
 			},
 			references: []keepAllJSONPattern{
-				{path: keepAllJSONPath{keepAllMember("parentUuid")}},
-				{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("tool_use_id")}},
+				{path: keepAllJSONPath{keepAllMember("parentUuid")}, identity: "record"},
+				{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("tool_use_id")}, identity: "call"},
 			},
 		},
 		TargetCodex: {
 			definitions: []keepAllJSONPattern{
-				{path: keepAllJSONPath{keepAllMember("payload"), keepAllMember("id")}},
-				{path: keepAllJSONPath{keepAllMember("payload"), keepAllMember("turn_id")}},
-				{path: codexCallID, kindPath: codexPayloadType, kindValue: codexItemFunctionCall},
+				{path: keepAllJSONPath{keepAllMember("payload"), keepAllMember("id")}, identity: "session"},
+				{path: keepAllJSONPath{keepAllMember("payload"), keepAllMember("turn_id")}, identity: "turn"},
+				{path: codexCallID, identity: "call", kindPath: codexPayloadType, kindValue: codexItemFunctionCall},
 			},
 			references: []keepAllJSONPattern{
-				{path: codexCallID, kindPath: codexPayloadType, kindValue: codexItemFunctionOutput},
+				{path: codexCallID, identity: "call", kindPath: codexPayloadType, kindValue: codexItemFunctionOutput},
 			},
 		},
 		TargetPi:  piFamily,
 		TargetOMP: piFamily,
 		TargetOpenCode: {
 			definitions: []keepAllJSONPattern{
-				{path: keepAllJSONPath{keepAllMember("info"), keepAllMember("id")}},
-				{path: keepAllJSONPath{keepAllMember("messages"), keepAllElement, keepAllMember("id")}},
-				{path: keepAllJSONPath{keepAllMember("messages"), keepAllElement, keepAllMember("content"), keepAllElement, keepAllMember("id")}},
+				{path: keepAllJSONPath{keepAllMember("info"), keepAllMember("id")}, identity: "session"},
+				{path: keepAllJSONPath{keepAllMember("messages"), keepAllElement, keepAllMember("id")}, identity: "message"},
+				{path: keepAllJSONPath{keepAllMember("messages"), keepAllElement, keepAllMember("content"), keepAllElement, keepAllMember("id")}, identity: "part"},
 			},
 		},
 	}
@@ -218,6 +226,18 @@ func keepAllMatchesAny(path []keepAllJSONStep, patterns []keepAllJSONPattern) bo
 	return false
 }
 
+// keepAllPatternMatching answers the first pattern in declaration order whose path matches, and whether
+// one was found: the pattern carries the identity kind a slot defines or references, which keys the
+// correspondence.
+func keepAllPatternMatching(path []keepAllJSONStep, patterns []keepAllJSONPattern) (keepAllJSONPattern, bool) {
+	for _, pattern := range patterns {
+		if keepAllPathMatches(path, pattern.path) {
+			return pattern, true
+		}
+	}
+	return keepAllJSONPattern{}, false
+}
+
 func keepAllChild(path []keepAllJSONStep, step keepAllJSONStep) []keepAllJSONStep {
 	child := make([]keepAllJSONStep, len(path)+1)
 	copy(child, path)
@@ -226,15 +246,24 @@ func keepAllChild(path []keepAllJSONStep, step keepAllJSONStep) []keepAllJSONSte
 }
 
 // keepAllAliases is the canonicaliser's one-to-one map between the two runs' minted values: the alias
-// each pair of fresh identities is rewritten to, and the run-owned value each alias was minted from. A
+// each pair of fresh identities is rewritten to, and the run-owned value each alias was minted from. The
+// map is keyed by (identity kind, value), so a reference resolves only through a definition of its own
+// kind: a dangling parent spelled like the run's own session id is not the session it appears to name. A
 // correspondence that is not one-to-one -- one run's value paired with two of the other's, or the other
 // way round -- is a conflict: canonicalising it would map two distinct identities onto one alias, so a
 // changed edge between them would certify as unchanged, and the comparison refuses instead.
 type keepAllAliases struct {
 	pairs     []keepAllAliasPair
-	first     map[string]int
-	second    map[string]int
+	first     map[keepAllAliasKey]int
+	second    map[keepAllAliasKey]int
 	conflicts []string
+}
+
+// keepAllAliasKey names one run's side of a correspondence: the identity kind the value was minted as,
+// and the value itself.
+type keepAllAliasKey struct {
+	identity string
+	value    string
 }
 
 type keepAllAliasPair struct {
@@ -244,25 +273,27 @@ type keepAllAliasPair struct {
 }
 
 func newKeepAllAliases() *keepAllAliases {
-	return &keepAllAliases{first: map[string]int{}, second: map[string]int{}}
+	return &keepAllAliases{first: map[keepAllAliasKey]int{}, second: map[keepAllAliasKey]int{}}
 }
 
 // register binds one minted value from each run to one alias, reusing the pair (or the run's own value)
-// an earlier occurrence registered: a value repeated across records is one identity, and a value only
-// one run holds is still minted, so its absence on the other side stays a difference rather than
-// becoming an equality. A correspondence that would give either side more than one partner is recorded
-// as a conflict, and err refuses the comparison: two distinct first-run values paired with one second-run
-// value (or the reverse) must not collapse onto one alias.
-func (a *keepAllAliases) register(first, second string, hasSecond bool) {
-	firstIndex, firstSeen := a.first[first]
+// an earlier occurrence registered: a value repeated across records of one kind is one identity, and a
+// value only one run holds is still minted, so its absence on the other side stays a difference rather
+// than becoming an equality. A correspondence that would give either side more than one partner is
+// recorded as a conflict, and err refuses the comparison: two distinct first-run values paired with one
+// second-run value (or the reverse) must not collapse onto one alias.
+func (a *keepAllAliases) register(identity, first, second string, hasSecond bool) {
+	firstKey := keepAllAliasKey{identity: identity, value: first}
+	firstIndex, firstSeen := a.first[firstKey]
 	if !hasSecond {
 		if !firstSeen {
-			a.first[first] = len(a.pairs)
+			a.first[firstKey] = len(a.pairs)
 			a.pairs = append(a.pairs, keepAllAliasPair{first: first})
 		}
 		return
 	}
-	secondIndex, secondSeen := a.second[second]
+	secondKey := keepAllAliasKey{identity: identity, value: second}
+	secondIndex, secondSeen := a.second[secondKey]
 	switch {
 	case firstSeen && secondSeen:
 		if firstIndex != secondIndex {
@@ -274,19 +305,19 @@ func (a *keepAllAliases) register(first, second string, hasSecond bool) {
 			return
 		}
 		a.pairs[firstIndex].second = second
-		a.second[second] = firstIndex
+		a.second[secondKey] = firstIndex
 	case secondSeen:
 		if bound := a.pairs[secondIndex].first; bound != "" && bound != first {
 			a.conflict(first, second)
 			return
 		}
 		a.pairs[secondIndex].first = first
-		a.first[first] = secondIndex
+		a.first[firstKey] = secondIndex
 	default:
 		index := len(a.pairs)
 		a.pairs = append(a.pairs, keepAllAliasPair{first: first, second: second})
-		a.first[first] = index
-		a.second[second] = index
+		a.first[firstKey] = index
+		a.second[secondKey] = index
 	}
 }
 
@@ -394,10 +425,11 @@ func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 // keepAllCollectMintedIdentifiers walks the two conversions of one input in parallel -- array by
 // index, object by sorted key -- and registers, in first-appearance order, every value standing in one
 // of the route schema's definition slots that differs between the runs: that is an identifier the
-// writer minted fresh. A slot whose counterpart the rerun does not hold is read conservatively as
-// differing, which turns the two arms' forms apart rather than hiding the difference. A value in a
-// reference slot is never registered here: whether it names a minted definition is decided by the alias
-// lookup at rewrite time, never by the value's own difference.
+// writer minted fresh, under the identity kind its own slot declares. A slot whose counterpart the
+// rerun does not hold is read conservatively as differing, which turns the two arms' forms apart rather
+// than hiding the difference. A value in a reference slot is never registered here: whether it names a
+// minted definition of the reference's own kind is decided by the alias lookup at rewrite time, never by
+// the value's own difference.
 func keepAllCollectMintedIdentifiers(values, again []any, schema keepAllSchema, aliases *keepAllAliases) {
 	for index, value := range values {
 		var counterpart any
@@ -424,11 +456,11 @@ func keepAllCollectMintedValue(value, counterpart any, path []keepAllJSONStep, s
 		for _, key := range sortedStringKeys(typed) {
 			member := typed[key]
 			child := keepAllChild(path, keepAllMember(key))
-			if keepAllMatchesAny(child, schema.definitions) {
+			if definition, matched := keepAllPatternMatching(child, schema.definitions); matched {
 				if text, ok := member.(string); ok && text != "" {
 					other, isText := mirrored[key].(string)
 					if !isText || other == "" || other != text {
-						aliases.register(text, other, isText && other != "")
+						aliases.register(definition.identity, text, other, isText && other != "")
 					}
 				}
 			}
@@ -556,20 +588,25 @@ func keepAllSpliceAliases(data []byte, spans []keepAllReplacement) []byte {
 // keepAllAliasedValue answers the alias one decoded string value's literal is replaced by, where the
 // route schema names the string's slot and the value is one the correspondence minted for this run's
 // side: `rerun` selects the rerun's own minted values, so each run's references to its own minted
-// identities are rewritten under the one correspondence, and a slot holding a value neither run minted
+// identities are rewritten under the one correspondence. The lookup is keyed by the matched pattern's
+// identity kind beside the value, so a definition of another kind -- or a value neither run minted --
 // travels verbatim.
 func keepAllAliasedValue(text string, path []keepAllJSONStep, schema keepAllSchema, aliases *keepAllAliases, rerun bool) (string, bool) {
 	if text == "" {
 		return "", false
 	}
-	if !keepAllMatchesAny(path, schema.definitions) && !keepAllMatchesAny(path, schema.references) {
+	pattern, matched := keepAllPatternMatching(path, schema.definitions)
+	if !matched {
+		pattern, matched = keepAllPatternMatching(path, schema.references)
+	}
+	if !matched {
 		return "", false
 	}
 	indexed := aliases.first
 	if rerun {
 		indexed = aliases.second
 	}
-	index, minted := indexed[text]
+	index, minted := indexed[keepAllAliasKey{identity: pattern.identity, value: text}]
 	if !minted {
 		return "", false
 	}
@@ -937,6 +974,16 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 			t.Errorf("%s canonicalised as %s although the runs' parent references differ: a reference "+
 				"the correspondence did not mint must not be aliased as if minted", name, digest)
 		}
+	}
+	// A reference resolves only through a definition of its own identity kind: a dangling parent whose
+	// spelling happens to equal the run's own session id must not be rewritten through the sessionId
+	// alias. Under one value-keyed correspondence both runs' parents canonicalise to the session's
+	// alias and the changed dangling parent certifies as unchanged -- the mutation this arm catches.
+	if digest, err := claudeRecordForm(
+		`{"sessionId":"session-one","uuid":"root","parentUuid":"session-one"}`,
+		`{"sessionId":"session-two","uuid":"root","parentUuid":"session-two"}`); err == nil {
+		t.Errorf("a dangling parent spelled like the run's own session id canonicalised as %s: a "+
+			"reference must not resolve through a definition of another identity kind", digest)
 	}
 	// Both runs' references participate: the rerun supplies the minted correspondence and is
 	// canonicalised under it too, so a rerun whose child hangs off a different minted parent than the
