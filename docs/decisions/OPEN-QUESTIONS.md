@@ -3117,3 +3117,30 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** the owner's word on whether the Windows claim should be widened (it costs runner
   minutes and changes what a green Windows run proves), or an increment that lands (b) with its own
   measured run.
+
+## Q-0009b-01 — What a requested selection does on the reference pair before the selector exists
+
+- **Status:** open (default taken: the request goes through the keep-all pass and the run states that
+  nothing was excluded).
+- **Question:** goal 0009b wires `--select`/`--strict-selection` to the reference pair (a Claude Code
+  source with a Codex target) and refuses them by name on every other pair before the source is opened,
+  but selection semantics — which records a specification carries — are goal 0009c's, and the flags'
+  full exposure is goal 0009d's. What does a *specification* do on the reference pair in the meantime?
+  Refusing every specification leaves the pair gate's own contrast unprovable at the CLI (the gate would
+  be indistinguishable from a blanket refusal), and D1's keep-all selection would have no reachable form;
+  accepting a specification and keeping every record is the one thing the superseded attempt's plan named
+  as the wrong alternative when it is *silent* ("ignoring the flag installs history the caller excluded").
+- **Options:** (a) accept the request, run the keep-all pass, and disclose in the report that no record
+  was excluded (taken here); (b) refuse every specification on the reference pair with a named sentence
+  until 0009c lands; (c) accept a special keep-all spelling (`--select all`) — refused: it invents grammar
+  0009c's spec does not have.
+- **Default taken:** (a). `keepAllDocument` carries the document unchanged; the run appends
+  `keepAllWarning`'s sentence — naming the specification verbatim — to the report's warnings (human
+  `warning:` lines and `--json`), so a request can never read as a selection that was applied. A request
+  that names nothing (a supplied empty value, `--strict-selection` alone) is still refused before
+  anything is read (`ErrBadSelection`), because that shape has no meaning under any pass.
+- **Reversal:** (b): one branch in `Continue` (`checkSelectionRequest`) refusing a non-empty
+  specification on the reference pair, with the pair gate left unchanged; the CLI already maps selection
+  refusals to the usage exit code, so nothing else moves.
+- **Settled by:** the owner's word, or goal 0009c landing the selector on the same flags — at which point
+  the keep-all pass becomes the selector's own identity case and the warning goes with it.

@@ -414,7 +414,7 @@ func (b *codexRolloutBuilder) sessionMeta(startedAt time.Time) {
 // this conversion's reading rather than the read's, and the report counts it (unresolved_source_parents)
 // instead of presenting the line as the source's own by right.
 func (b *codexRolloutBuilder) writeConversation(conv Conversation) {
-	inactive, unresolved := inactiveSourceRecords(conv.Messages, conv.Source.Provider)
+	inactive, unresolved := conv.sourceBinding().lineAnswers()
 	b.lossUnresolvedParents = unresolved
 	for index, message := range conv.Messages {
 		b.messageIndex = index

@@ -466,118 +466,6 @@ func (t *sourceTree) writtenAncestor(sourceID string) (string, bool) {
 	return "", false
 }
 
-// inactiveSourceRecords answers, for every message of a read, whether the source's own relations place
-// it off the line the source's loader builds context from: the line the walk from the read's *last*
-// record reaches. It is the record-level counterpart of the relation the tree writers resolve, for the
-// targets whose format is a single line of records -- one where a record written becomes part of the
-// conversation a resumed turn reads, so a branch the conversation left cannot travel there as recorded
-// history without being revived as an active turn.
-//
-// The second answer is the count of places the walk took for a relation the read did not establish
-// (unresolved), the same category the tree writers report (unresolved_source_parents): this target has
-// no entry to chain, but a record's place on the line is likewise this conversion's answer where the
-// read's own answer could not give one -- a record the read left parentless or gave a parent this read
-// does not hold, and a record chained through a tool result standing between it and the call it named.
-// The detail the report carries names each of the three.
-//
-// A record the read answered no identity for is never marked inactive: the read recorded no place for it
-// in the source's tree, and omitting evidence on a relation the read did not give is exactly what the
-// report exists to prevent. The walk uses the writers' own tool-result rule, so a record the reader
-// answers as hanging off the message that made a call -- while the source's file runs call → result →
-// what follows -- keeps the result on the line.
-func inactiveSourceRecords(messages []Message, provider string) ([]bool, int) {
-	inactive := make([]bool, len(messages))
-	if len(messages) == 0 {
-		return inactive, 0
-	}
-	byIdentity := make(map[string]int, len(messages))
-	for index, message := range messages {
-		if id := strings.TrimSpace(message.SourceUUID); id != "" {
-			if _, seen := byIdentity[id]; !seen {
-				byIdentity[id] = index
-			}
-		}
-	}
-	onLine := make([]bool, len(messages))
-	unresolved := 0
-	// The walk needs no depth bound: each step moves to a record before the one it is at, so a record is
-	// visited at most once and a cycle cannot be entered -- a source's linear history of any length is
-	// walked to its end rather than cut off at a bound no real conversation was measured against.
-	for cursor := len(messages) - 1; cursor >= 0; {
-		if onLine[cursor] {
-			break
-		}
-		onLine[cursor] = true
-		next, counted := sourceLineParent(messages, byIdentity, cursor,
-			projectedParentProvider(provider))
-		if counted {
-			unresolved++
-		}
-		if next >= cursor {
-			break
-		}
-		cursor = next
-	}
-	for index, message := range messages {
-		inactive[index] = strings.TrimSpace(message.SourceUUID) != "" && !onLine[index]
-	}
-	return inactive, unresolved
-}
-
-// sourceLineParent answers the record a walk from index hangs off, by the writers' own rule, and whether
-// that place is a relation the read did not establish: the record the source named -- or the record a
-// written tool result stands for, where the read may answer a projection -- and the record before it
-// where the read answered no relation or named one it does not hold.
-//
-// The tool-result step is the writers' own projection rule, taken only where the read may project, and
-// it is always counted: the read answers a record the source placed under the call and one it placed
-// under the call's result with the same parent, so whether the record hung off the call or off a result
-// of it is not answerable -- adjacency does not settle it, because the two source files are the same
-// answer in the read. The step is the reading the source's file order supports (call → result → what
-// follows), and the count names the relation as this conversion's rather than the read's.
-//
-// The other two places are counted too, exactly as the tree writers count them: a record the read gave
-// an identity but no parent is not the conversation's first, so following the record before it is this
-// conversion's relation and not the read's answer (a read that records no identity at all is the other
-// case -- its order is linear, and nothing is counted); and a record naming a parent the read does not
-// hold follows the record before it, which is likewise this conversion's place.
-func sourceLineParent(messages []Message, byIdentity map[string]int, index int, projected bool) (int, bool) {
-	parent := strings.TrimSpace(messages[index].SourceParentUUID)
-	previous := index - 1
-	if parent == "" {
-		return previous, strings.TrimSpace(messages[index].SourceUUID) != "" && index > 0
-	}
-	if projected {
-		if at, ok := sourceToolResultBefore(messages, index, parent); ok {
-			return at, true
-		}
-	}
-	if at, ok := byIdentity[parent]; ok && at < index {
-		return at, false
-	}
-	return previous, true
-}
-
-// sourceToolResultBefore answers the record a tool-result step stands for: the nearest record before
-// index whose tool result a record hanging off it would read as naming parent --
-// toolResultCarrierRecord, so a call's outcome the read folded onto the call's own message is matched
-// by that message's identity and a result record of its own by the parent it was given. It is the
-// writers' own projection rule, so it is consulted only where the read may answer projections: the
-// inherited Pi reader resolves a result's descendants to their visible ancestor, so a record the read
-// answers as a child of a call may in the file have hung off a result of it, and the file runs
-// call → result → what follows. An exact read's answer names the record it means (a Claude transcript's
-// parentUuid), so no step is taken there: a result standing beside a record the read chains to the same
-// message is a *sibling* of it, and chaining through the sibling would place the record under a branch
-// the source did not record.
-func sourceToolResultBefore(messages []Message, index int, parent string) (int, bool) {
-	for at := index - 1; at >= 0; at-- {
-		if len(messages[at].ToolResults) > 0 && toolResultCarrierRecord(messages[at]) == parent {
-			return at, true
-		}
-	}
-	return 0, false
-}
-
 // unresolvedSourceParentsDetail words the caveat both tree-reproducing writers report for a relation the
 // read could not answer. The entries and their order are unaffected by it -- only the source's own place
 // in the tree is not the one written -- so the text is the same for either writer, and keeping one copy
@@ -605,26 +493,25 @@ var ErrUnrepresentableLeaf = errors.New(
 	"the source's own loader selects a leaf this conversion cannot write as the target's")
 
 // selectedLeafRefusal answers whether the entry a tree-reproducing conversion wrote last is one the
-// source's own loader reaches. The check is the read's own line, recorded by the same walk the writers
-// use (provider selects the same reading the tree does): the record the last entry stands for is on it,
-// or the conversion wrote an off-line branch's record as the file's last entry and the target would
-// resume from there. An empty identity (a record the read answered none for) or a record the read does
-// not hold is not this case: nothing was answered about its place, and the writers already follow the
-// read's own order there.
-func selectedLeafRefusal(messages []Message, lastWrittenSourceID, provider string) error {
+// source's own loader reaches. The check is the read's own line, carried by the document's binding
+// (Conversation.sourceBinding): the record the last entry stands for is on it, or the conversion wrote an
+// off-line branch's record as the file's last entry and the target would resume from there. An empty
+// identity (a record the read answered none for) or a record the read does not hold is not this case:
+// nothing was answered about its place, and the writers already follow the read's own order there.
+func selectedLeafRefusal(conversation Conversation, lastWrittenSourceID string) error {
 	lastWrittenSourceID = strings.TrimSpace(lastWrittenSourceID)
-	if lastWrittenSourceID == "" || len(messages) == 0 {
+	if lastWrittenSourceID == "" || len(conversation.Messages) == 0 {
 		return nil
 	}
 	// The refusal is about the line, not about the count: the walk's own unresolved answer names the
 	// relations the conversion placed, and the leaf check only asks whether the entry written last is on
 	// the line that walk reached.
-	inactive, _ := inactiveSourceRecords(messages, provider)
-	for index, message := range messages {
+	binding := conversation.sourceBinding()
+	for index, message := range conversation.Messages {
 		if strings.TrimSpace(message.SourceUUID) != lastWrittenSourceID {
 			continue
 		}
-		if inactive[index] {
+		if binding.recordInactive(index) {
 			return fmt.Errorf("%w: %s, the record its last entry stands for, is off the line the read's "+
 				"last record answers, so a resumed session would continue a branch the source's "+
 				"conversation left", ErrUnrepresentableLeaf, lastWrittenSourceID)

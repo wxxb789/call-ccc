@@ -215,6 +215,11 @@ type Conversation struct {
 	Source   SourceIdentity `json:"source"`
 	Messages []Message      `json:"messages"`
 	Fidelity Fidelity       `json:"fidelity"`
+	// binding is the read's own materialisation of the document's cross-record facts (binding.go),
+	// carried beside the messages so nothing downstream re-answers a question the read already answered.
+	// A read sets it; a document a caller constructed carries none, and consumers materialise one over
+	// the document then (Conversation.sourceBinding).
+	binding *SourceBinding
 }
 
 // fidelityWarnings names what the provider itself said about the completeness of one read, in the words

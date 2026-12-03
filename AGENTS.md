@@ -286,6 +286,27 @@ in that increment's `<goal>-citations.tsv`, which the required `citations` gate 
   compaction boundary accounts for, and retained-versus-already-written ancestry. **No target writer and no
   read-back verifier may infer a cross-record fact from the reduced stream** — an inference reconstructed
   after the cut is the defect class this rule exists to keep out, not a local bug to patch.
+- **The read materialises its cross-record facts once, into the binding the document carries** (goal 0009b,
+  2026-12-02). Both read paths — the provider's own reader and the archive projection — answer, over the
+  whole document, each record's membership on the source's active line, every recorded call and result
+  occurrence with the ids the source recorded, the call each recorded result answers (an id-less result, or
+  one naming a call the read does not hold, is carried as **unknown**, never guessed), and each call's
+  lifecycle (completed / failed / in-progress / interrupted / unknown-undischarged). Every conversion runs
+  read → bound source → keep-all pass → writer: `keepAllDocument`
+  (`ccc/internal/ccc/selection_gate.go`) is the pass this build runs, it carries every record, and a
+  requested specification is disclosed as carried-not-applied (`keepAllWarning`) — the selector and its
+  refusals are goal 0009c's. A writer's cross-record answer is the carried binding
+  (`Conversation.sourceBinding`), never a fresh walk over a document that may have been reduced.
+- **A selection's flags are a capability of the reference pair, gated before the source is opened** (goal
+  0009b). `--select`/`--strict-selection` are accepted on `claude:… --to codex` alone (`targetRoute.
+  SelectionSource`); every other pair — and a request that names nothing — is refused by name
+  (`ErrSelectionUnsupportedPair`/`ErrBadSelection`) with the usage exit code, asserted as **zero reader
+  calls** (the `SourceReads` seam is what makes the count observable). After 0009b, `targets.go`,
+  `route_shared.go`, `cmd/ccc/main.go` and the three non-reference route writers (Claude; the Pi family's
+  shared writer, which Oh My Pi delegates to; OpenCode) **leave every later goal-0009 diff** — 0009c's
+  selection/closure and 0009d's Codex lowering are `selection.go`/`selection_test.go` and the Codex writer,
+  and a later increment that found it needed one of those files is an abstraction-boundary failure to
+  report, not a budget to spend.
 - **Goal 0009's increment is one reference route: Claude Code → Codex.** The other four target routes (Pi,
   OMP, OpenCode, Codex-as-source) are **separate later increments**, each of which must prove the same seam
   end to end before the next starts (owner decision 2026-11-20). ID-less ownership inference on a selected

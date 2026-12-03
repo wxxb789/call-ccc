@@ -767,11 +767,13 @@ func conversationFromParse(
 			}
 		}
 	}
-	return Conversation{
+	conversation := Conversation{
 		Source:   identity,
 		Messages: messages,
 		Fidelity: fidelity,
 	}
+	conversation.binding = bindSource(conversation.Messages, conversation.Source.Provider)
+	return conversation
 }
 
 // messageFromParsed maps one parsed record to the interchange document, carrying the reader's own

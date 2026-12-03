@@ -1,19 +1,12 @@
 # 0009a — Freeze the Codex container fact
 
-**Status:** **Re-cut v3, live (2026-11-30): the freeze only.** The goal was held 2026-11-21 pending a
-re-scope: the offline-oracle premise (a standalone Python specification of the Codex format, with
-hand-constructed fixtures and a mutation DSL) is superseded, and the re-cut **replaces** the held clauses
-rather than reactivating them. What is frozen now is the **container fact** of the artifact this build's own
-writer produces, established by one gate-runnable **Go** test (`ccc/internal/ccc/oracle_test.go`) against a
-committed expectation beside it — no Python oracle, no mutation DSL, no prose ledger. The v3 attempt's
-remainder — its generator and the oracle lock's mechanical enforcement — was re-cut into goal **0009f**
-(owner decision 2026-11-30; recorded in the decomposition).
-**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](0009-selective-context.md);
+**Status:** Accepted: merged onto `main` as `20ff43f`; archived  
+**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](../0009-selective-context.md);
 the decomposition's rationale, the per-increment proof obligations and this increment's re-cut are in
-[`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md); this increment's plan is
-[`docs/plans/0009a-native-oracle-v3.md`](../plans/0009a-native-oracle-v3.md).
+[`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md); this increment's plan is
+[`docs/plans/0009a-native-oracle-v3.md`](../../plans/0009a-native-oracle-v3.md).
 
-**Prerequisite:** [0003 — Continue a Codex session in Claude Code](archive/0003-codex-to-claude-continuation.md).
+**Prerequisite:** [0003 — Continue a Codex session in Claude Code](0003-codex-to-claude-continuation.md).
 
 ## What is frozen
 
@@ -38,7 +31,7 @@ names the fixed value it is pinned to, and every other byte of the artifact is t
 - **D4 — The existing acceptance path is unchanged.** The unflagged Codex acceptance still reports the same
   verdict, with the command and its verbatim output in the evidence record.
 - **D5 — The freeze is stated where a later lane reads it.** A later lane reads it here and in
-  [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md): `ccc/internal/ccc/oracle_test.go` and
+  [`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md): `ccc/internal/ccc/oracle_test.go` and
   its frozen data are read-only for the rest of goal 0009. Its mechanical enforcement — a conductor
   rejection receipt for a round that moves the frozen test together with production code — is **deferred to
   goal 0009f** (owner-approved 2026-11-30) and does not exist in this tree.

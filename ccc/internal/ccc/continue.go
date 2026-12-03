@@ -205,6 +205,19 @@ func CheckVerifyOptions(verify, resumePrompt string) error {
 	return nil
 }
 
+// SourceReads is the reading a continue run needs from a source reader: one recorded session by its
+// reference. *SourceReader is this build's implementation; the interface exists so a caller -- an
+// embedder, or the pair gate's own case -- can hand in a reader that observes whether a run read
+// anything at all, which is the only way "the flags are refused before the source is opened" is shown
+// rather than inferred from an error message. Where the reader also carries the two answers this
+// build's own reader can give -- the configuration it was built with, and a provider's own declaration
+// that its source is a transcript of appended line records -- they are asked through a type assertion; an
+// injected reader that carries neither is read conservatively (the caller's Config is completed from
+// disk, and a boundary claims no record offsets), never answered with a guess.
+type SourceReads interface {
+	Read(ctx context.Context, ref Ref) (Conversation, error)
+}
+
 // ContinueOptions configures one conversion: what to read, where to write it, and how far to verify.
 type ContinueOptions struct {
 	// Ref identifies the source session, exactly as Inspect does.
@@ -216,8 +229,11 @@ type ContinueOptions struct {
 
 	// Config supplies the provider roots and enabled agents, as in InspectOptions.
 	Config config.Config
-	// Reader, when set, is used instead of building one from Config.
-	Reader *SourceReader
+	// Reader, when set, is used instead of building one from Config. It is an interface (SourceReads) so
+	// a caller can hand in a reader that observes the reads themselves -- the pair gate's promise that a
+	// refused pair costs no read is only observable at the reader -- and *SourceReader is what this build
+	// passes.
+	Reader SourceReads
 	// ArchivePath is an AgentsView archive consulted when the source session is not readable from its
 	// own file. Empty means "source only".
 	ArchivePath string
@@ -229,6 +245,33 @@ type ContinueOptions struct {
 	// TargetBinary is the target harness's executable. Empty means the target's own default on PATH
 	// (CodexBinaryDefault for Codex, ClaudeBinaryDefault for Claude Code).
 	TargetBinary string
+
+	// Selection names which of the read's own records to carry, as a specification of ordinal values and
+	// regions ("0-5,9,12-"), and is accepted on the reference pair alone (a Claude Code source with a
+	// Codex target). The literal empty string with SelectionSupplied false means no selection was asked
+	// for -- bytes for bytes the conversion this engine performed before the option existed -- while any
+	// other value, whitespace alone included, is a request that has to name something and is refused when
+	// it cannot (ErrBadSelection, the usage exit code).
+	//
+	// The pass a request goes through in this build is keep-all (selection_gate.go): the document the
+	// read returned is carried whole and the run warns that nothing was excluded, so a specification's
+	// selection semantics are a later increment's and a request is never silently read as applied.
+	Selection string
+	// SelectionSupplied says the caller supplied the selection option at all, even when its value came
+	// out empty. An unset shell variable expanded into `--select "$SPEC"` is a request whose value names
+	// nothing, and it is refused before anything is read or installed instead of being read as the flag's
+	// absence: a run that installed the whole history is the one thing the caller's command was written
+	// to prevent.
+	SelectionSupplied bool
+	// StrictSelection is the strict arm of a selection. It has nothing to refuse in this build -- the
+	// keep-all pass carries every record and separates no recorded pair -- and it is refused without a
+	// selection to be about: the strict arm's own refusal is the selector's, a later increment's.
+	StrictSelection bool
+	// StrictSelectionSupplied says the caller wrote --strict-selection at all, whatever its value: an
+	// explicit `--strict-selection=false` is the flag's presence, and the presence is what the pair gate
+	// asks about. A false value tracks as a request that has to be answered rather than silently turning
+	// the run into one the flag was never given.
+	StrictSelectionSupplied bool
 
 	// DryRun converts and reports without installing anything.
 	DryRun bool
@@ -381,6 +424,19 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 	if err := CheckVerifyOptions(opts.Verify, opts.ResumePrompt); err != nil {
 		return ContinueResult{}, err
 	}
+	// The selection request's own refusals, in the order the caller's command line reads: the request has
+	// to name something, and the pair has to be one whose route consumes the binding. Both are answered
+	// here -- before any source is opened and before anything is installed -- so a refused run costs no
+	// read of the source and no target identity, and the CLI maps the errors to the usage exit code
+	// (IsSelectionRefusal).
+	if err := checkSelectionRequest(opts); err != nil {
+		return ContinueResult{}, err
+	}
+	if selectionRequested(opts) {
+		if err := selectionPairRefusal(route, opts.Ref); err != nil {
+			return ContinueResult{}, err
+		}
+	}
 	level := strings.ToLower(strings.TrimSpace(opts.Verify))
 	if level == "" {
 		level = VerifyLoad
@@ -418,6 +474,14 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	conversation, readFrom, readWarnings, err := readForConversion(ctx, reader, cfg, opts.Ref, opts.ArchivePath)
 	if err != nil {
 		return ContinueResult{}, err
+	}
+	// The read→selection seam's pass, as this build defines it: the document keeps every record and
+	// carries the binding the read materialised, and a requested selection goes through it unchanged. The
+	// run says what the pass did when a selection was asked for, because the carried counts alone must
+	// not let a request read as a selection that was applied.
+	conversation = keepAllDocument(conversation)
+	if selectionRequested(opts) {
+		result.Warnings = append(result.Warnings, keepAllWarning(opts.Selection))
 	}
 	result.Source = new(conversionSourceReport(conversation))
 	result.Warnings = append(result.Warnings, readWarnings...)
@@ -873,12 +937,16 @@ func reportAfterFailure(
 
 // resolveContinueConfig answers the configuration and reader a conversion reads with, the same way
 // Inspect does: a caller-supplied reader's own configuration wins over the caller's zero value.
-func resolveContinueConfig(opts ContinueOptions) (config.Config, *SourceReader, error) {
+func resolveContinueConfig(opts ContinueOptions) (config.Config, SourceReads, error) {
 	cfg := opts.Config
 	reader := opts.Reader
 	switch {
 	case cfg.AgentDirs == nil && reader != nil:
-		cfg = reader.cfg
+		if concrete, ok := reader.(*SourceReader); ok {
+			cfg = concrete.cfg
+			break
+		}
+		fallthrough
 	case cfg.AgentDirs == nil:
 		loaded, err := config.LoadReadOnly()
 		if err != nil {
@@ -903,7 +971,7 @@ func resolveContinueConfig(opts ContinueOptions) (config.Config, *SourceReader, 
 // could not complete, a query that failed -- is reported as that, because "the source session was not
 // found" would hide the very candidates a caller needs to name the session.
 func readForConversion(
-	ctx context.Context, reader *SourceReader, cfg config.Config, ref Ref, archivePath string,
+	ctx context.Context, reader SourceReads, cfg config.Config, ref Ref, archivePath string,
 ) (Conversation, string, []string, error) {
 	conversation, err := reader.Read(ctx, ref)
 	if err == nil {
@@ -999,7 +1067,7 @@ func sourceFileOf(conversation Conversation) sourceFile {
 // source file open, and a container member's bytes are the container's, not this conversation's
 // (sourceFileOf). Only a file that cannot be read stops the run, the way the pre-conversion digest already
 // did.
-func takeSourceBoundary(reader *SourceReader, conversation Conversation, readFrom string) (SourceBoundary, error) {
+func takeSourceBoundary(reader SourceReads, conversation Conversation, readFrom string) (SourceBoundary, error) {
 	if readFrom != "source" {
 		return SourceBoundary{
 			State:  SourceBoundaryNotTaken,
@@ -1092,11 +1160,15 @@ func fillReadCoverage(boundary *SourceBoundary, readBytes int64) {
 // record boundary, because that claim is the provider's to make and never this build's guess about a
 // format. A provider whose format is line-recorded but that declares nothing therefore gets no byte-level
 // record boundary, which is a narrowing this build states rather than a claim it invents.
-func sourceRecordsAreLines(reader *SourceReader, provider string) bool {
+func sourceRecordsAreLines(reader SourceReads, provider string) bool {
 	if reader == nil {
 		return false
 	}
-	_, factory, err := reader.resolveFactory(provider)
+	concrete, ok := reader.(*SourceReader)
+	if !ok {
+		return false
+	}
+	_, factory, err := concrete.resolveFactory(provider)
 	if err != nil {
 		return false
 	}

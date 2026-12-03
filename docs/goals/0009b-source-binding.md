@@ -6,7 +6,7 @@ native oracle frozen first, so the verifier can never again be co-mutated with t
 decomposition's rationale, the two cross-family consults it came from, and the per-increment proof obligations
 are in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
 
-**Prerequisite:** [0009a](0009a-native-oracle.md).
+**Prerequisite:** [0009a](archive/0009a-native-oracle.md).
 
 ## Intended advance
 

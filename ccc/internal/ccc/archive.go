@@ -531,6 +531,7 @@ func conversationFromArchive(session db.Session, messages []db.Message) Conversa
 		conversation.Messages = append(conversation.Messages, messageFromArchive(archived, rendersThinkingTrace))
 	}
 	conversation.Fidelity.ContentShown = contentShown(conversation.Messages)
+	conversation.binding = bindSource(conversation.Messages, conversation.Source.Provider)
 	return conversation
 }
 

@@ -351,7 +351,7 @@ func splitFlags(args []string) (optionArgs, operands []string, err error) {
 // misspelled option is refused by the flag set instead of swallowing the reference.
 func takesValue(name string) bool {
 	switch name {
-	case "data-dir", "to", "target-home", "target-binary", "verify", "resume-prompt":
+	case "data-dir", "to", "target-home", "target-binary", "verify", "resume-prompt", "select":
 		return true
 	default:
 		return false
@@ -440,14 +440,20 @@ func writeHuman(out io.Writer, inspection ccc.Inspection) {
 // continueUsage is the one-line usage `ccc continue` prints for `-h`, for a usage error and for a
 // missing operand.
 const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode [--json] [--dry-run]\n" +
+	"                         [--select ORDINALS] [--strict-selection]\n" +
 	"                         [--target-home DIR] [--target-binary PATH] [--data-dir DIR]\n" +
-	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n"
+	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n" +
+	"                         (a selection is accepted on claude:… --to codex alone; ORDINALS are the\n" +
+	"                         ordinal values the read supplied, as regions like 0-5,9,12-)\n"
 
 func runContinue(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("continue", flag.ContinueOnError)
 	asJSON := flags.Bool("json", false, "write the result as JSON")
 	dryRun := flags.Bool("dry-run", false, "convert without installing")
 	target := flags.String("to", "", "target harness to write")
+	selectFlag := flags.String("select", "", "ordinal regions to carry (claude:… --to codex alone)")
+	strictSelection := flags.Bool("strict-selection", false,
+		"refuse a selection that separates a recorded call from its recorded result")
 	targetHome := flags.String("target-home", "", "the target harness's data directory")
 	targetBinary := flags.String("target-binary", "", "the target harness's executable")
 	dataDir := flags.String("data-dir", "", "data directory whose sessions.db is consulted")
@@ -461,6 +467,19 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, continueUsage)
 		return exitUsage
 	}
+	// Whether each selection flag was supplied at all, even with an empty or false value: `--select
+	// "$SPEC"` whose shell variable was unset is a request that names nothing, and an explicit
+	// `--strict-selection=false` is the flag's presence -- the core refuses both instead of reading them
+	// as the flags' absence (which would install the whole history the caller meant to cut).
+	selectionSupplied, strictSupplied := false, false
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "select":
+			selectionSupplied = true
+		case "strict-selection":
+			strictSupplied = true
+		}
+	})
 	if strings.TrimSpace(*target) == "" {
 		fmt.Fprint(stderr, continueUsage)
 		fmt.Fprintf(stderr, "ccc: --to names the target harness (%s)\n", strings.Join(ccc.Targets(), ", "))
@@ -490,17 +509,21 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	}
 
 	result, err := continueRun(context.Background(), ccc.ContinueOptions{
-		Ref:          ref,
-		Target:       *target,
-		Config:       cfg,
-		Reader:       ccc.NewSourceReader(cfg),
-		ArchivePath:  cfg.DBPath,
-		TargetHome:   *targetHome,
-		TargetBinary: *targetBinary,
-		DryRun:       *dryRun,
-		Verify:       *verify,
-		ResumePrompt: *resumePrompt,
-		Stderr:       stderr,
+		Ref:                     ref,
+		Target:                  *target,
+		Config:                  cfg,
+		Reader:                  newContinueReader(cfg),
+		ArchivePath:             cfg.DBPath,
+		TargetHome:              *targetHome,
+		TargetBinary:            *targetBinary,
+		Selection:               *selectFlag,
+		SelectionSupplied:       selectionSupplied,
+		StrictSelection:         *strictSelection,
+		StrictSelectionSupplied: strictSupplied,
+		DryRun:                  *dryRun,
+		Verify:                  *verify,
+		ResumePrompt:            *resumePrompt,
+		Stderr:                  stderr,
 	})
 	if err != nil {
 		// A run that failed after the conversion is not a run without an answer: the report it came back
@@ -514,6 +537,12 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			writeWarnings(stderr, result.Warnings)
 		}
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		// A selection this build refuses is a statement about the command line, not about the source or
+		// the target: the caller's next move is to write a different command, so the run answers with
+		// the usage exit code exactly as a malformed option does.
+		if ccc.IsSelectionRefusal(err) {
+			return exitUsage
+		}
 		return exitFailure
 	}
 
@@ -544,6 +573,12 @@ func writesTarget(target string) bool {
 // beside a report still writes the report, and still fails the run), and the default is the real
 // conversion.
 var continueRun = ccc.Continue
+
+// newContinueReader builds the reader a continue run reads its source with. It is a variable beside
+// continueRun so the pair gate's own case can hand in a reader that counts reads: the gate's promise is
+// that a refused pair never opens the source, and the reader itself -- not an error message a discarded
+// read could produce -- is where that promise is observable.
+var newContinueReader = func(cfg config.Config) ccc.SourceReads { return ccc.NewSourceReader(cfg) }
 
 // writeContinueReport writes one conversion report in the shape the caller asked for, and answers whether
 // it was written.

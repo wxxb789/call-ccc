@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.kenn.io/agentsview/internal/config"
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 // A target harness this build can write. Every other name is refused: a target that has no writer would
@@ -173,6 +174,14 @@ type targetRoute struct {
 	PinVersion   string
 	FormatLimits []FormatLimit
 
+	// SelectionSource names the source provider a selection is accepted from on this route, and is the
+	// route table's half of the pair gate (selectionPairRefusal): a selection is accepted where the
+	// reference's own provider label is this one, and every other pair is refused by name before the
+	// source is opened. The reference pair alone is set -- a Claude Code source with a Codex target --
+	// because the binding's consumers on the reference route are the ones this build has carried the seam
+	// to. Empty means this route accepts no selection at all.
+	SelectionSource string
+
 	ResolveHome func(explicit string) (string, bool, error)
 	Probe       func(ctx context.Context, binary string) harnessProbe
 	// Facts asks the target's own harness what only it can answer. It is not called for a dry run or for
@@ -227,15 +236,16 @@ func targetRouteFor(target string) (targetRoute, error) {
 // sessions tree, verified through Codex's own app-server loader and a real resume turn.
 func codexRoute() targetRoute {
 	return targetRoute{
-		Name:          TargetCodex,
-		Format:        CodexTargetFormat,
-		HomeEnv:       codexHomeEnv,
-		BinaryDefault: CodexBinaryDefault,
-		PinVersion:    CodexFormatVersion,
-		FormatLimits:  codexFormatLimits(),
-		ResolveHome:   ResolveCodexHome,
-		Probe:         ProbeCodexBinary,
-		Facts:         codexFacts,
+		Name:            TargetCodex,
+		Format:          CodexTargetFormat,
+		HomeEnv:         codexHomeEnv,
+		BinaryDefault:   CodexBinaryDefault,
+		PinVersion:      CodexFormatVersion,
+		FormatLimits:    codexFormatLimits(),
+		SelectionSource: string(parser.AgentClaude),
+		ResolveHome:     ResolveCodexHome,
+		Probe:           ProbeCodexBinary,
+		Facts:           codexFacts,
 		DryRunWarnings: func(facts targetFacts, probe harnessProbe) []string {
 			if !probe.Found {
 				return nil
