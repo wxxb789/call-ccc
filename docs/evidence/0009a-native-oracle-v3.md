@@ -2,7 +2,9 @@
 
 Increment branch `feat/0009a-v3-freeze`, worktree `~/claw/tasks/2026-11-30/call-ccc-v3-freeze/wt/call-ccc`,
 branched from `origin/main` at `5c2b9c2`. Contract:
-[`docs/goals/0009a-native-oracle.md`](../goals/0009a-native-oracle.md); plan:
+[`docs/goals/archive/0009a-native-oracle.md`](../goals/archive/0009a-native-oracle.md) (this increment left
+it under `docs/goals/`; increment 0009b archived it with its index row marked *Accepted: merged onto
+`main` as `20ff43f`*); plan:
 [`docs/plans/0009a-native-oracle-v3.md`](../plans/0009a-native-oracle-v3.md). Nothing here is committed; the
 operator does the mechanical git work. This is the 2026-11-30 reduction of the v3 attempt
 (`feat/0009a-native-oracle-v3`, PR #23, head `1d29105`) to the freeze only: the four frozen files were

@@ -10,7 +10,7 @@ of re-budgeted; the account is in [`docs/plans/0009-decomposition.md`](../plans/
 decomposition's rationale, the two cross-family consults it came from, and the per-increment proof obligations
 are in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
 
-**Prerequisite:** [0009a](0009a-native-oracle.md) (its freeze is read-only for the rest of goal 0009).
+**Prerequisite:** [0009a](archive/0009a-native-oracle.md) (its freeze is read-only for the rest of goal 0009).
 
 ## Intended advance
 
