@@ -205,6 +205,17 @@ func CheckVerifyOptions(verify, resumePrompt string) error {
 	return nil
 }
 
+// SourceReads is the reading a continue run needs from a source reader: one recorded session by its
+// reference. *SourceReader is this build's implementation; the interface exists so a caller can hand in
+// a reader that observes whether a run read anything at all -- the selection refusal's zero-reader-call
+// assertion is made through one. Where the reader also carries answers this build's own reader can give
+// (the configuration it was built with, a provider's line-record declaration), they are asked through a
+// type assertion, and a reader that carries neither is read conservatively rather than answered by a
+// guess.
+type SourceReads interface {
+	Read(ctx context.Context, ref Ref) (Conversation, error)
+}
+
 // ContinueOptions configures one conversion: what to read, where to write it, and how far to verify.
 type ContinueOptions struct {
 	// Ref identifies the source session, exactly as Inspect does.
@@ -217,10 +228,18 @@ type ContinueOptions struct {
 	// Config supplies the provider roots and enabled agents, as in InspectOptions.
 	Config config.Config
 	// Reader, when set, is used instead of building one from Config.
-	Reader *SourceReader
+	Reader SourceReads
 	// ArchivePath is an AgentsView archive consulted when the source session is not readable from its
 	// own file. Empty means "source only".
 	ArchivePath string
+
+	// Selection and StrictSelection carry the `--select`/`--strict-selection` request: a non-nil field is
+	// the flag's presence, whatever value it holds (an empty or false spelling is still the caller
+	// asking). This build performs no selection and refuses every request by name before anything is
+	// read (selection_gate.go); the capability arrives with goal 0009d. Both fields exist so the refusal
+	// is the core's own and a request handed to the engine cannot be silently ignored.
+	Selection       *string
+	StrictSelection *bool
 
 	// TargetHome is the target harness's data directory. Empty means "resolve it from the environment,
 	// the way the target's own route resolves it": $CODEX_HOME, else ~/.codex for Codex;
@@ -381,6 +400,11 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 	if err := CheckVerifyOptions(opts.Verify, opts.ResumePrompt); err != nil {
 		return ContinueResult{}, err
 	}
+	// A selection request is refused by name before anything is opened, and before the home is resolved
+	// (selection_gate.go): the refusal is the core's own, not the CLI's.
+	if err := CheckSelectionRequest(opts); err != nil {
+		return ContinueResult{}, err
+	}
 	level := strings.ToLower(strings.TrimSpace(opts.Verify))
 	if level == "" {
 		level = VerifyLoad
@@ -480,7 +504,11 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		facts.CLIVersionSource = "writer-pin"
 	}
 
-	session, err := route.Convert(conversation, targetConvertInput{
+	// The keep-all pass every conversion runs between the read and its writer (binding.go): it keeps
+	// every record and materialises the read's established cross-record facts once, which the route's
+	// conversion entry receives beside the document. The writer's bytes are the unflagged ones (D1).
+	bound := keepAll(conversation)
+	session, err := route.Convert(conversation, bound, targetConvertInput{
 		CLIVersion:     facts.CLIVersion,
 		Provider:       facts.ModelProvider,
 		Model:          facts.Model,
@@ -873,12 +901,16 @@ func reportAfterFailure(
 
 // resolveContinueConfig answers the configuration and reader a conversion reads with, the same way
 // Inspect does: a caller-supplied reader's own configuration wins over the caller's zero value.
-func resolveContinueConfig(opts ContinueOptions) (config.Config, *SourceReader, error) {
+func resolveContinueConfig(opts ContinueOptions) (config.Config, SourceReads, error) {
 	cfg := opts.Config
 	reader := opts.Reader
 	switch {
 	case cfg.AgentDirs == nil && reader != nil:
-		cfg = reader.cfg
+		if concrete, ok := reader.(*SourceReader); ok {
+			cfg = concrete.cfg
+			break
+		}
+		fallthrough
 	case cfg.AgentDirs == nil:
 		loaded, err := config.LoadReadOnly()
 		if err != nil {
@@ -903,7 +935,7 @@ func resolveContinueConfig(opts ContinueOptions) (config.Config, *SourceReader, 
 // could not complete, a query that failed -- is reported as that, because "the source session was not
 // found" would hide the very candidates a caller needs to name the session.
 func readForConversion(
-	ctx context.Context, reader *SourceReader, cfg config.Config, ref Ref, archivePath string,
+	ctx context.Context, reader SourceReads, cfg config.Config, ref Ref, archivePath string,
 ) (Conversation, string, []string, error) {
 	conversation, err := reader.Read(ctx, ref)
 	if err == nil {
@@ -999,7 +1031,7 @@ func sourceFileOf(conversation Conversation) sourceFile {
 // source file open, and a container member's bytes are the container's, not this conversation's
 // (sourceFileOf). Only a file that cannot be read stops the run, the way the pre-conversion digest already
 // did.
-func takeSourceBoundary(reader *SourceReader, conversation Conversation, readFrom string) (SourceBoundary, error) {
+func takeSourceBoundary(reader SourceReads, conversation Conversation, readFrom string) (SourceBoundary, error) {
 	if readFrom != "source" {
 		return SourceBoundary{
 			State:  SourceBoundaryNotTaken,
@@ -1092,11 +1124,14 @@ func fillReadCoverage(boundary *SourceBoundary, readBytes int64) {
 // record boundary, because that claim is the provider's to make and never this build's guess about a
 // format. A provider whose format is line-recorded but that declares nothing therefore gets no byte-level
 // record boundary, which is a narrowing this build states rather than a claim it invents.
-func sourceRecordsAreLines(reader *SourceReader, provider string) bool {
-	if reader == nil {
+func sourceRecordsAreLines(reader SourceReads, provider string) bool {
+	concrete, ok := reader.(*SourceReader)
+	if !ok {
+		// A reader this build did not build carries no provider declarations to ask: the conservative
+		// answer claims no record boundary rather than guessing at one.
 		return false
 	}
-	_, factory, err := reader.resolveFactory(provider)
+	_, factory, err := concrete.resolveFactory(provider)
 	if err != nil {
 		return false
 	}

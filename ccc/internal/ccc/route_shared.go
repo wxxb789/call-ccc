@@ -466,29 +466,41 @@ func (t *sourceTree) writtenAncestor(sourceID string) (string, bool) {
 	return "", false
 }
 
-// inactiveSourceRecords answers, for every message of a read, whether the source's own relations place
-// it off the line the source's loader builds context from: the line the walk from the read's *last*
-// record reaches. It is the record-level counterpart of the relation the tree writers resolve, for the
-// targets whose format is a single line of records -- one where a record written becomes part of the
-// conversation a resumed turn reads, so a branch the conversation left cannot travel there as recorded
-// history without being revived as an active turn.
+// unflaggedLoweredLine is the answer one whole document gets from the **unflagged writer lowering**:
+// the line walk the writers of a single-line target run over the source's relations. It is writer-side
+// behaviour kept for byte identity (0009b's D1/D2b), not the read's established truth -- that is the
+// binding's (binding.go), and the binding is built from the read's own answers, never from this walk.
+// No consumer outside the unflagged writers and their leaf rule (selectedLeafRefusal) may read it.
+type unflaggedLoweredLine struct {
+	// inactive marks, per message, the records the walk leaves off the line the target resumes from -- a
+	// branch the conversation left must not travel there as recorded history without being revived as an
+	// active turn.
+	inactive []bool
+	// unresolved counts the places the walk took for a relation the read did not establish (the same
+	// category the tree writers report as unresolved_source_parents).
+	unresolved int
+}
+
+// loweredLine answers, for every message of a read, whether the source's own relations place it off the
+// line the source's loader builds context from: the line the walk from the read's *last* record reaches.
+// It is the record-level counterpart of the relation the tree writers resolve, for the targets whose
+// format is a single line of records.
 //
-// The second answer is the count of places the walk took for a relation the read did not establish
-// (unresolved), the same category the tree writers report (unresolved_source_parents): this target has
-// no entry to chain, but a record's place on the line is likewise this conversion's answer where the
-// read's own answer could not give one -- a record the read left parentless or gave a parent this read
-// does not hold, and a record chained through a tool result standing between it and the call it named.
-// The detail the report carries names each of the three.
+// The walk's count of places it took for a relation the read did not establish is the second answer:
+// this target has no entry to chain, but a record's place on the line is likewise this conversion's
+// answer where the read's own answer could not give one -- a record the read left parentless or gave a
+// parent this read does not hold, and a record chained through a tool result standing between it and the
+// call it named. The detail the report carries names each of the three.
 //
 // A record the read answered no identity for is never marked inactive: the read recorded no place for it
 // in the source's tree, and omitting evidence on a relation the read did not give is exactly what the
 // report exists to prevent. The walk uses the writers' own tool-result rule, so a record the reader
 // answers as hanging off the message that made a call -- while the source's file runs call → result →
 // what follows -- keeps the result on the line.
-func inactiveSourceRecords(messages []Message, provider string) ([]bool, int) {
-	inactive := make([]bool, len(messages))
+func loweredLine(messages []Message, provider string) unflaggedLoweredLine {
+	line := unflaggedLoweredLine{inactive: make([]bool, len(messages))}
 	if len(messages) == 0 {
-		return inactive, 0
+		return line
 	}
 	byIdentity := make(map[string]int, len(messages))
 	for index, message := range messages {
@@ -499,7 +511,6 @@ func inactiveSourceRecords(messages []Message, provider string) ([]bool, int) {
 		}
 	}
 	onLine := make([]bool, len(messages))
-	unresolved := 0
 	// The walk needs no depth bound: each step moves to a record before the one it is at, so a record is
 	// visited at most once and a cycle cannot be entered -- a source's linear history of any length is
 	// walked to its end rather than cut off at a bound no real conversation was measured against.
@@ -511,7 +522,7 @@ func inactiveSourceRecords(messages []Message, provider string) ([]bool, int) {
 		next, counted := sourceLineParent(messages, byIdentity, cursor,
 			projectedParentProvider(provider))
 		if counted {
-			unresolved++
+			line.unresolved++
 		}
 		if next >= cursor {
 			break
@@ -519,9 +530,9 @@ func inactiveSourceRecords(messages []Message, provider string) ([]bool, int) {
 		cursor = next
 	}
 	for index, message := range messages {
-		inactive[index] = strings.TrimSpace(message.SourceUUID) != "" && !onLine[index]
+		line.inactive[index] = strings.TrimSpace(message.SourceUUID) != "" && !onLine[index]
 	}
-	return inactive, unresolved
+	return line
 }
 
 // sourceLineParent answers the record a walk from index hangs off, by the writers' own rule, and whether
@@ -619,12 +630,12 @@ func selectedLeafRefusal(messages []Message, lastWrittenSourceID, provider strin
 	// The refusal is about the line, not about the count: the walk's own unresolved answer names the
 	// relations the conversion placed, and the leaf check only asks whether the entry written last is on
 	// the line that walk reached.
-	inactive, _ := inactiveSourceRecords(messages, provider)
+	line := loweredLine(messages, provider)
 	for index, message := range messages {
 		if strings.TrimSpace(message.SourceUUID) != lastWrittenSourceID {
 			continue
 		}
-		if inactive[index] {
+		if line.inactive[index] {
 			return fmt.Errorf("%w: %s, the record its last entry stands for, is off the line the read's "+
 				"last record answers, so a resumed session would continue a branch the source's "+
 				"conversation left", ErrUnrepresentableLeaf, lastWrittenSourceID)

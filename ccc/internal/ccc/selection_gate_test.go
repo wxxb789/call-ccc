@@ -1,0 +1,92 @@
+package ccc
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// countingCoreReads counts the reads asked of it and never answers one: the engine's selection refusal
+// must come before any read, and the reader is where "before" is observable.
+type countingCoreReads struct {
+	calls int
+}
+
+func (r *countingCoreReads) Read(context.Context, Ref) (Conversation, error) {
+	r.calls++
+	return Conversation{}, errors.New("a refused selection must not open the source")
+}
+
+// TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead pins the core's own refusal: an embedder
+// handing Continue a selection request -- either flag, on any pair -- is answered by name before any
+// read, and the reference pair's refusal names the increment that adds the capability.
+func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
+	spec, strict := "0-", true
+	arms := []struct {
+		name string
+		opts ContinueOptions
+		flag string
+	}{
+		{name: "select", opts: ContinueOptions{Selection: &spec}, flag: "--select"},
+		{name: "strict-selection", opts: ContinueOptions{StrictSelection: &strict}, flag: "--strict-selection"},
+	}
+	refs := []Ref{{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID}, {Provider: "pi", ID: piFixtureRef.ID}}
+	for _, arm := range arms {
+		for _, ref := range refs {
+			for _, target := range Targets() {
+				t.Run(arm.name+"-"+ref.Provider+"-"+target, func(t *testing.T) {
+					reads := &countingCoreReads{}
+					opts := arm.opts
+					opts.Ref, opts.Target = ref, target
+					opts.Reader = reads
+					opts.Config = fixtureConfig(t)
+					result, err := Continue(context.Background(), opts)
+					if !errors.Is(err, ErrSelectionUnsupported) {
+						t.Fatalf("error = %v, want ErrSelectionUnsupported", err)
+					}
+					if !IsSelectionRefusal(err) {
+						t.Errorf("IsSelectionRefusal(%v) = false, want true", err)
+					}
+					if !strings.Contains(err.Error(), arm.flag) {
+						t.Errorf("the refusal %q does not name %s", err, arm.flag)
+					}
+					if reads.calls != 0 {
+						t.Errorf("the refused run read the source %d time(s)", reads.calls)
+					}
+					if result.Conversion.State != "" {
+						t.Errorf("the refused run reported a conversion: %+v", result.Conversion)
+					}
+					referencePair := ref.Provider == claudeCodeProvider && target == TargetCodex
+					if referencePair {
+						if !strings.Contains(err.Error(), "0009d") || !strings.Contains(err.Error(), "reference pair") {
+							t.Errorf("the reference pair's refusal does not say it includes the reference pair "+
+								"and name 0009d: %q", err)
+						}
+					} else if !strings.Contains(err.Error(), ref.Provider) {
+						t.Errorf("the refusal for %s→%s does not name the source it read: %q", ref.Provider, target, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestTheEngineLeavesARunWithoutFlagsAlone is the control: the same invocation without a selection
+// request is not refused by the selection gate -- it proceeds to the read, which the counting reader
+// answers with its own failure -- so the refusal is about the flags and nothing else.
+func TestTheEngineLeavesARunWithoutFlagsAlone(t *testing.T) {
+	reads := &countingCoreReads{}
+	_, err := Continue(context.Background(), ContinueOptions{
+		Ref:    Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
+		Target: TargetCodex,
+		Reader: reads,
+		Config: fixtureConfig(t),
+	})
+	if errors.Is(err, ErrSelectionUnsupported) {
+		t.Fatalf("a run without selection flags was refused by the selection gate: %v", err)
+	}
+	if reads.calls == 0 {
+		t.Errorf("a run without selection flags did not reach the reader")
+	}
+}

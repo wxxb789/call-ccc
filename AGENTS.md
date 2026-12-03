@@ -286,15 +286,45 @@ in that increment's `<goal>-citations.tsv`, which the required `citations` gate 
   compaction boundary accounts for, and retained-versus-already-written ancestry. **No target writer and no
   read-back verifier may infer a cross-record fact from the reduced stream** — an inference reconstructed
   after the cut is the defect class this rule exists to keep out, not a local bug to patch.
+- **The read→binding seam carries only what the read established** (0009b re-cut, operator ruling 2026-12-03,
+  on two converging cross-family consults). For the one source this series has characterized — the Claude Code
+  transcript — the pass materialises the occurrence identity the read attributes to the source's own record,
+  a result's link to a call through that call's own recorded id, the lifecycle state a result's own status
+  field states, and the active-line membership the read's own branch verdict states. Every fact the read does
+  not state is `unknown`/`unestablished` **permanently** and may not be upgraded anywhere downstream: an
+  id-less event, an ambiguous or duplicated id, a parent a reader projected through a visible-ancestor rule,
+  an archived summary with no recorded outcome, a statusless carrier row emitted for pairing, and a row the
+  reader synthesized (a derived `SourceUUID` is not a recorded one — **no layer may infer origin from the
+  id's shape or suffix**, and both indistinguishable IDE-envelope shapes are `unestablished`). Any other
+  provider dialect is `unestablished` until its own route increment (0018–0021) characterizes it at the read
+  boundary: **a per-dialect inference inside the binding is an abstraction-boundary failure to report and
+  re-cut, not a fix, and no finding may be answered with a new branch, field or heuristic there.**
+- **The unflagged writers' line-walk is writer lowering, named and separate** (0009b, 2026-12-03). The
+  pre-existing walk the unflagged writers use — its fallback on a missing parent, its chain-through-a-tool-
+  result step — stays, because the unflagged conversion's bytes are the frozen baseline (D1); it is
+  **unflagged writer lowering**, not established source truth: the binding must not read it, no other
+  consumer may derive meaning from it, and one structure may not carry both meanings in fields that claim
+  one.
 - **Goal 0009's increment is one reference route: Claude Code → Codex.** The other four target routes (Pi,
   OMP, OpenCode, Codex-as-source) are **separate later increments**, each of which must prove the same seam
   end to end before the next starts (owner decision 2026-11-20). ID-less ownership inference on a selected
   run is refused or explicitly omitted, never inferred.
-- **Review is contractively bounded** (owner fork A, 2026-11-20). The conductor blocks a goal the moment the
-  reviewed diff grows more than 25% in a fix round, findings fail to decrease strictly across three rounds,
-  or the ordinary rounds pass six. A trip is an **abstraction-boundary failure** to report and re-decompose,
-  never a budget to raise: the increment that motivated the rule ran 19 rounds with zero clean and grew its
-  diff 191 KB → 1.47 MB.
+- **Review is contractively bounded** (owner fork A, 2026-11-20; re-measured 2026-12-03). The operative
+  predicate is `conductor.py:contractive_breach` (instrument v2): a fix round trips it when the whole
+  reviewed diff grows past 25 % **and** 128 KiB; the **executable** surface (implementation + gate/checker
+  scripts, tests discounted) grows past 25 % **and** 30 KiB; a P0/P1 count rises while the executable surface
+  also grew at least 16 KiB; the **oracle lock** — the checker portion grows by more than 50 % **and** at
+  least 4 KiB (no production-change prerequisite, so a checker-only round can trip it); or, on a harness-only
+  increment, the checker grows past its own lower floor. A trip is an **abstraction-boundary failure** to
+  report and re-decompose, never a budget to raise: the increment that motivated the rule ran 19 rounds with
+  zero clean and grew its diff 191 KB → 1.47 MB. The clause's older raw readings are **retired as mechanical
+  rules** because they fire on histories that landed — "the reviewed diff grows more than 25 %" on
+  evidence-heavy-but-sound rounds (0009b round 2: +78.0 % whole-diff while the executable surface grew a few
+  KiB), and "findings fail to decrease strictly" on `pr9` (`8 → 7 → 4 → 4 → 2 → …`, merged) — and a candidate
+  "self-excitation" replacement was measured over all 124 recorded rounds and rejected (every variant fires
+  on histories that landed). The class-level question — is a fix round retiring classes or re-siting them? —
+  is semantic: it stays with the operator, decided on a cross-family consult, and the re-cut is its
+  execution; what stops a stalled loop mechanically is the instrument above plus the per-stage cap.
 - Out of scope by design: Git/worktree management, process or environment migration, credentials,
   fleet orchestration, and any second session index for the existing archive.
 

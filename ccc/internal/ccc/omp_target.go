@@ -136,6 +136,34 @@ func piTitleSlotLine(timestamp string) []byte {
 	return []byte(line + "\n")
 }
 
+// convertToOMPTarget is this route's conversion entry, called by the route table with the keep-all
+// pass's binding (binding.go). The writer's own output is the unflagged one: the binding is the seam the
+// selection increments lower from (the 0019 route increment), and until then nothing here reads it.
+func convertToOMPTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+	session, err := ConvertToOMPSession(conv, OMPTargetOptions{
+		CLIVersion:     in.CLIVersion,
+		Now:            in.Now,
+		MaxToolNames:   in.MaxToolNames,
+		Provider:       in.Provider,
+		Model:          in.Model,
+		ProviderDetail: in.ProviderDetail,
+	})
+	if err != nil {
+		return convertedTarget{}, err
+	}
+	return convertedTarget{
+		ID:        session.SessionID,
+		FileName:  session.FileName,
+		Directory: session.Directory,
+		Cwd:       session.Cwd,
+		StartedAt: session.StartedAt,
+		Data:      session.Data,
+		Carried:   session.Carried,
+		Losses:    session.Losses,
+		Raw:       session,
+	}, nil
+}
+
 // ConvertToOMPSession turns a Conversation into an OMP session: a fresh identity, one entry per piece of
 // evidence the family can express, OMP's own title slot and model binding around them, and the report of
 // what it cannot carry. It writes no file; installation is the caller's step (InstallOMPSession).

@@ -1,0 +1,27 @@
+# 0009b — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# T1's cross-revision receipts (docs/evidence/0009b-probe/) are not gate tests: the before arm ran on
+#   the base revision's worktree, which no gate run checks out. The gate-runnable halves of T1 are T1a
+#   (the comparator's sensitivity) and T1b (the current conversions against the before arm's receipts).
+# The keep-all probe itself (TestZZProbe0009b) is skipped unless CCC_0009B_PROBE is set, and is
+#   evidence machinery rather than a claim, so it gets no row.
+# The engine's no-flag control (TestTheEngineLeavesARunWithoutFlagsAlone) pins that the refusal is about
+#   the flags and not the pair alone; it is a control for T7c rather than an obligation of its own.
+#
+rule_id	test	package	artifact
+T1a	TestKeepAllComparatorDetectsAChangedParentEdge	./internal/ccc	D1 — structural comparison detects a changed parent edge
+T1b	TestKeepAllConversionsMatchTheBeforeArmReceipts	./internal/ccc	D1 — every route's conversion matches the before arm's receipts
+T2	TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished	./internal/ccc	D2 — resolvable-DAG arm: prompt established, synthesized row unestablished
+T3	TestBindingLeavesAFallbackReadsMembershipUnestablished	./internal/ccc	D2 — fallback arm over the same projected graph
+T4	TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts	./internal/ccc	D2 — a joined read establishes no member's membership
+T5	TestBindingCarriesNoIdentityOriginForSynthesizedRows	./internal/ccc	D2 — both indistinguishable envelope shapes stay unestablished
+T6	TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses	./internal/ccc	D2 — the linked call occurrence and the recorded status, positive then negative
+T7a	TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened	./cmd/ccc	D3/T7 — the refusal matrix over every accepted source × every target
+T7b	TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad	./cmd/ccc	D3 — a configuration that cannot load cannot mask the refusal
+T7c	TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead	./internal/ccc	D3 — the core refuses before any read, reference diagnostic names 0009d
+T8	TestSelectionIsStatedOnBothHelpSurfaces	./cmd/ccc	T8 — both help surfaces state no selection and name 0009d
+T9	TestBindingAnswersOverTheDocumentItWasHanded	./internal/ccc	D2c/T9 — answers over the document handed; no stale positional answer

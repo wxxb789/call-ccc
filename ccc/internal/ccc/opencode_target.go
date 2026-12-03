@@ -275,6 +275,37 @@ type OpenCodeTargetOptions struct {
 	MaxToolNames   int
 }
 
+// convertToOpenCodeTarget is this route's conversion entry, called by the route table with the keep-all
+// pass's binding (binding.go). The writer's own output is the unflagged one: the binding is the seam the
+// selection increments lower from (the 0020 route increment), and until then nothing here reads it.
+func convertToOpenCodeTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+	session, err := ConvertToOpenCodeSession(conv, OpenCodeTargetOptions{
+		CLIVersion:     in.CLIVersion,
+		Provider:       in.Provider,
+		Model:          in.Model,
+		ModelVariant:   in.ModelVariant,
+		Agent:          in.Agent,
+		ProviderDetail: in.ProviderDetail,
+		Now:            in.Now,
+		MaxToolNames:   in.MaxToolNames,
+	})
+	if err != nil {
+		return convertedTarget{}, err
+	}
+	// This route files nothing inside a session root: the harness's own store is the artifact, and the
+	// session's recorded directory travels as Cwd. FileName stays empty -- there is no file to name, so
+	// the report's target_session names none.
+	return convertedTarget{
+		ID:        session.SessionID,
+		Cwd:       session.Cwd,
+		StartedAt: session.StartedAt,
+		Data:      session.Data,
+		Carried:   session.Carried,
+		Losses:    session.Losses,
+		Raw:       session,
+	}, nil
+}
+
 // ConvertToOpenCodeSession turns a Conversation into OpenCode's own session import document: a fresh
 // identity, one message per piece of evidence the format can express, and the report of what it cannot
 // carry. It writes no file; installation is the caller's step (InstallOpenCodeSession), which hands the
@@ -564,10 +595,10 @@ func (c *openCodeConverter) sessionModel() *openCodeModel {
 // so it is answered once here: a record the walk does not write must contribute no tool evidence either,
 // or its outcome would travel as if the call it answers were on the active line.
 func (c *openCodeConverter) convert() error {
-	inactive, unresolved := inactiveSourceRecords(c.conv.Messages, c.conv.Source.Provider)
-	c.lossUnresolvedParent = unresolved
-	c.planToolEvidence(inactive)
-	return c.writeConversation(inactive)
+	line := loweredLine(c.conv.Messages, c.conv.Source.Provider)
+	c.lossUnresolvedParent = line.unresolved
+	c.planToolEvidence(line.inactive)
+	return c.writeConversation(line.inactive)
 }
 
 // planToolEvidence walks the document once to pair every recorded result with the call it answers.

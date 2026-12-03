@@ -173,6 +173,12 @@ type targetRoute struct {
 	PinVersion   string
 	FormatLimits []FormatLimit
 
+	// ReferenceSource is the source-provider label of the reference pair this target completes (goal
+	// 0009's Claude Code → Codex), or empty when this target is not the reference pair's. It is the
+	// route table's own answer to "which pair is the reference pair": this build refuses the selection
+	// flags on every pair, and the refusal names where the capability arrives (0009d).
+	ReferenceSource string
+
 	ResolveHome func(explicit string) (string, bool, error)
 	Probe       func(ctx context.Context, binary string) harnessProbe
 	// Facts asks the target's own harness what only it can answer. It is not called for a dry run or for
@@ -182,7 +188,11 @@ type targetRoute struct {
 	// harness's own answer was not asked.
 	DryRunWarnings func(facts targetFacts, probe harnessProbe) []string
 
-	Convert func(conv Conversation, in targetConvertInput) (convertedTarget, error)
+	// Convert is this route's conversion entry: the document the read returned and the binding the
+	// keep-all pass materialised for it (binding.go). The output-preserving writer lives beside its
+	// route (convertToCodexTarget and its siblings); the binding is the seam the selection increments
+	// lower from, and an unflagged conversion's bytes are the writer's own.
+	Convert func(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error)
 	Install func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error)
 	// StructureRoot is the directory inside a data directory that holds the target's sessions.
 	StructureRoot func(home string) string
@@ -227,15 +237,16 @@ func targetRouteFor(target string) (targetRoute, error) {
 // sessions tree, verified through Codex's own app-server loader and a real resume turn.
 func codexRoute() targetRoute {
 	return targetRoute{
-		Name:          TargetCodex,
-		Format:        CodexTargetFormat,
-		HomeEnv:       codexHomeEnv,
-		BinaryDefault: CodexBinaryDefault,
-		PinVersion:    CodexFormatVersion,
-		FormatLimits:  codexFormatLimits(),
-		ResolveHome:   ResolveCodexHome,
-		Probe:         ProbeCodexBinary,
-		Facts:         codexFacts,
+		Name:            TargetCodex,
+		Format:          CodexTargetFormat,
+		HomeEnv:         codexHomeEnv,
+		BinaryDefault:   CodexBinaryDefault,
+		PinVersion:      CodexFormatVersion,
+		FormatLimits:    codexFormatLimits(),
+		ReferenceSource: claudeCodeProvider,
+		ResolveHome:     ResolveCodexHome,
+		Probe:           ProbeCodexBinary,
+		Facts:           codexFacts,
 		DryRunWarnings: func(facts targetFacts, probe harnessProbe) []string {
 			if !probe.Found {
 				return nil
@@ -243,28 +254,7 @@ func codexRoute() targetRoute {
 			return []string{"a dry run does not start the target harness, so the conversion records no " +
 				"model provider; a run that installs asks the harness for its own answer"}
 		},
-		Convert: func(conv Conversation, in targetConvertInput) (convertedTarget, error) {
-			rollout, err := ConvertToCodexRollout(conv, CodexTargetOptions{
-				CLIVersion:   in.CLIVersion,
-				Provider:     in.Provider,
-				Now:          in.Now,
-				MaxToolNames: in.MaxToolNames,
-			})
-			if err != nil {
-				return convertedTarget{}, err
-			}
-			return convertedTarget{
-				ID:        rollout.SessionID,
-				FileName:  rollout.FileName,
-				Directory: rollout.Directory,
-				Cwd:       rollout.Cwd,
-				StartedAt: rollout.StartedAt,
-				Data:      rollout.Data,
-				Carried:   rollout.Carried,
-				Losses:    rollout.Losses,
-				Raw:       rollout,
-			}, nil
-		},
+		Convert: convertToCodexTarget,
 		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallCodexRollout(session.Raw.(CodexRollout), in.Home)
 		},
@@ -360,27 +350,7 @@ func claudeRoute() targetRoute {
 		// The Claude transcript records no provider, so there is nothing a dry run left unfilled: a
 		// resumed turn uses whatever configuration the caller runs it with.
 		DryRunWarnings: func(targetFacts, harnessProbe) []string { return nil },
-		Convert: func(conv Conversation, in targetConvertInput) (convertedTarget, error) {
-			transcript, err := ConvertToClaudeTranscript(conv, ClaudeTargetOptions{
-				CLIVersion:   in.CLIVersion,
-				Now:          in.Now,
-				MaxToolNames: in.MaxToolNames,
-			})
-			if err != nil {
-				return convertedTarget{}, err
-			}
-			return convertedTarget{
-				ID:        transcript.SessionID,
-				FileName:  transcript.FileName,
-				Directory: transcript.Directory,
-				Cwd:       transcript.Cwd,
-				StartedAt: transcript.StartedAt,
-				Data:      transcript.Data,
-				Carried:   transcript.Carried,
-				Losses:    transcript.Losses,
-				Raw:       transcript,
-			}, nil
-		},
+		Convert:        convertToClaudeTarget,
 		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallClaudeTranscript(session.Raw.(ClaudeTranscript), in.Home)
 		},
@@ -511,27 +481,7 @@ func piRoute() targetRoute {
 		// model where the source recorded one, and a dry run leaves nothing unfilled that the harness
 		// would otherwise have answered.
 		DryRunWarnings: func(targetFacts, harnessProbe) []string { return nil },
-		Convert: func(conv Conversation, in targetConvertInput) (convertedTarget, error) {
-			session, err := ConvertToPiSession(conv, PiTargetOptions{
-				CLIVersion:   in.CLIVersion,
-				Now:          in.Now,
-				MaxToolNames: in.MaxToolNames,
-			})
-			if err != nil {
-				return convertedTarget{}, err
-			}
-			return convertedTarget{
-				ID:        session.SessionID,
-				FileName:  session.FileName,
-				Directory: session.Directory,
-				Cwd:       session.Cwd,
-				StartedAt: session.StartedAt,
-				Data:      session.Data,
-				Carried:   session.Carried,
-				Losses:    session.Losses,
-				Raw:       session,
-			}, nil
-		},
+		Convert:        convertToPiTarget,
 		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallPiSession(session.Raw.(PiSession), in.Home)
 		},
@@ -671,30 +621,7 @@ func ompRoute() targetRoute {
 				"asks the harness and records its own answer, which is what this format needs for its " +
 				"loader to open the session again"}
 		},
-		Convert: func(conv Conversation, in targetConvertInput) (convertedTarget, error) {
-			session, err := ConvertToOMPSession(conv, OMPTargetOptions{
-				CLIVersion:     in.CLIVersion,
-				Now:            in.Now,
-				MaxToolNames:   in.MaxToolNames,
-				Provider:       in.Provider,
-				Model:          in.Model,
-				ProviderDetail: in.ProviderDetail,
-			})
-			if err != nil {
-				return convertedTarget{}, err
-			}
-			return convertedTarget{
-				ID:        session.SessionID,
-				FileName:  session.FileName,
-				Directory: session.Directory,
-				Cwd:       session.Cwd,
-				StartedAt: session.StartedAt,
-				Data:      session.Data,
-				Carried:   session.Carried,
-				Losses:    session.Losses,
-				Raw:       session,
-			}, nil
-		},
+		Convert: convertToOMPTarget,
 		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallOMPSession(session.Raw.(PiSession), in.Home)
 		},
@@ -842,33 +769,7 @@ func openCodeRoute() targetRoute {
 				"its assistant records, and the empty model id on the records the source read recorded no " +
 				"model for. An installed run asks the harness and records its own answer"}
 		},
-		Convert: func(conv Conversation, in targetConvertInput) (convertedTarget, error) {
-			session, err := ConvertToOpenCodeSession(conv, OpenCodeTargetOptions{
-				CLIVersion:     in.CLIVersion,
-				Provider:       in.Provider,
-				Model:          in.Model,
-				ModelVariant:   in.ModelVariant,
-				Agent:          in.Agent,
-				ProviderDetail: in.ProviderDetail,
-				Now:            in.Now,
-				MaxToolNames:   in.MaxToolNames,
-			})
-			if err != nil {
-				return convertedTarget{}, err
-			}
-			// This route files nothing inside a session root: the harness's own store is the artifact,
-			// and the session's recorded directory travels as Cwd. FileName stays empty -- there is no
-			// file to name, so the report's target_session names none.
-			return convertedTarget{
-				ID:        session.SessionID,
-				Cwd:       session.Cwd,
-				StartedAt: session.StartedAt,
-				Data:      session.Data,
-				Carried:   session.Carried,
-				Losses:    session.Losses,
-				Raw:       session,
-			}, nil
-		},
+		Convert: convertToOpenCodeTarget,
 		Install: func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallOpenCodeSession(ctx, session.Raw.(OpenCodeSession), in)
 		},

@@ -3117,3 +3117,42 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** the owner's word on whether the Windows claim should be widened (it costs runner
   minutes and changes what a green Windows run proves), or an increment that lands (b) with its own
   measured run.
+
+## Q-0009b-01 — How far does the source binding's claim reach?
+
+- **Status:** settled (operator ruling 2026-12-03, on two converging cross-family consults)
+- **Question:** does the binding owe *every* cross-record fact the inherited read could be asked about —
+  finality, ownership, active-line membership — for **every** provider `agentsview` can parse, or only for
+  the source whose record semantics this increment actually characterizes?
+- **Options:** (a) universal: any parser's shape must yield a positive answer, adding a rule per dialect as
+  reviewers name them; (b) **established-only, scoped to the characterized source** — facts the read states
+  are carried, everything else is `unknown`/`unestablished` until that dialect's own route increment
+  (0018–0021) characterizes it.
+- **Default taken:** (b). The first attempt took (a) and tripped the bounded-review rule: findings
+  `3 → 7 → 7` across three rounds, the class migrating to a new parser each round (archive summary →
+  Copilot's pairing-only row → Pi's projected parent), with the fix round adding two defects of its own. Both
+  consults independently classified that as an abstraction-boundary failure and named (b) as the remedy.
+- **Reversal:** widen the contract to a named provider list, one provider per increment, each with its own
+  record-semantics characterization and its own goal file — never by adding a rule inside the shared binding.
+- **Settled by:** the consults' verdict plus the flag-acceptance question below; a later increment that needs
+  a dialect's facts must instead characterize that dialect at the read boundary.
+
+## Q-0009b-02 — What does the CLI do with the selection flags before the capability exists?
+
+- **Status:** settled (2026-12-03, PR #26 review finding #1 — the papers disagreed, so one reading had to win)
+- **Question:** the decomposition carries *"the flags are not exposed before A2-4; `--select`/
+  `--strict-selection` remain refused by name on every pair but the reference one"*, while `0009d`'s Bounds
+  say the flags **are exposed at that increment**. Does 0009b accept the flags on the reference pair under a
+  keep-all pass that filters nothing, or refuse them everywhere until 0009d?
+- **Options:** (a) accept on the reference pair and disclose the keep-all behaviour; (b) **refuse by name on
+  every pair, including the reference one**, with the reference pair's refusal naming that the capability
+  arrives with 0009d.
+- **Default taken:** (b) — the first attempt took (a) and its help text promised strict refusal the build did
+  not implement, which a reviewer filed (correctly) as a defect; and (a) leaves a caller able to install an
+  unfiltered transcript while asking for a filter. (b) makes the refusal surface total and provable, keeps
+  `cmd/ccc/main.go`'s refusal surface frozen while 0009d adds the acceptance surface its own contract names,
+  and matches 0009d's `Bounds`.
+- **Reversal:** (a) — accept on the reference pair under keep-all, with the run report itself (not only the
+  help) stating that nothing was filtered.
+- **Settled by:** this entry plus the goal file's D3/D4 and the decomposition's carried line, which were
+  aligned in the same change.
