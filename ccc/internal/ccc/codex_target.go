@@ -224,9 +224,8 @@ const (
 // defaultMaxToolNames bounds how many distinct tool names a report spells out by default.
 const defaultMaxToolNames = 12
 
-// convertToCodexTarget is this route's conversion entry, called by the route table with the keep-all
-// pass's binding (binding.go). The writer's own output is the unflagged one: the binding is the seam the
-// selection increments lower from (0009c/0009d), and until they do, nothing here reads it.
+// convertToCodexTarget is this route's conversion entry; the selection increments (0009c/0009d) lower
+// from the binding it is handed.
 func convertToCodexTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
 	rollout, err := ConvertToCodexRollout(conv, CodexTargetOptions{
 		CLIVersion:   in.CLIVersion,

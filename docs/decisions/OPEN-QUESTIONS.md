@@ -3156,3 +3156,24 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   help) stating that nothing was filtered.
 - **Settled by:** this entry plus the goal file's D3/D4 and the decomposition's carried line, which were
   aligned in the same change.
+
+## Q-0009b-03 — Which simplify findings does the apply stage apply when the named findings file is stale?
+
+- **Status:** settled (default taken by the apply stage, 2026-12-03)
+- **Question:** the apply dispatch for this increment names a findings file under its task tree
+  (`goals/0009b/simplify-findings.md`) as the accepted set, but the content written there at dispatch time
+  is the **closed first attempt's** simplify report over `20ff43f..e4c6e24` — its targets
+  (`boundLine.stepUnresolved`, `bindPairings`, a 414-line `binding.go`) do not exist at the dispatched head
+  `e9bbeb9` — while the range-matching report (`20ff43f..e9bbeb9`, the dispatch's own range) exists beside
+  it in the task directory.
+- **Options:** (a) apply the named file's set — inapplicable, its revision was closed unmerged and the code
+  it reviews is absent at the head; (b) apply the range-matching report's findings, re-derive every number
+  they move, and report the mismatch; (c) stop and ask.
+- **Default taken:** (b). The named file's eleven findings are each dispositioned in the apply stage's
+  report as inapplicable to `e9bbeb9`; the range-matching report's five findings are all default-ACCEPT
+  under the findings file's own disposition paragraph, and are applied with their evidence refreshed (the
+  record's §1/§2/§5/§6, both probe arms re-run, the line citations re-located).
+- **Reversal:** re-dispatch the apply stage against whichever findings set the operator intended; the
+  pre-stage tree is `e9bbeb9`, and the apply stage's hunks are the only uncommitted changes.
+- **Settled by:** the operator confirming the intended set and why the superseded answer was copied into
+  the findings file; either set's disposition can then be re-run.

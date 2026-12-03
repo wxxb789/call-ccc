@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"go.kenn.io/agentsview/internal/parser"
@@ -133,9 +134,7 @@ func TestBindingLeavesAFallbackReadsMembershipUnestablished(t *testing.T) {
 		t.Fatalf("the fallback read produced %d message(s), the DAG arm %d: the projected graphs differ", len(fallback.Messages), len(dag.Messages))
 	}
 	for index := range dag.Messages {
-		if dag.Messages[index].SourceUUID != fallback.Messages[index].SourceUUID ||
-			dag.Messages[index].SourceParentUUID != fallback.Messages[index].SourceParentUUID ||
-			dag.Messages[index].Content != fallback.Messages[index].Content {
+		if !reflect.DeepEqual(dag.Messages[index], fallback.Messages[index]) {
 			t.Fatalf("message %d differs between the arms (DAG %+v, fallback %+v): the pair would not "+
 				"discriminate a binding that re-reads the projected graph", index, dag.Messages[index], fallback.Messages[index])
 		}

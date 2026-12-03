@@ -34,21 +34,34 @@ marked `…[this record's elision]`. Scratch paths (`/tmp/…`) are the host's, 
   `convertToOMPTarget`, `convertToOpenCodeTarget` (the five `*_target.go` diffs are those moves, verbatim).
 - **`ccc/internal/ccc/route_shared.go`** — the pre-existing line-walk is renamed and re-typed as the named
   thing it is: `inactiveSourceRecords` → `loweredLine` returning `unflaggedLoweredLine` (D2b), consumed by
-  `codex_target.go:443`, `opencode_target.go:598` and `selectedLeafRefusal` (`route_shared.go:633`); no
+  `codex_target.go:442`, `opencode_target.go:597` and `selectedLeafRefusal` (`route_shared.go:633`); no
   behaviour changes (D1's receipts).
 - **`ccc/cmd/ccc/main.go`** — `--select`/`--strict-selection` registered and presence-tracked through
   `flags.Visit`, `CheckSelectionRequest` asked **before** `readConfiguration`, the `newContinueReader` seam,
   `takesValue`, and the usage text of both surfaces.
-- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (371 lines; T2–T6, T9),
+- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (370 lines; T2–T6, T9),
   `ccc/internal/ccc/selection_gate_test.go` (92 lines; the core refusal and its no-flag control),
-  `ccc/internal/ccc/keepall_compare_test.go` (423 lines; the comparator, its mutation case T1a, the receipts
+  `ccc/internal/ccc/keepall_compare_test.go` (429 lines; the comparator, its mutation case T1a, the receipts
   case T1b, and the skipped-by-default probe), `ccc/cmd/ccc/selection_route_test.go` (213 lines; T7a/T7b,
   T8).
 - **Documents** — the goal file replaced by the re-cut text; the plan, `docs/plans/0009-decomposition.md` and
   `docs/decisions/OPEN-QUESTIONS.md` (`Q-0009b-01`, `Q-0009b-02`) landed from the accepted prep branch;
-  `docs/goals/README.md`'s 0009b row; `AGENTS.md`'s three bullets — the established-only rule (line 289),
-  the named-and-separate lowering (line 302), and the re-measured review bound (line 312). This record, the
-  manifest, and the probe copies in §2.
+  `docs/goals/README.md`'s 0009b row and the 0009a archive move the fix lane carried
+  (`docs/goals/archive/0009a-native-oracle.md`, the three retargeted `0009a` links —
+  `docs/plans/0009a-native-oracle.md`, `docs/plans/0009a-native-oracle-v3.md` and
+  `docs/evidence/0009a-native-oracle-v3.md` — and `0009a-citations.tsv`'s header edit); `AGENTS.md`'s three
+  bullets — the established-only rule (line 289), the named-and-separate lowering (line 302), and the
+  re-measured review bound (line 312). This record, the manifest, and the probe copies in §2.
+
+**Apply-stage refresh (2026-12-03).** The apply stage applied this increment's accepted simplify findings:
+the unreachable post-`continueRun` selection branch deleted from `cmd/ccc/main.go`, the five
+conversion-entry doc blocks trimmed to each route's increment reference, the probe traversal deduplicated
+behind `keepAllProbeTargets`, the two help surfaces' `--select` meta-variable unified, and T3's
+arm-equality check widened to the whole message. Every number those edits move is re-derived here: this
+section's per-file sizes; the line numbers §2's mutation receipts and the D2b consumer citations quote (the
+receipts keep their implement-stage failure messages, re-located to the post-edit files); §2's retained
+probe copies, outputs and digests, with both arms re-run on the apply tree; §5's numstat; and §6's re-run
+transcript.
 
 ## 2. D1 — the keep-all conversion is byte-identical on every route
 
@@ -65,9 +78,9 @@ $ diff docs/evidence/0009b-probe/probe-before.go.txt docs/evidence/0009b-probe/p
 > 	return route.Convert(conversation, keepAll(conversation), targetConvertInput{
 ```
 
-Both copies are retained (`probe-before.go.txt` sha256 `af951aed5beb9245bf46de8d063d353fa22036c6050c295ddc95854462c9c0cd`;
-`probe-after.go.txt` sha256 `dc07ece62e84a67048f05309dc5250cfd39a9edf92c278da5b95fcf7233102fb`, equal to the
-committed test file's own digest). The one-line derivation is mechanical:
+Both copies are retained (`probe-before.go.txt` sha256 `a60bad8d049c51a7bd043ffaab7d19899ce762c8f09a3e81c518e53e395ecde8`;
+`probe-after.go.txt` sha256 `e72f69f5d483a7549f0be610d1fb55cfaba22a88c55808af3af3851f7df4a9cd`, equal to
+`ccc/internal/ccc/keepall_compare_test.go`'s own digest). The one-line derivation is mechanical:
 
 ```
 $ sed 's/route\.Convert(conversation, keepAll(conversation), targetConvertInput{/route.Convert(conversation, targetConvertInput{/' \
@@ -95,11 +108,10 @@ Both arms ran the same command, each in its own tree:
 $ cd <tree>/ccc && CCC_0009B_PROBE=1 go test -count=1 -tags fts5 -run '^TestZZProbe0009b$' -v ./internal/ccc/
 ```
 
-with the outputs retained beside this record: [`0009b-probe/before-20ff43f.txt`](0009b-probe/before-20ff43f.txt)
-(sha256 `9043e1f6ba61d0457498379be48a9e9a6d44ef3720f2d0b244ed53cb4c76abff`), [`0009b-probe/after-tree.txt`](0009b-probe/after-tree.txt)
-(`01d454be55b1f03c46b8075cedc098907269af4ba377eb04472fc0ba0dac1021`) and a rerun on the settled tree,
-[`0009b-probe/after-tree-rerun.txt`](0009b-probe/after-tree-rerun.txt)
-(`7034f956b8370a43b8d67ef7055eeb5aadbbcd42b8daa32d32fa86dcfe32ae5e`). Each output holds 30 receipts
+with the outputs retained beside this record: [`0009b-probe/before-20ff43f.txt`](0009b-probe/before-20ff43f.txt),
+[`0009b-probe/after-tree.txt`](0009b-probe/after-tree.txt) and [`0009b-probe/after-tree-rerun.txt`](0009b-probe/after-tree-rerun.txt)
+(sha256 `2d08f7bbf753e3539bfa82c82ee19e1355816963c6655ba2b5317f38d0149dee`, the three retained outputs are
+byte-identical on this host). Each output holds 30 receipts
 (5 target routes × 6 committed source sessions) plus 30 carried-record lines and 30 loss lines — 90
 `PROBE-` lines; the verdict is the receipts:
 
@@ -130,7 +142,7 @@ one placeholder (`aliases[text] = "#id"`) — must turn it red, and does:
 
 ```
 --- FAIL: TestKeepAllComparatorDetectsAChangedParentEdge (0.00s)
-    keepall_compare_test.go:372: the canonical form is identical across a changed parent edge (ca8ea7afe21d48945038f2acf5416e0ade9ace1e103c575d170c515a36f5efde): it cannot detect one
+    keepall_compare_test.go:387: the canonical form is identical across a changed parent edge (ca8ea7afe21d48945038f2acf5416e0ade9ace1e103c575d170c515a36f5efde): it cannot detect one
 FAIL	go.kenn.io/agentsview/ccc/internal/ccc	0.025s
 ```
 
@@ -140,7 +152,7 @@ writer's `CLIVersion` — turns every Codex receipt red:
 
 ```
 --- FAIL: TestKeepAllConversionsMatchTheBeforeArmReceipts (0.02s)
-    keepall_compare_test.go:320: codex/fixture-pi: canonical sha256 9574ab870e8e6a025e6abfee0fd870224cd77715795990783f1dfc38cc641968, the before arm's receipt says aac3bff729af4b66d9d268cbc3565fd6369782970e0f852a975d1b16385b42be
+    keepall_compare_test.go:335: codex/fixture-pi: canonical sha256 9574ab870e8e6a025e6abfee0fd870224cd77715795990783f1dfc38cc641968, the before arm's receipt says aac3bff729af4b66d9d268cbc3565fd6369782970e0f852a975d1b16385b42be
     …[this record's elision: five more codex receipts]
 FAIL	go.kenn.io/agentsview/ccc/internal/ccc	0.041s
 ```
@@ -156,12 +168,12 @@ membership as the read's own branch verdict states it. Everything the read does 
 
 | obligation | test (gate-run) | mutation applied | observed |
 |---|---|---|---|
-| T2 resolvable DAG | `TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished` | the attributed-identity requirement dropped in `onSourceLine` | `binding_test.go:108: the synthesized row's membership is established, want unestablished` |
-| T3 fallback arm | `TestBindingLeavesAFallbackReadsMembershipUnestablished` | the `resolved` requirement dropped | `binding_test.go:146: message 1 of a fallback read has an established membership, want unestablished` (×2) |
-| T4 joined read | `TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts` | the `joined` requirement dropped | `binding_test.go:177: joined message 1 has an established membership, want unestablished (the head's verdict is no per-member verdict)` (×4) |
-| T5 synthesized rows | `TestBindingCarriesNoIdentityOriginForSynthesizedRows` | the `IsSystem` guard dropped | `binding_test.go:228: a standalone envelope with its own uuid: identity established as "uuuuuuuu-0000-4000-8000-00000000000b", want unestablished` (×6 lines over three rows) |
-| T6 call link + status | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the unique-occurrence check relaxed (`count == 1` → `count >= 1`) | `binding_test.go:293: a result whose id two calls share linked to {message:0 call:1}, want unestablished` |
-| T9 answers over the handed document | `TestBindingAnswersOverTheDocumentItWasHanded` | a positional snapshot reintroduced (queries answered from the document captured at bind time) | `binding_test.go:327: after the identity was cleared the binding answers "uuuuuuuu-0000-4000-8000-000000000001" (established), want unestablished` |
+| T2 resolvable DAG | `TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished` | the attributed-identity requirement dropped in `onSourceLine` | `binding_test.go:109: the synthesized row's membership is established, want unestablished` |
+| T3 fallback arm | `TestBindingLeavesAFallbackReadsMembershipUnestablished` | the `resolved` requirement dropped | `binding_test.go:145: message 1 of a fallback read has an established membership, want unestablished` (×2) |
+| T4 joined read | `TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts` | the `joined` requirement dropped | `binding_test.go:176: joined message 1 has an established membership, want unestablished (the head's verdict is no per-member verdict)` (×4) |
+| T5 synthesized rows | `TestBindingCarriesNoIdentityOriginForSynthesizedRows` | the `IsSystem` guard dropped | `binding_test.go:227: a standalone envelope with its own uuid: identity established as "uuuuuuuu-0000-4000-8000-00000000000b", want unestablished` (×6 lines over three rows) |
+| T6 call link + status | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the unique-occurrence check relaxed (`count == 1` → `count >= 1`) | `binding_test.go:292: a result whose id two calls share linked to {message:0 call:1}, want unestablished` |
+| T9 answers over the handed document | `TestBindingAnswersOverTheDocumentItWasHanded` | a positional snapshot reintroduced (queries answered from the document captured at bind time) | `binding_test.go:326: after the identity was cleared the binding answers "uuuuuuuu-0000-4000-8000-000000000001" (established), want unestablished` |
 
 T2 and T3 are the discriminating pair the clause demands: two inputs whose **projected message graph is the
 same**, one parsed as a resolvable DAG and one through the reader's file-order fallback
@@ -183,7 +195,7 @@ be established by `ccc`, and carrying it as `unestablished` is the complete answ
 D2b: the two concepts are one structure no longer. `route_shared.go`'s walk is `loweredLine`, typed
 `unflaggedLoweredLine`, and its doc states it is the **unflagged writer lowering** — the writers' fallback
 for byte identity, not established source truth; `binding.go` says it does not consult it. No other consumer
-reads it (grep: `codex_target.go:443`, `opencode_target.go:598`, `route_shared.go:633`).
+reads it (grep: `codex_target.go:442`, `opencode_target.go:597`, `route_shared.go:633`).
 
 ## 4. D3 — the refusal before anything is opened (T7a–T7c, T8)
 
@@ -249,25 +261,47 @@ The changed paths this increment owns, in the shape the clause names them:
 - the new files of §1 (binding, gate, four test files), the documents of §1, and this record's own evidence
   files (`0009b-citations.tsv`, `0009b-probe/`).
 
-`git diff --numstat` at measurement time (tracked files only; the untracked new files' sizes are in §1):
+`git diff --numstat 20ff43f…` on the working tree at this record's refresh — the whole increment as it
+stands (committed at `e9bbeb9`, plus the apply stage's edits, uncommitted by instruction); everything is
+tracked, so the new files appear as additions and the 0009a archiving move as a rename, and this record's
+own row is its line count at measurement (after the operator's commit the same numbers come from
+`git diff --numstat 20ff43f <commit>`):
 
 ```
 35	5	AGENTS.md
-66	13	ccc/cmd/ccc/main.go
-25	0	ccc/internal/ccc/claude_target.go
-29	3	ccc/internal/ccc/codex_target.go
+62	15	ccc/cmd/ccc/main.go
+213	0	ccc/cmd/ccc/selection_route_test.go
+123	0	ccc/internal/ccc/binding.go
+370	0	ccc/internal/ccc/binding_test.go
+24	0	ccc/internal/ccc/claude_target.go
+28	3	ccc/internal/ccc/codex_target.go
 44	9	ccc/internal/ccc/continue.go
 20	0	ccc/internal/ccc/conversation.go
-28	0	ccc/internal/ccc/omp_target.go
-35	4	ccc/internal/ccc/opencode_target.go
-25	0	ccc/internal/ccc/pi_target.go
+429	0	ccc/internal/ccc/keepall_compare_test.go
+27	0	ccc/internal/ccc/omp_target.go
+34	4	ccc/internal/ccc/opencode_target.go
+24	0	ccc/internal/ccc/pi_target.go
 12	0	ccc/internal/ccc/reader.go
 32	21	ccc/internal/ccc/route_shared.go
+69	0	ccc/internal/ccc/selection_gate.go
+92	0	ccc/internal/ccc/selection_gate_test.go
 26	125	ccc/internal/ccc/targets.go
-39	0	docs/decisions/OPEN-QUESTIONS.md
+60	0	docs/decisions/OPEN-QUESTIONS.md
+1	1	docs/evidence/0009a-citations.tsv
+3	1	docs/evidence/0009a-native-oracle-v3.md
+27	0	docs/evidence/0009b-citations.tsv
+94	0	docs/evidence/0009b-probe/after-tree-rerun.txt
+94	0	docs/evidence/0009b-probe/after-tree.txt
+94	0	docs/evidence/0009b-probe/before-20ff43f.txt
+429	0	docs/evidence/0009b-probe/probe-after.go.txt
+429	0	docs/evidence/0009b-probe/probe-before.go.txt
+372	0	docs/evidence/0009b-source-binding.md
 108	16	docs/goals/0009b-source-binding.md
-1	1	docs/goals/README.md
+2	2	docs/goals/README.md
+5	5	docs/goals/{ => archive}/0009a-native-oracle.md
 67	8	docs/plans/0009-decomposition.md
+1	1	docs/plans/0009a-native-oracle-v3.md
+1	1	docs/plans/0009a-native-oracle.md
 137	8	docs/plans/0009b-source-binding.md
 ```
 
@@ -304,13 +338,16 @@ Ran 3 tests in 0.048s
 OK
 ```
 
-Re-run at the end of the increment, on the settled tree — this record and every evidence file in place —
-exit code `0` again, `GATE: PASS` again. The lines that differ from the block above are the ones this
-record's own file moves (the parity walk's count of files seen by git, the secrets scan's file count, the
-selftest's duration); those lines, verbatim from the re-run:
+Re-run at the apply stage, on the settled tree — this record, every evidence file and the apply stage's
+edits in place — exit code `0` again, `GATE: PASS` again. The lines that differ from the block above are
+the ones the commit and this record move: the `gofmt` count (the step counts tracked files; the base
+revision's 3625 grew to 3631 when the increment's six new Go files were committed), the parity walk's
+count of files seen by git, and the secrets scan's file count; the selftest's duration moves between runs.
+Those lines, verbatim from the re-run:
 
 ```
-  PASS     selftest    Ran 489 tests in 11.316s (rc=0)
+  PASS     gofmt       3631 file(s) gofmt-clean
+  PASS     selftest    Ran 489 tests in 11.554s (rc=0)
   PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5790 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 12 row(s) verified
   PASS     secrets     no leaks found in 266 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)

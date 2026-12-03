@@ -136,9 +136,8 @@ type ClaudeTranscript struct {
 	Losses     []Loss       `json:"losses"`
 }
 
-// convertToClaudeTarget is this route's conversion entry, called by the route table with the keep-all
-// pass's binding (binding.go). The writer's own output is the unflagged one: the binding is the seam the
-// selection increments lower from (0009c/0009d), and until they do, nothing here reads it.
+// convertToClaudeTarget is this route's conversion entry; the selection increments (0009c/0009d) lower
+// from the binding it is handed.
 func convertToClaudeTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
 	transcript, err := ConvertToClaudeTranscript(conv, ClaudeTargetOptions{
 		CLIVersion:   in.CLIVersion,

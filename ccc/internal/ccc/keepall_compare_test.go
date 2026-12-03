@@ -273,14 +273,14 @@ func keepAllProbeConvert(route targetRoute, conversation Conversation) (converte
 	})
 }
 
-// keepAllProbeReceipts converts every document on every route and answers its structural receipt.
-func keepAllProbeReceipts(t *testing.T) map[string]string {
+// keepAllProbeTargets converts every probe document on every route, keyed "<route>/<document>".
+func keepAllProbeTargets(t *testing.T) map[string]convertedTarget {
 	t.Helper()
 	documents := keepAllProbeDocuments(t)
 	documentNames := sortedStringKeys(documents)
 	routeNames := append([]string(nil), Targets()...)
 	sort.Strings(routeNames)
-	receipts := make(map[string]string, len(documentNames)*len(routeNames))
+	targets := make(map[string]convertedTarget, len(documentNames)*len(routeNames))
 	for _, documentName := range documentNames {
 		for _, routeName := range routeNames {
 			route, err := targetRouteFor(routeName)
@@ -291,12 +291,27 @@ func keepAllProbeReceipts(t *testing.T) map[string]string {
 			if err != nil {
 				t.Fatalf("converting %s/%s: %v", routeName, documentName, err)
 			}
-			digest, err := keepAllCanonicalForm(routeName, target.Data)
-			if err != nil {
-				t.Fatalf("canonicalising %s/%s: %v", routeName, documentName, err)
-			}
-			receipts[routeName+"/"+documentName] = digest
+			targets[routeName+"/"+documentName] = target
 		}
+	}
+	return targets
+}
+
+// keepAllProbeReceipts answers every probe conversion's structural receipt.
+func keepAllProbeReceipts(t *testing.T) map[string]string {
+	t.Helper()
+	targets := keepAllProbeTargets(t)
+	receipts := make(map[string]string, len(targets))
+	for label, target := range targets {
+		route, _, ok := strings.Cut(label, "/")
+		if !ok {
+			t.Fatalf("probe label %q names no route", label)
+		}
+		digest, err := keepAllCanonicalForm(route, target.Data)
+		if err != nil {
+			t.Fatalf("canonicalising %s: %v", label, err)
+		}
+		receipts[label] = digest
 	}
 	return receipts
 }
@@ -389,35 +404,26 @@ func TestZZProbe0009b(t *testing.T) {
 	if os.Getenv("CCC_0009B_PROBE") == "" {
 		t.Skip("set CCC_0009B_PROBE=1 to print the keep-all receipts (docs/evidence/0009b-probe)")
 	}
-	documents := keepAllProbeDocuments(t)
-	documentNames := sortedStringKeys(documents)
-	routeNames := append([]string(nil), Targets()...)
-	sort.Strings(routeNames)
-	for _, documentName := range documentNames {
-		for _, routeName := range routeNames {
-			route, err := targetRouteFor(routeName)
-			if err != nil {
-				t.Fatalf("resolving the %s route: %v", routeName, err)
-			}
-			target, err := keepAllProbeConvert(route, documents[documentName])
-			if err != nil {
-				t.Fatalf("converting %s/%s: %v", routeName, documentName, err)
-			}
-			digest, err := keepAllCanonicalForm(routeName, target.Data)
-			if err != nil {
-				t.Fatalf("canonicalising %s/%s: %v", routeName, documentName, err)
-			}
-			fmt.Printf("PROBE-CANON %s/%s: sha256=%s bytes=%d\n",
-				routeName, documentName, digest, len(target.Data))
-			var rows []string
-			for _, loss := range target.Losses {
-				if loss.Count > 0 {
-					rows = append(rows, fmt.Sprintf("%s=%d", loss.Category, loss.Count))
-				}
-			}
-			sort.Strings(rows)
-			fmt.Printf("PROBE-CARRIED %s/%s: %+v\n", routeName, documentName, target.Carried)
-			fmt.Printf("PROBE-LOSS %s/%s: [%s]\n", routeName, documentName, strings.Join(rows, " "))
+	targets := keepAllProbeTargets(t)
+	for _, label := range sortedStringKeys(targets) {
+		route, _, ok := strings.Cut(label, "/")
+		if !ok {
+			t.Fatalf("probe label %q names no route", label)
 		}
+		target := targets[label]
+		digest, err := keepAllCanonicalForm(route, target.Data)
+		if err != nil {
+			t.Fatalf("canonicalising %s: %v", label, err)
+		}
+		fmt.Printf("PROBE-CANON %s: sha256=%s bytes=%d\n", label, digest, len(target.Data))
+		var rows []string
+		for _, loss := range target.Losses {
+			if loss.Count > 0 {
+				rows = append(rows, fmt.Sprintf("%s=%d", loss.Category, loss.Count))
+			}
+		}
+		sort.Strings(rows)
+		fmt.Printf("PROBE-CARRIED %s: %+v\n", label, target.Carried)
+		fmt.Printf("PROBE-LOSS %s: [%s]\n", label, strings.Join(rows, " "))
 	}
 }

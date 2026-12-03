@@ -136,9 +136,8 @@ func piTitleSlotLine(timestamp string) []byte {
 	return []byte(line + "\n")
 }
 
-// convertToOMPTarget is this route's conversion entry, called by the route table with the keep-all
-// pass's binding (binding.go). The writer's own output is the unflagged one: the binding is the seam the
-// selection increments lower from (the 0019 route increment), and until then nothing here reads it.
+// convertToOMPTarget is this route's conversion entry; the selection increment (0019) lowers from the
+// binding it is handed.
 func convertToOMPTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
 	session, err := ConvertToOMPSession(conv, OMPTargetOptions{
 		CLIVersion:     in.CLIVersion,

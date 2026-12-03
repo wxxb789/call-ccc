@@ -445,10 +445,10 @@ func writeHuman(out io.Writer, inspection ccc.Inspection) {
 	writeCarried(out)
 }
 
-// continueUsage is the one-line usage `ccc continue` prints for `-h`, for a usage error and for a
-// missing operand.
+// continueUsage is the usage `ccc continue` prints for `-h`, for a usage error and for a missing
+// operand.
 const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode [--json] [--dry-run]\n" +
-	"                         [--select ORDINALS] [--strict-selection]\n" +
+	"                         [--select SPEC] [--strict-selection]\n" +
 	"                         [--target-home DIR] [--target-binary PATH] [--data-dir DIR]\n" +
 	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n" +
 	"                         (no selection is performed by this build: --select and --strict-selection are\n" +
@@ -556,12 +556,6 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			writeWarnings(stderr, result.Warnings)
 		}
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
-		// A refused selection is a statement about the command line, not about the source or the
-		// target: the caller's next move is to write a different command, so it answers with the usage
-		// exit code exactly as a malformed option does.
-		if ccc.IsSelectionRefusal(err) {
-			return exitUsage
-		}
 		return exitFailure
 	}
 

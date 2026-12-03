@@ -275,9 +275,8 @@ type OpenCodeTargetOptions struct {
 	MaxToolNames   int
 }
 
-// convertToOpenCodeTarget is this route's conversion entry, called by the route table with the keep-all
-// pass's binding (binding.go). The writer's own output is the unflagged one: the binding is the seam the
-// selection increments lower from (the 0020 route increment), and until then nothing here reads it.
+// convertToOpenCodeTarget is this route's conversion entry; the selection increment (0020) lowers from
+// the binding it is handed.
 func convertToOpenCodeTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
 	session, err := ConvertToOpenCodeSession(conv, OpenCodeTargetOptions{
 		CLIVersion:     in.CLIVersion,

@@ -413,9 +413,8 @@ type piFamilyConversion struct {
 	Shape      piFamilyShape
 }
 
-// convertToPiTarget is this route's conversion entry, called by the route table with the keep-all
-// pass's binding (binding.go). The writer's own output is the unflagged one: the binding is the seam the
-// selection increments lower from (the 0018 route increment), and until then nothing here reads it.
+// convertToPiTarget is this route's conversion entry; the selection increment (0018) lowers from the
+// binding it is handed.
 func convertToPiTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
 	session, err := ConvertToPiSession(conv, PiTargetOptions{
 		CLIVersion:   in.CLIVersion,
