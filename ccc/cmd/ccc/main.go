@@ -467,10 +467,8 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, continueUsage)
 		return exitUsage
 	}
-	// Whether each selection flag was supplied at all, even with an empty or false value: `--select
-	// "$SPEC"` whose shell variable was unset is a request that names nothing, and an explicit
-	// `--strict-selection=false` is the flag's presence -- the core refuses both instead of reading them
-	// as the flags' absence (which would install the whole history the caller meant to cut).
+	// The flags' presence is tracked separately from their values, so an empty or false spelling is
+	// answered as the flag's presence rather than read as its absence.
 	selectionSupplied, strictSupplied := false, false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
@@ -574,10 +572,8 @@ func writesTarget(target string) bool {
 // conversion.
 var continueRun = ccc.Continue
 
-// newContinueReader builds the reader a continue run reads its source with. It is a variable beside
-// continueRun so the pair gate's own case can hand in a reader that counts reads: the gate's promise is
-// that a refused pair never opens the source, and the reader itself -- not an error message a discarded
-// read could produce -- is where that promise is observable.
+// newContinueReader builds the reader a continue run reads its source with, as a variable beside
+// continueRun so a case can hand in one that counts reads.
 var newContinueReader = func(cfg config.Config) ccc.SourceReads { return ccc.NewSourceReader(cfg) }
 
 // writeContinueReport writes one conversion report in the shape the caller asked for, and answers whether

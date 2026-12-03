@@ -206,14 +206,11 @@ func CheckVerifyOptions(verify, resumePrompt string) error {
 }
 
 // SourceReads is the reading a continue run needs from a source reader: one recorded session by its
-// reference. *SourceReader is this build's implementation; the interface exists so a caller -- an
-// embedder, or the pair gate's own case -- can hand in a reader that observes whether a run read
-// anything at all, which is the only way "the flags are refused before the source is opened" is shown
-// rather than inferred from an error message. Where the reader also carries the two answers this
-// build's own reader can give -- the configuration it was built with, and a provider's own declaration
-// that its source is a transcript of appended line records -- they are asked through a type assertion; an
-// injected reader that carries neither is read conservatively (the caller's Config is completed from
-// disk, and a boundary claims no record offsets), never answered with a guess.
+// reference. *SourceReader is this build's implementation; the interface lets a caller hand in a reader
+// that observes whether a run read anything at all (the pair gate's zero-reader-call assertion). Where
+// the reader also carries the two answers this build's own reader can give -- the configuration it was
+// built with, and a provider's line-record declaration -- they are asked through a type assertion; an
+// injected reader that carries neither is read conservatively, never answered with a guess.
 type SourceReads interface {
 	Read(ctx context.Context, ref Ref) (Conversation, error)
 }
@@ -229,10 +226,7 @@ type ContinueOptions struct {
 
 	// Config supplies the provider roots and enabled agents, as in InspectOptions.
 	Config config.Config
-	// Reader, when set, is used instead of building one from Config. It is an interface (SourceReads) so
-	// a caller can hand in a reader that observes the reads themselves -- the pair gate's promise that a
-	// refused pair costs no read is only observable at the reader -- and *SourceReader is what this build
-	// passes.
+	// Reader, when set, is used instead of building one from Config.
 	Reader SourceReads
 	// ArchivePath is an AgentsView archive consulted when the source session is not readable from its
 	// own file. Empty means "source only".
@@ -253,24 +247,17 @@ type ContinueOptions struct {
 	// other value, whitespace alone included, is a request that has to name something and is refused when
 	// it cannot (ErrBadSelection, the usage exit code).
 	//
-	// The pass a request goes through in this build is keep-all (selection_gate.go): the document the
-	// read returned is carried whole and the run warns that nothing was excluded, so a specification's
-	// selection semantics are a later increment's and a request is never silently read as applied.
+	// The pass a request goes through in this build is keep-all (selection_gate.go): the document is
+	// carried whole and the run warns that nothing was excluded.
 	Selection string
 	// SelectionSupplied says the caller supplied the selection option at all, even when its value came
-	// out empty. An unset shell variable expanded into `--select "$SPEC"` is a request whose value names
-	// nothing, and it is refused before anything is read or installed instead of being read as the flag's
-	// absence: a run that installed the whole history is the one thing the caller's command was written
-	// to prevent.
+	// out empty: presence, not the value, is what the run is answered about.
 	SelectionSupplied bool
-	// StrictSelection is the strict arm of a selection. It has nothing to refuse in this build -- the
-	// keep-all pass carries every record and separates no recorded pair -- and it is refused without a
-	// selection to be about: the strict arm's own refusal is the selector's, a later increment's.
+	// StrictSelection is the strict arm of a selection: refused without a selection to be about, and
+	// otherwise carried through the keep-all pass like the selection itself.
 	StrictSelection bool
 	// StrictSelectionSupplied says the caller wrote --strict-selection at all, whatever its value: an
-	// explicit `--strict-selection=false` is the flag's presence, and the presence is what the pair gate
-	// asks about. A false value tracks as a request that has to be answered rather than silently turning
-	// the run into one the flag was never given.
+	// explicit false is still the flag's presence, which is what the pair gate asks about.
 	StrictSelectionSupplied bool
 
 	// DryRun converts and reports without installing anything.
@@ -424,11 +411,9 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 	if err := CheckVerifyOptions(opts.Verify, opts.ResumePrompt); err != nil {
 		return ContinueResult{}, err
 	}
-	// The selection request's own refusals, in the order the caller's command line reads: the request has
-	// to name something, and the pair has to be one whose route consumes the binding. Both are answered
-	// here -- before any source is opened and before anything is installed -- so a refused run costs no
-	// read of the source and no target identity, and the CLI maps the errors to the usage exit code
-	// (IsSelectionRefusal).
+	// The selection request's own refusals, answered before any source is opened and before anything is
+	// installed, so a refused run costs no read and no target identity (the CLI maps them to the usage
+	// exit code, IsSelectionRefusal).
 	if err := checkSelectionRequest(opts); err != nil {
 		return ContinueResult{}, err
 	}
@@ -475,10 +460,8 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	if err != nil {
 		return ContinueResult{}, err
 	}
-	// The read→selection seam's pass, as this build defines it: the document keeps every record and
-	// carries the binding the read materialised, and a requested selection goes through it unchanged. The
-	// run says what the pass did when a selection was asked for, because the carried counts alone must
-	// not let a request read as a selection that was applied.
+	// The read→selection seam's pass: every record kept, and a requested selection disclosed rather than
+	// read as applied.
 	conversation = keepAllDocument(conversation)
 	if selectionRequested(opts) {
 		result.Warnings = append(result.Warnings, keepAllWarning(opts.Selection))

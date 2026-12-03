@@ -12,8 +12,8 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
 
 ## 1. What the increment changed, and where
 
-- **`ccc/internal/ccc/binding.go` (new, 414 lines)** — the bound source representation: `SourceBinding`
-  with one line answer per record (`holds`, `inactive`, `stepUnresolved`, the walk's `unresolved` count),
+- **`ccc/internal/ccc/binding.go` (new, 363 lines)** — the bound source representation: `SourceBinding`
+  with one line answer per record (`holds`, `inactive`, the walk's `unresolved` count),
   one entry per recorded call occurrence (recorded id, lifecycle finality) and one per result occurrence
   (recorded id, pairing *established with a call occurrence* or *unknown*, whether its status states an
   outcome). `bindSource` is the one materialisation pass; it absorbs the line walk that used to live in
@@ -22,7 +22,7 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
 - **Both read paths materialise it** — `reader.go`'s `conversationFromParse` and `archive.go`'s
   `conversationFromArchive` set `Conversation.binding` (unexported), and `Conversation.sourceBinding()`
   answers the carried binding, or materialises one for a document a caller constructed.
-- **`ccc/internal/ccc/selection_gate.go` (new, 100 lines)** — the flags' surface and the pass:
+- **`ccc/internal/ccc/selection_gate.go` (new, 87 lines)** — the flags' surface and the pass:
   `selectionRequested`, `checkSelectionRequest` (a request that names nothing is refused), 
   `selectionPairRefusal` (through `targetRoute.SelectionSource`, set on the Codex route to
   `parser.AgentClaude`), `keepAllDocument`, `keepAllWarning`, `ErrSelectionUnsupportedPair`,
@@ -37,8 +37,8 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
   its warning in `continueWith`.
 - **`ccc/cmd/ccc/main.go`** — `--select`/`--strict-selection` (presence-tracked through `flags.Visit`),
   the usage lines, `newContinueReader`, and the refusal → usage exit code mapping.
-- **Tests** — `ccc/internal/ccc/binding_test.go` (new, 684 lines) and
-  `ccc/cmd/ccc/selection_route_test.go` (new, 146 lines).
+- **Tests** — `ccc/internal/ccc/binding_test.go` (new, 727 lines) and
+  `ccc/cmd/ccc/selection_route_test.go` (new, 152 lines).
 
 ## 2. D1 — the keep-all pass is byte-identical on every route (the before/after probe)
 
@@ -160,31 +160,37 @@ refusing the flag everywhere.
 ```
 $ git diff --numstat origin/main
 21	0	AGENTS.md
-48	13	ccc/cmd/ccc/main.go
+44	13	ccc/cmd/ccc/main.go
+152	0	ccc/cmd/ccc/selection_route_test.go
 1	0	ccc/internal/ccc/archive.go
+363	0	ccc/internal/ccc/binding.go
+727	0	ccc/internal/ccc/binding_test.go
 1	1	ccc/internal/ccc/claude_target.go
 1	1	ccc/internal/ccc/codex_target.go
-80	8	ccc/internal/ccc/continue.go
+62	7	ccc/internal/ccc/continue.go
 5	0	ccc/internal/ccc/conversation.go
-2	22	ccc/internal/ccc/opencode_target.go
+4	24	ccc/internal/ccc/opencode_target.go
 1	1	ccc/internal/ccc/pi_target.go
 3	1	ccc/internal/ccc/reader.go
 10	123	ccc/internal/ccc/route_shared.go
-19	9	ccc/internal/ccc/targets.go
+87	0	ccc/internal/ccc/selection_gate.go
+16	9	ccc/internal/ccc/targets.go
 27	0	docs/decisions/OPEN-QUESTIONS.md
 1	1	docs/evidence/0009a-native-oracle-v3.md
-0	68	docs/goals/0009a-native-oracle.md
+48	0	docs/evidence/0009b-citations.tsv
+276	0	docs/evidence/0009b-source-binding.md
 1	1	docs/goals/0009b-source-binding.md
 2	2	docs/goals/README.md
+6	13	docs/goals/{ => archive}/0009a-native-oracle.md
 38	1	docs/plans/0009b-source-binding.md
 ```
 
-plus the new, untracked files this increment adds: `ccc/internal/ccc/binding.go` (414),
-`ccc/internal/ccc/selection_gate.go` (100), `ccc/internal/ccc/binding_test.go` (684),
-`ccc/cmd/ccc/selection_route_test.go` (146), `docs/evidence/0009b-citations.tsv`,
-`docs/evidence/0009b-source-binding.md` (this record), and `docs/goals/archive/0009a-native-oracle.md`
-(the archived 0009a goal — the old path's `0 68` deletion and this addition are one `mv`, and the index is
-untouched by instruction). The increment's
+plus the files this increment adds — `ccc/internal/ccc/binding.go`, `ccc/internal/ccc/selection_gate.go`,
+`ccc/internal/ccc/binding_test.go`, `ccc/cmd/ccc/selection_route_test.go` and this record,
+`docs/evidence/0009b-source-binding.md` — which the list holds as additions (the apply stage's own
+measurement, on the tree the gate judges; this record's row is its post-refresh count, re-measured after
+the refresh), and `docs/goals/archive/0009a-native-oracle.md`, the archived 0009a goal (the old path's
+deletion and the new path's addition are one `mv`). The increment's
 changed paths therefore include `targets.go`, `route_shared.go`, `cmd/ccc/main.go` and the three
 non-reference format families' writers — Claude (`claude_target.go`), the Pi family's shared writer
 (`pi_target.go`, which Oh My Pi delegates to), OpenCode (`opencode_target.go`) — which is what D4 asks the
@@ -202,25 +208,26 @@ policy says to report.
 ## 6. The gate
 
 ```console
-gate: /home/azureuser/claw/tasks/2026-12-02/call-ccc-0009b/wt/call-ccc
+gate: /home/azureuser/repos/call-ccc
 gate: go=/home/azureuser/.local/share/mise/installs/go/1.27.4/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3625 file(s) gofmt-clean
+  PASS     gofmt       3629 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at /home/azureuser/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> /home/azureuser/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
-  PASS     selftest    Ran 489 tests in 11.614s (rc=0)
-  PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5784 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
+  PASS     selftest    Ran 489 tests in 11.394s (rc=0)
+  PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5783 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 12 row(s) verified
-  PASS     secrets     no leaks found in 206 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     secrets     no leaks found in 259 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS
 ```
 
-Exit code 0. This transcript is the last full gate run on this tree. After it, the only change is this
-record's own text (this section's transcript lines and this sentence) — no gate step's subject is this
-record's prose — and the suite's record-reading cases (`test_gate_transcript_claims`,
-`test_evidence_claims`) were re-run against the finished record and pass; the gate's `selftest` step runs
-those same cases.
+Exit code 0. This transcript is the apply stage's full gate run on the finished code, before this record's
+own refresh; after it, the only change is this record's text (the §1, §5, §6 and §8 numbers refreshed
+against the apply stage's tree), and the stage's verification re-run — the full gate on the finished
+record — prints `GATE: PASS` with the same steps and counts (the suite's record-reading cases,
+`test_gate_transcript_claims` and `test_evidence_claims`, run inside its `selftest` step against this
+record).
 
 ## 7. Bookkeeping and documents this increment carried
 
@@ -254,10 +261,9 @@ those same cases.
   result) and deliberately not this build's pass, in the same spirit as the pair gate's wording: the run's
   warning, naming the specification, is where the current behaviour is stated — so a later increment whose
   pass really selects states its own behaviour in the warning and needs no edit to the help text.
-- **The gate's `gofmt` step lists `git ls-files '*.go'`**, so its `3625 file(s)` are the tracked files:
-  this worktree's four new Go files are untracked (the index is untouched by instruction) and were checked
-  separately (`gofmt -l` over `ccc/internal/ccc ccc/cmd/ccc` — no output). The merge brings them into the
-  list, where the count is 3629 `*.go` files on disk.
+- **The gate's `gofmt` step lists `git ls-files '*.go'`**, so its `3629 file(s)` are the tracked files:
+  the four Go files this increment adds are tracked in the apply stage's worktree, where the refreshed §6
+  transcript was taken, so the gate's own step covers them.
 - **Pairing and lifecycle consumption on the non-reference routes is out of this increment's scope**; they
   carry no reduced stream during goal 0009 (the flags are refused there), and 0018–0021 own that fan-out.
 - **Not measured on this host:** the `windows-latest` leg (CI's). The new Go cases are host-independent by

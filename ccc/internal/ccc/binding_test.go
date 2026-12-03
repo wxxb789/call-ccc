@@ -52,7 +52,7 @@ func TestBindingCarriesEveryOccurrenceWithTheIdentityTheSourceRecorded(t *testin
 			{
 				Ordinal: 3, Role: "assistant", Dialogue: "again", DialogueProjected: true,
 				SourceUUID: "a4", SourceParentUUID: "a2", Timestamp: bindingAt(3),
-				ToolCalls: []ToolCall{{Name: "Read"}},
+				ToolCalls: []ToolCall{{Name: "Read"}, {Name: "Grep"}},
 			},
 			{
 				Ordinal: 4, Role: "user", SourceUUID: "r5", SourceParentUUID: "a4",
@@ -62,13 +62,14 @@ func TestBindingCarriesEveryOccurrenceWithTheIdentityTheSourceRecorded(t *testin
 		},
 	}
 	binding := bindSource(conversation.Messages, conversation.Source.Provider)
-	if len(binding.calls) != 2 || len(binding.results) != 2 {
-		t.Fatalf("binding holds %d call(s) and %d result(s), want two of each",
+	if len(binding.calls) != 3 || len(binding.results) != 2 {
+		t.Fatalf("binding holds %d call(s) and %d result(s), want three calls and two results",
 			len(binding.calls), len(binding.results))
 	}
 	for place, want := range map[callOccurrence]string{
 		{message: 1, call: 0}: "toolu_a",
 		{message: 3, call: 0}: "",
+		{message: 3, call: 1}: "",
 	} {
 		entry, ok := binding.callAnswer(place)
 		if !ok {
@@ -174,14 +175,20 @@ func TestBindingCarriesAnIdlessResultAsUnknownNeverGuessed(t *testing.T) {
 }
 
 // TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes pins the lifecycle answers, per occurrence:
-// what the read established for each call before any cut — with the last recorded outcome deciding and
-// the two not-established shapes (progress alone, no evidence at all) kept apart — and whether each
-// recorded result's own status states an outcome rather than the progress a read streams while a call is
-// still executing.
+// what the read established for each call before any cut — the last recorded outcome deciding, the
+// archive's derived summary counting as the outcome only where the read pairs no result event with the
+// call, and the two not-established shapes (progress alone, no evidence at all) kept apart — and whether
+// each recorded result's own status states an outcome rather than the progress a read streams while a
+// call is still executing.
 func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 	call := func(uuid string, second int) Message {
 		message := bindingAssistant(0, "call", uuid, "", second)
 		message.ToolCalls = []ToolCall{{ToolUseID: "toolu_" + uuid, Name: "Bash"}}
+		return message
+	}
+	summary := func(uuid string, second int) Message {
+		message := call(uuid, second)
+		message.ToolCalls[0].ResultContent = "from the archive"
 		return message
 	}
 	result := func(uuid string, status string, second int) Message {
@@ -190,22 +197,23 @@ func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 		return message
 	}
 	messages := []Message{
-		call("a", 0), result("a", "errored", 1),
-		call("b", 2), result("b", "running", 3), result("b", "completed", 4),
-		call("c", 5), result("c", "running", 6),
-		call("d", 7),
-		call("e", 8), result("e", "cancelled", 9),
+		call("a", 0), result("a", "errored", 1), result("a", "completed", 2),
+		call("b", 3), result("b", "running", 4), result("b", "completed", 5),
+		call("c", 6), result("c", "running", 7),
+		call("d", 8),
+		call("e", 9), result("e", "cancelled", 10),
+		summary("f", 11),
+		summary("g", 12), result("g", "running", 13),
 	}
-	summarySource := bindingAssistant(0, "call", "f", "", 10)
-	summarySource.ToolCalls = []ToolCall{{ToolUseID: "toolu_f", Name: "Bash", ResultContent: "from the archive"}}
-	messages = append(messages, summarySource)
 	binding := bindSource(messages, "claude")
 	for place, want := range map[resultOccurrence]bool{
-		{message: 1, result: 0}: true,
-		{message: 3, result: 0}: false,
-		{message: 4, result: 0}: true,
-		{message: 6, result: 0}: false,
-		{message: 9, result: 0}: true,
+		{message: 1, result: 0}:  true,
+		{message: 2, result: 0}:  true,
+		{message: 4, result: 0}:  false,
+		{message: 5, result: 0}:  true,
+		{message: 7, result: 0}:  false,
+		{message: 10, result: 0}: true,
+		{message: 13, result: 0}: false,
 	} {
 		answer, ok := binding.resultAnswer(place)
 		if !ok {
@@ -217,12 +225,13 @@ func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 		}
 	}
 	for uuid, want := range map[string]callFinality{
-		"a": callFinalityFailed,
+		"a": callFinalityCompleted,
 		"b": callFinalityCompleted,
 		"c": callFinalityInProgress,
 		"d": callFinalityUnknown,
 		"e": callFinalityInterrupted,
 		"f": callFinalityCompleted,
+		"g": callFinalityInProgress,
 	} {
 		var place callOccurrence
 		found := false
@@ -620,57 +629,91 @@ func TestSelectionFlagsOnAnotherPairAreRefusedBeforeAnyRead(t *testing.T) {
 }
 
 // TestSelectionRequestedOnTheReferencePairRunsTheKeepAllPass pins the gate's other arm: the reference
-// pair accepts the request, the read happens (once), the conversion runs, and the report states what the
-// pass did -- every record carried, nothing excluded -- instead of letting the request read as applied.
+// pair accepts the request -- with and without the strict arm, which is refused without a selection on
+// every other pair -- the read happens (once), the conversion runs, and the report states what the pass
+// did: every record carried, nothing excluded, with the boundary claiming no record offsets for a reader
+// whose provider declarations this build cannot ask.
 func TestSelectionRequestedOnTheReferencePairRunsTheKeepAllPass(t *testing.T) {
 	cfg := fixtureConfig(t)
-	reader := &countingSourceReads{inner: NewSourceReader(cfg)}
-	result, err := Continue(t.Context(), ContinueOptions{
-		Ref:               claudeFixtureRef,
-		Target:            TargetCodex,
-		Config:            cfg,
-		Reader:            reader,
-		TargetHome:        t.TempDir(),
-		TargetBinary:      "ccc-no-such-target-harness",
-		Selection:         "0-2",
-		SelectionSupplied: true,
-		DryRun:            true,
-		Now:               bindingAt(0),
-	})
-	if err != nil {
-		t.Fatalf("continuing the reference pair with a selection: %v", err)
+	run := func(opts ContinueOptions) (ContinueResult, *countingSourceReads, error) {
+		reader := &countingSourceReads{inner: NewSourceReader(cfg)}
+		opts.Ref, opts.Target, opts.Config, opts.Reader = claudeFixtureRef, TargetCodex, cfg, reader
+		opts.TargetHome, opts.TargetBinary = t.TempDir(), "ccc-no-such-target-harness"
+		opts.DryRun, opts.Now = true, bindingAt(0)
+		result, err := Continue(t.Context(), opts)
+		return result, reader, err
 	}
-	if reader.calls != 1 {
-		t.Errorf("the run read the source %d time(s), want exactly one", reader.calls)
-	}
-	if result.Conversion.State != ConversionStateConverted {
-		t.Errorf("conversion state = %q, want %q", result.Conversion.State, ConversionStateConverted)
-	}
-	if !warningsContain(result.Warnings, "keep-all pass") ||
-		!warningsContain(result.Warnings, `"0-2"`) {
-		t.Errorf("the report does not state the keep-all pass and the specification: %q", result.Warnings)
-	}
-
-	unflagged := &countingSourceReads{inner: NewSourceReader(cfg)}
-	plain, err := Continue(t.Context(), ContinueOptions{
-		Ref:          claudeFixtureRef,
-		Target:       TargetCodex,
-		Config:       cfg,
-		Reader:       unflagged,
-		TargetHome:   t.TempDir(),
-		TargetBinary: "ccc-no-such-target-harness",
-		DryRun:       true,
-		Now:          bindingAt(0),
-	})
+	plain, _, err := run(ContinueOptions{})
 	if err != nil {
 		t.Fatalf("continuing without a selection: %v", err)
 	}
 	if warningsContain(plain.Warnings, "keep-all pass") {
 		t.Errorf("a run without a selection states the keep-all pass: %q", plain.Warnings)
 	}
-	if plain.Conversion.Carried != result.Conversion.Carried {
-		t.Errorf("the kept-all conversion carried %+v while the unflagged one carried %+v",
-			result.Conversion.Carried, plain.Conversion.Carried)
+	for _, testCase := range []struct {
+		name  string
+		flags ContinueOptions
+	}{
+		{
+			name:  "the request alone",
+			flags: ContinueOptions{Selection: "0-2", SelectionSupplied: true},
+		},
+		{
+			name: "the request with the strict arm",
+			flags: ContinueOptions{Selection: "0-2", SelectionSupplied: true,
+				StrictSelection: true, StrictSelectionSupplied: true},
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			result, reader, err := run(testCase.flags)
+			if err != nil {
+				t.Fatalf("continuing the reference pair with a selection: %v", err)
+			}
+			if reader.calls != 1 {
+				t.Errorf("the run read the source %d time(s), want exactly one", reader.calls)
+			}
+			if result.Conversion.State != ConversionStateConverted {
+				t.Errorf("conversion state = %q, want %q", result.Conversion.State, ConversionStateConverted)
+			}
+			if !warningsContain(result.Warnings, "keep-all pass") ||
+				!warningsContain(result.Warnings, `"0-2"`) {
+				t.Errorf("the report does not state the keep-all pass and the specification: %q", result.Warnings)
+			}
+			if plain.Conversion.Carried != result.Conversion.Carried {
+				t.Errorf("the kept-all conversion carried %+v while the unflagged one carried %+v",
+					result.Conversion.Carried, plain.Conversion.Carried)
+			}
+			if result.Source == nil || result.Source.Boundary == nil {
+				t.Fatalf("the report carries no source boundary")
+			}
+			if result.Source.Boundary.RecordOffsets != SourceBoundaryRecordsNotClaimed ||
+				result.Source.Boundary.RecordOffsetsDetail != recordOffsetsNotDeclared {
+				t.Errorf("boundary record offsets = %q (%s), want %q (%s) for a reader whose provider "+
+					"declarations this build cannot ask",
+					result.Source.Boundary.RecordOffsets, result.Source.Boundary.RecordOffsetsDetail,
+					SourceBoundaryRecordsNotClaimed, recordOffsetsNotDeclared)
+			}
+		})
+	}
+}
+
+// TestAnOpaqueReaderWithoutAConfigCompletesItFromDisk pins the conservative arm of resolveContinueConfig:
+// a reader that is not this build's own *SourceReader cannot answer the configuration it was built with,
+// so the run's configuration is loaded from disk instead of the caller's zero value being read as one.
+func TestAnOpaqueReaderWithoutAConfigCompletesItFromDisk(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "agentsview")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AGENTSVIEW_DATA_DIR", dataDir)
+	reader := &countingSourceReads{}
+	cfg, got, err := resolveContinueConfig(ContinueOptions{Reader: reader})
+	if err != nil {
+		t.Fatalf("resolving the configuration for an opaque reader with no Config: %v", err)
+	}
+	if got != SourceReads(reader) {
+		t.Errorf("the reader = %T, want the caller's own reader kept", got)
+	}
+	if cfg.DataDir != dataDir {
+		t.Errorf("DataDir = %q, want the loaded configuration's %q", cfg.DataDir, dataDir)
 	}
 }
 

@@ -131,16 +131,22 @@ func TestSelectionIsRefusedOnEveryOtherPairBeforeTheSourceIsOpened(t *testing.T)
 func TestTheReferencePairCarriesARequestedSelectionThroughTheKeepAllPass(t *testing.T) {
 	_, _ = continueEnvironment(t)
 	sessionID, _ := claudeFixture(t)
-	code, stdout, stderr := runCLI(t, continueArgs(sessionID, "--select", "0-", "--dry-run")...)
-	if code != exitOK {
-		t.Fatalf("exit %d, want %d (stdout %q, stderr %q)", code, exitOK, stdout, stderr)
-	}
-	for _, want := range []string{"keep-all pass", `"0-"`, "excluded nothing"} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("the report does not state %q:\n%s", want, stdout)
+	for _, strict := range []bool{false, true} {
+		args := continueArgs(sessionID, "--select", "0-", "--dry-run")
+		if strict {
+			args = append(args, "--strict-selection")
 		}
-	}
-	if stdout != "" && !strings.Contains(stdout, "converted:") {
-		t.Errorf("the run did not convert:\n%s", stdout)
+		code, stdout, stderr := runCLI(t, args...)
+		if code != exitOK {
+			t.Fatalf("ccc %v: exit %d, want %d (stdout %q, stderr %q)", args, code, exitOK, stdout, stderr)
+		}
+		for _, want := range []string{"keep-all pass", `"0-"`, "excluded nothing"} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("ccc %v: the report does not state %q:\n%s", args, want, stdout)
+			}
+		}
+		if stdout != "" && !strings.Contains(stdout, "converted:") {
+			t.Errorf("ccc %v: the run did not convert:\n%s", args, stdout)
+		}
 	}
 }

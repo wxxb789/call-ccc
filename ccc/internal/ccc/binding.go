@@ -4,16 +4,6 @@ import (
 	"strings"
 )
 
-// The read→selection seam's materialised half.
-//
-// A conversion is read → bound source → keep-all pass → target writer, and the cross-record facts a
-// reduced stream can no longer carry are answered here, once, over the whole read: a record's own
-// membership on the source's active line, every recorded call and result occurrence with the ids the
-// source recorded, the call each recorded result answers, and what the read established about each
-// call's outcome. A selection deletes the positional context these questions need, so nothing downstream
-// may re-answer them from an already-reduced stream — `Select` (0009c) carries this binding forward and
-// the writers consume it instead of re-reading the document.
-
 // callOccurrence names one recorded tool call by its place in a document: the message it travels on and
 // its index in that message's own ToolCalls. A place identifies an occurrence even where the source
 // recorded no id for it, which a recorded id cannot: two id-less calls are two calls.
@@ -28,11 +18,8 @@ type resultOccurrence struct {
 	result  int
 }
 
-// callFinality is what the read established about one call's outcome, answered before any cut. It is one
-// value, never a synonym for *omitted by selection*: `unknown-undischarged` says the read holds no
-// outcome evidence at all and is kept apart from `in-progress` (the read pairs recorded events with the
-// call and none states an outcome), and no value is ever published as a completion without the evidence
-// the read held for it.
+// callFinality is what the read established about one call's outcome before any cut: `unknown-undischarged`
+// is the absence of outcome evidence and is kept apart from `in-progress`.
 type callFinality string
 
 const (
@@ -71,16 +58,13 @@ type boundResult struct {
 	statesOutcome bool
 }
 
-// boundLine is the read's own line answers, one per record: whether the walk from the read's last record
-// reaches the record, whether the record has an identity and the walk leaves it off the line (the
-// writers' inactive flag), and whether the place the walk took into the record was a relation the read
-// did not establish. unresolved is the walk's own count of those places, which the writers report
-// (unresolved_source_parents) and a reduced document must not re-count.
+// boundLine is the read's own line answers, one per record. unresolved counts the places the walk took
+// for a relation the read did not establish, which the writers report (unresolved_source_parents); a
+// reduced document must not re-count them.
 type boundLine struct {
-	holds          []bool
-	inactive       []bool
-	stepUnresolved []bool
-	unresolved     int
+	holds      []bool
+	inactive   []bool
+	unresolved int
 }
 
 // SourceBinding is the read's materialisation of one document's cross-record facts, total over the
@@ -97,27 +81,20 @@ type SourceBinding struct {
 // itself holds: a relation the read did not record (a parent outside the read, an id no call carries) is
 // answered as unknown or unresolved, never guessed.
 func bindSource(messages []Message, provider string) *SourceBinding {
+	byIdentity := sourceIdentityIndex(messages)
 	binding := &SourceBinding{
-		line:    bindLine(messages, provider),
+		line:    bindLine(messages, provider, byIdentity),
 		calls:   make(map[callOccurrence]boundCall),
 		results: make(map[resultOccurrence]boundResult),
 	}
-	pairings := bindPairings(messages, binding)
-	bindFinalities(messages, binding, pairings)
+	bindPairings(messages, binding, byIdentity)
+	bindFinalities(messages, binding)
 	return binding
 }
 
-// bindLine answers the line rule's own questions over a document: the walk from the read's last record,
-// with each step taken by the writers' rule (sourceLineParent). A record the read answered no identity
-// for is never marked inactive — the read recorded no place for it, and omitting evidence on a relation
-// the read did not give is what the report exists to prevent — while the walk's own membership answer
-// (holds) is carried for every record, a reduction having no other way to ask it.
-func bindLine(messages []Message, provider string) boundLine {
-	line := boundLine{
-		holds:          make([]bool, len(messages)),
-		inactive:       make([]bool, len(messages)),
-		stepUnresolved: make([]bool, len(messages)),
-	}
+// sourceIdentityIndex answers each recorded identity's first occurrence: a reused id later in file order
+// cannot override the relation that named it.
+func sourceIdentityIndex(messages []Message) map[string]int {
 	byIdentity := make(map[string]int, len(messages))
 	for index, message := range messages {
 		if id := strings.TrimSpace(message.SourceUUID); id != "" {
@@ -125,6 +102,19 @@ func bindLine(messages []Message, provider string) boundLine {
 				byIdentity[id] = index
 			}
 		}
+	}
+	return byIdentity
+}
+
+// bindLine answers the line rule's own questions over a document: the walk from the read's last record,
+// with each step taken by the writers' rule (sourceLineParent). A record the read answered no identity
+// for is never marked inactive — the read recorded no place for it, and omitting evidence on a relation
+// the read did not give is what the report exists to prevent — while the walk's own membership answer
+// (holds) is carried for every record, a reduction having no other way to ask it.
+func bindLine(messages []Message, provider string, byIdentity map[string]int) boundLine {
+	line := boundLine{
+		holds:    make([]bool, len(messages)),
+		inactive: make([]bool, len(messages)),
 	}
 	for cursor := len(messages) - 1; cursor >= 0; {
 		if line.holds[cursor] {
@@ -134,9 +124,6 @@ func bindLine(messages []Message, provider string) boundLine {
 		next, counted := sourceLineParent(messages, byIdentity, cursor, projectedParentProvider(provider))
 		if counted {
 			line.unresolved++
-			if next >= 0 && next < len(messages) {
-				line.stepUnresolved[next] = true
-			}
 		}
 		if next >= cursor {
 			break
@@ -150,22 +137,10 @@ func bindLine(messages []Message, provider string) boundLine {
 }
 
 // sourceLineParent answers the record a walk from index hangs off, by the writers' own rule, and whether
-// that place is a relation the read did not establish: the record the source named -- or the record a
-// written tool result stands for, where the read may answer a projection -- and the record before it
-// where the read answered no relation or named one it does not hold.
-//
-// The tool-result step is the writers' own projection rule, taken only where the read may project, and it
-// is always counted: the read answers a record the source placed under the call and one it placed under
-// the call's result with the same parent, so whether the record hung off the call or off a result of it
-// is not answerable -- adjacency does not settle it, because the two source files are the same answer in
-// the read. The step is the reading the source's file order supports (call → result → what follows), and
-// the count names the relation as this conversion's rather than the read's.
-//
-// The other two places are counted too: a record the read gave an identity but no parent is not the
-// conversation's first, so following the record before it is this conversion's relation and not the
-// read's answer (a read that records no identity at all is the other case -- its order is linear, and
-// nothing is counted); and a record naming a parent the read does not hold follows the record before it,
-// which is likewise this conversion's place.
+// that place is a relation the read did not establish: the record the source named, the record a written
+// tool result stands for where the read may answer a projection (sourceToolResultBefore), or the record
+// before it where the read answered no relation or named one it does not hold. A place the read itself
+// answered is not counted; every other place is this conversion's, and counted.
 func sourceLineParent(messages []Message, byIdentity map[string]int, index int, projected bool) (int, bool) {
 	parent := strings.TrimSpace(messages[index].SourceParentUUID)
 	previous := index - 1
@@ -183,17 +158,10 @@ func sourceLineParent(messages []Message, byIdentity map[string]int, index int, 
 	return previous, true
 }
 
-// sourceToolResultBefore answers the record a tool-result step stands for: the nearest record before
-// index whose tool result a record hanging off it would read as naming parent --
-// toolResultCarrierRecord, so a call's outcome the read folded onto the call's own message is matched by
-// that message's identity and a result record of its own by the parent it was given. It is the writers'
-// own projection rule, so it is consulted only where the read may answer projections: the inherited Pi
-// reader resolves a result's descendants to their visible ancestor, so a record the read answers as a
-// child of a call may in the file have hung off a result of it, and the file runs call → result → what
-// follows. An exact read's answer names the record it means (a Claude transcript's parentUuid), so no
-// step is taken there: a result standing beside a record the read chains to the same message is a
-// *sibling* of it, and chaining through the sibling would place the record under a branch the source did
-// not record.
+// sourceToolResultBefore answers the record a tool-result step stands for (toolResultCarrierRecord): the
+// writers' own projection rule, so it is consulted only where the read may project. An exact read's answer
+// names the record it means, and chaining through the nearest result there would place the record under a
+// branch the source did not record.
 func sourceToolResultBefore(messages []Message, index int, parent string) (int, bool) {
 	for at := index - 1; at >= 0; at-- {
 		if len(messages[at].ToolResults) > 0 && toolResultCarrierRecord(messages[at]) == parent {
@@ -203,27 +171,12 @@ func sourceToolResultBefore(messages []Message, index int, parent string) (int, 
 	return 0, false
 }
 
-// bindPairings materialises the read's own pairing at occurrence granularity: for every recorded call and
-// result, the id the source recorded on it, and for every result that names an id, the call occurrence
-// the result's own recorded relations name where they do.
-//
-// The result's ancestry is walked first (its own record, then the nearest record its recorded parent
-// walk reaches), so a reused id later in file order cannot override the call the source placed the
-// result under, and the call occurrence recording the same non-empty id nearest before the result is the
-// fallback — the reading the inherited readers' own termination check takes (a result recorded before
-// its call does not answer it). A result that names an id no call occurrence holds, and a result the
-// source recorded with no id at all, are answered as unknown: the read holds no link for them, and a
-// writer's own inference for an id-less result on an unreduced document is its disclosed reading, not
-// this pairing.
-func bindPairings(messages []Message, binding *SourceBinding) map[resultOccurrence]callOccurrence {
-	byIdentity := make(map[string]int, len(messages))
-	for index, message := range messages {
-		if id := strings.TrimSpace(message.SourceUUID); id != "" {
-			if _, seen := byIdentity[id]; !seen {
-				byIdentity[id] = index
-			}
-		}
-	}
+// bindPairings materialises the read's own pairing at occurrence granularity: the id the source recorded
+// on every call and result, and the call occurrence each result's own recorded relations name where they
+// do. The result's ancestry is walked first, so a reused id later in file order cannot override the call
+// the source placed the result under; the id's nearest earlier occurrence is the fallback, and a result
+// naming an id no call occurrence holds, or none at all, is answered as unknown.
+func bindPairings(messages []Message, binding *SourceBinding, byIdentity map[string]int) {
 	firstCallOn := func(index int, id string) (callOccurrence, bool) {
 		for callIndex, call := range messages[index].ToolCalls {
 			if strings.TrimSpace(call.ToolUseID) == id {
@@ -253,7 +206,6 @@ func bindPairings(messages []Message, binding *SourceBinding) map[resultOccurren
 		}
 		return callOccurrence{}, false
 	}
-	paired := map[resultOccurrence]callOccurrence{}
 	mostRecent := map[string]callOccurrence{}
 	for index, message := range messages {
 		seen := map[string]bool{}
@@ -278,13 +230,9 @@ func bindPairings(messages []Message, binding *SourceBinding) map[resultOccurren
 					answer.pairing, answer.call = pairingEstablished, call
 				}
 			}
-			if answer.pairing == pairingEstablished {
-				paired[place] = answer.call
-			}
 			binding.results[place] = answer
 		}
 	}
-	return paired
 }
 
 // bindFinalities answers every call occurrence's finality, in the document's own read order rather than
@@ -292,12 +240,12 @@ func bindPairings(messages []Message, binding *SourceBinding) map[resultOccurren
 // completion) takes the outcome of the last result the read recorded. A progress event beside the
 // archive's derived summary leaves the call in-progress, because the summary is a view of that event and
 // not an outcome recorded beside it.
-func bindFinalities(messages []Message, binding *SourceBinding, paired map[resultOccurrence]callOccurrence) {
+func bindFinalities(messages []Message, binding *SourceBinding) {
 	events := make(map[callOccurrence][]ToolResult)
 	for index, message := range messages {
 		for resultIndex, result := range message.ToolResults {
 			place := resultOccurrence{message: index, result: resultIndex}
-			if call, ok := paired[place]; ok {
+			if call, ok := binding.owner(place); ok {
 				events[call] = append(events[call], result)
 			}
 		}
@@ -348,11 +296,12 @@ func finalityOfStatus(status string) callFinality {
 }
 
 // resultStatesAnOutcome answers whether one recorded result occurrence states an outcome, as opposed to
-// the progress a read streams while a call is still executing. The words are the inherited readers' own:
-// a Codex subagent's `running` notification keeps the call pending, and Copilot's and OpenCode's own
-// call events spell the same state `started`/`pending`/`streaming` (internal/parser/termination.go reads
-// the same rule). Anything else -- `completed`, `errored`, a provider's own word, or no status at all --
-// is a recorded outcome.
+// the progress a read streams while a call is still executing. `running` is the word
+// internal/parser/termination.go itself keeps a Codex subagent call pending on; the other words are this
+// build's own reading of the call-start answers the readers pass through (`started` at
+// internal/parser/copilot.go's and opencode_v2.go's tool-start events, `pending`/`streaming` among the
+// states opencode_v2.go reads off a tool part). Anything else -- `completed`, `errored`, a provider's own
+// word, or no status at all -- is a recorded outcome.
 func resultStatesAnOutcome(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "running", "pending", "streaming", "started", "in_progress":

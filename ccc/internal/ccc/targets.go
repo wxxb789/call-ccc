@@ -175,11 +175,8 @@ type targetRoute struct {
 	FormatLimits []FormatLimit
 
 	// SelectionSource names the source provider a selection is accepted from on this route, and is the
-	// route table's half of the pair gate (selectionPairRefusal): a selection is accepted where the
-	// reference's own provider label is this one, and every other pair is refused by name before the
-	// source is opened. The reference pair alone is set -- a Claude Code source with a Codex target --
-	// because the binding's consumers on the reference route are the ones this build has carried the seam
-	// to. Empty means this route accepts no selection at all.
+	// route table's half of the pair gate (selectionPairRefusal). Empty means this route accepts no
+	// selection at all.
 	SelectionSource string
 
 	ResolveHome func(explicit string) (string, bool, error)

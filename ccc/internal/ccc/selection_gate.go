@@ -6,25 +6,15 @@ import (
 	"strings"
 )
 
-// The selection flags' own surface: which pairs accept them, what a request that names nothing is
-// answered with, and the pass a request goes through. Selection semantics -- which records a
-// specification carries -- are not part of this pass yet: the document a request is carried through is
-// the read itself, unchanged (keepAllDocument), and the run says so.
-
-// ErrSelectionUnsupportedPair reports a selection asked of a pair this build does not accept one on. The
-// flags are accepted on the reference pair alone -- a Claude Code source with a Codex target -- and every
-// other pair is refused by name, before the source is opened and before anything is installed: ignoring
-// a request would install history its caller meant to leave out, and handing a reduced document to a
-// writer that does not consume the binding would let it re-infer from a punctured stream what the seam
-// exists to carry.
+// ErrSelectionUnsupportedPair reports a selection asked of a pair this build does not accept one on: the
+// reference pair alone, refused by name before the source is opened and before anything is installed.
 var ErrSelectionUnsupportedPair = errors.New(
 	"a selection is accepted on one pair only: a Claude Code source with a Codex target (claude:… " +
 		"--to codex)")
 
 // ErrBadSelection reports a selection request that names nothing, or the strict arm without a selection
 // it is about. A request is refused, never repaired: a `--select "$SPEC"` whose shell variable came out
-// empty must not be read as the flag's absence, because the run that installed the whole history is the
-// one thing the caller's command was written to prevent.
+// empty must not be read as the flag's absence.
 var ErrBadSelection = errors.New("the selection request cannot be honoured")
 
 // IsSelectionRefusal reports whether a run failed because of the selection it was handed. The CLI answers
@@ -80,10 +70,7 @@ func selectionPairRefusal(route targetRoute, ref Ref) error {
 }
 
 // keepAllDocument is the read→selection seam's pass as this increment defines it: the document the read
-// returned, with its binding materialised, and every record kept. It is where a later increment's
-// selector runs, and what makes a flagged run and an unflagged one write the same bytes today -- the
-// pass excludes nothing, and the run says so (keepAllWarning) rather than letting a request read as
-// applied.
+// returned, with its binding materialised and every record kept.
 func keepAllDocument(conversation Conversation) Conversation {
 	if conversation.binding == nil {
 		conversation.binding = bindSource(conversation.Messages, conversation.Source.Provider)
