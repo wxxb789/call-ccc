@@ -134,6 +134,21 @@ type sourceBinding struct {
 	results  []boundResult
 }
 
+// boundSource is the surface a production conversion's writer receives: the keep-all pass's answers for
+// one read, and nothing else. Every method answers a value detached from the binding's own state -- a
+// fresh copy of the frozen document, a fresh copy of one bound record, a value-type fact -- and every
+// occurrence is named by an opaque handle keepAll minted, so a writer can neither reach the backing
+// state nor move an answer another query gives. A route's conversion entry names this type, never the
+// concrete binding: the backing state is reached only by naming it explicitly, which the boundary
+// exists to prevent.
+type boundSource interface {
+	snapshot() Conversation
+	record(id recordHandle) (boundRecord, bool)
+	occurrenceIdentity(id recordHandle) (string, bool)
+	onSourceLine(id recordHandle) (bool, bool)
+	result(id resultHandle) (resultFacts, bool)
+}
+
 // keepAll is the pass every conversion runs between the read and its target writer: it keeps every
 // record, freezes the document as the read returned it, and materialises the read's own answers under
 // handles minted here. It changes nothing else: an unflagged conversion's bytes are the writer's own, and
@@ -149,7 +164,7 @@ func keepAll(conversation Conversation) sourceBinding {
 		token := &recordOccurrence{index: uint32(index)}
 		record := boundRecord{
 			id:      recordHandle{occurrence: token, index: token.index},
-			message: message,
+			message: frozenRecord(message),
 		}
 		for range message.ToolResults {
 			resultToken := &resultOccurrence{index: uint32(len(binding.results))}

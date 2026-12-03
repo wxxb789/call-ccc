@@ -905,6 +905,34 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 			t.Errorf("the read's result handle answers %+v (held %v) after a consumer wrote through the "+
 				"tokens it was returned, want the read's own frozen answer", facts, held)
 		}
+
+		// The binding's own record slots share nothing with the frozen document another answer reads
+		// from: replacing one slot's tool result -- the write a route could reach if it named the
+		// concrete binding instead of the boundSource surface it is handed -- leaves the next snapshot()
+		// and the read's facts for that occurrence exactly as the read returned them. Under a bound
+		// record sharing its tool-result slice with the document, the snapshot would carry the
+		// replacement while result() still answered the read's link and status: the incoherence this
+		// arm catches.
+		toolBinding.records[carrier.id.index].message.ToolResults[0] = ToolResult{ToolUseID: "toolu_replaced", Status: "completed"}
+		frozen := toolBinding.snapshot()
+		if !reflect.DeepEqual(frozen.Messages[carrier.id.index].ToolResults, tooled.Messages[carrier.id.index].ToolResults) {
+			t.Errorf("a write into the binding's own record slot moved the snapshot's document:\n%+v\nwant\n%+v",
+				frozen.Messages[carrier.id.index].ToolResults, tooled.Messages[carrier.id.index].ToolResults)
+		}
+		if facts, held := toolBinding.result(resultHandleOf); !held || !facts.Linked || facts.Status != "errored" {
+			t.Errorf("the read's result occurrence = %+v (held %v) after a write into the binding's record slot, "+
+				"want the read's own link and status", facts, held)
+		}
+
+		// Every answer crossing the boundary is detached: a write through a returned snapshot copy moves
+		// nothing the next call answers.
+		copied := toolBinding.snapshot()
+		copied.Messages[carrier.id.index].ToolResults[0] = ToolResult{ToolUseID: "toolu_replaced", Status: "completed"}
+		fresh := toolBinding.snapshot()
+		if !reflect.DeepEqual(fresh.Messages[carrier.id.index].ToolResults, tooled.Messages[carrier.id.index].ToolResults) {
+			t.Errorf("a write through a returned snapshot copy moved the next snapshot:\n%+v\nwant\n%+v",
+				fresh.Messages[carrier.id.index].ToolResults, tooled.Messages[carrier.id.index].ToolResults)
+		}
 	})
 }
 

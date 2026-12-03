@@ -13,7 +13,7 @@ below are the host's, not the tree's.
 
 ## 1. What the increment changed
 
-- **`ccc/internal/ccc/binding.go` (new, 329 lines)** — the seam's bound source representation:
+- **`ccc/internal/ccc/binding.go` (new, 344 lines)** — the seam's bound source representation:
   `claudeCodeProvider` (the one characterized label, taken from the inherited registry) and
   `transcriptRead` (the provenance a carried reader's own read states, `Fidelity.ReadFrom` "source": an
   archive projection or a document stating none establishes nothing);
@@ -25,9 +25,13 @@ below are the host's, not the tree's.
   no process-global name exists to reconstruct an accepted one); `callOccurrence{MessageID, Call}`;
   `resultFacts{Call, Linked, Status, Stated}`; `recordFacts{Identity, Attributed, OnLine, OnLineKnown}`;
   `boundRecord{id, message, facts, results}`; `boundResult{occurrence, facts}`;
-  `sourceBinding{characterized, document, records, results}`; and the pass
+  `sourceBinding{characterized, document, records, results}` and its writer surface `boundSource` — the
+  interface a route's conversion entry names, exposing exactly the five queries and nothing of the
+  backing state; and the pass
   `keepAll(conversation) sourceBinding`, which freezes an immutable snapshot of the document the read
-  returned — every message's own slices copied (`frozenConversation`/`frozenRecord`), the branch verdict
+  returned — every message's own slices copied (`frozenConversation`/`frozenRecord`), each bound record's
+  message frozen into its own slices beside the document's (a write into one slot's result cannot move the
+  document another answer reads from), the branch verdict
   copied by value — mints one occurrence per record and per result for **every** source, and (for the
   characterized read only) materialises the read's own answers once: the identity the read attributed to
   each record occurrence (a recorded uuid that exactly one record the read surfaced names, not a
@@ -66,8 +70,8 @@ below are the host's, not the tree's.
   `resetReader`, which reads a typed-nil `*SourceReader` as the unset spelling it meant while the option
   was a `*SourceReader` (the control's own arm).
 - **`ccc/internal/ccc/targets.go`** — `targetRoute.ReferenceSource` (the Codex route carries
-  `claudeCodeProvider`), `Convert` takes the binding alone (`func(bound sourceBinding, in
-  targetConvertInput)`), and the per-route conversion entries moved out of the
+  `claudeCodeProvider`), `Convert` takes the binding through its writer surface (`func(bound boundSource,
+  in targetConvertInput)`), and the per-route conversion entries moved out of the
   table into each target file: `convertToCodexTarget`, `convertToClaudeTarget`, `convertToPiTarget`,
   `convertToOMPTarget`, `convertToOpenCodeTarget` — each lowers from `bound.snapshot()` (the route
   tables' entries are those moves, verbatim, plus the one-line input change).
@@ -78,15 +82,16 @@ below are the host's, not the tree's.
 - **`ccc/cmd/ccc/main.go`** — `--select`/`--strict-selection` registered and presence-tracked through
   `flags.Visit`, `CheckSelectionRequest` asked **before** `readConfiguration`, the `newContinueReader` seam,
   `takesValue`, and the usage text of both surfaces.
-- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (970 lines; T2–T6, T9, T10, T2c, T5b, the archive
+- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (998 lines; T2–T6, T9, T10, T2c, T5b, the archive
   provenance pin, the compile-time handle assertion, the reconstructed-token pin
-  (`TestBindingRefusesReconstructedOccurrenceTokens`), and the declared-limit boundary pair), `ccc/internal/ccc/selection_gate_test.go`
+  (`TestBindingRefusesReconstructedOccurrenceTokens`), the backing-state coherence arms, and the
+  declared-limit boundary pair), `ccc/internal/ccc/selection_gate_test.go`
   (161 lines; the core refusal and its no-flag control, the typed-nil reader arm, the route-table
   reference-pair pin, and the core refusal's own nonexistent-binary pin beside the CLI matrices'),
-  `ccc/internal/ccc/keepall_compare_test.go` (1443 lines; the explicit per-route
+  `ccc/internal/ccc/keepall_compare_test.go` (1473 lines; the explicit per-route
   schemas with each slot's identity kind, the kind-keyed correspondence that canonicalises both runs
   under one alias mapping and refuses their disagreement, its sensitivity case T1a (the cross-kind
-  dangling-parent arm included),
+  dangling-parent arms, Claude's and the Pi family's),
   the framing case T1c, the schema-coverage case
   T1d and the receipts case T1b, and the skipped-by-default probe),
   `ccc/internal/ccc/continue_test.go`'s `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` (the
@@ -391,6 +396,36 @@ runtime error: index out of range [18446744073709551615] with length 13` beside 
 receipts below the insertion (re-located; the rules' code is unchanged this round), the D2c
 returned-values row and the new out-of-range row; §5's numstat; §6's re-run; and §7's scratch.
 
+**Fix-stage refresh (2026-12-04, review round 10).** The fix stage applied the review round's two
+accepted findings against head `d8c9d9aa8969dbdb6c4fe81a3245aa4342380a81`. The D1 comparator's
+Pi-family schema now **separates the session header's identity from the tree entries' identity**: the
+header line's own `id` (`pi_target.go`'s `piSessionHeader`) takes the `session` kind, selected by the
+record's own `type` (`piEntrySession`), so a `parentId` spelled like each run's own header id is dangling
+and never resolves through the header pair. The pre-fix schema classified every top-level `id` — the
+header included — as an entry definition, so two runs whose dangling parents named their own header ids
+canonicalised onto one alias and emitted a matching receipt; the new negative arms pin both routes the
+family writes (Pi and OMP) beside two controls (a parent naming each run's own minted entry, and one
+naming a recorded entry both runs agree on), and dropping the header's own kind turns both red
+(`keepall_compare_test.go:1014`, §2.1). The route boundary is now the **`boundSource` interface**:
+`targetRoute.Convert` and the five conversion entries declare `func(bound boundSource, …)`, so a writer
+receives exactly the five queries — each answering a value detached from the binding's state (a fresh
+snapshot copy, a fresh record copy, a value-type fact, opaque handles) — and the concrete `sourceBinding`
+is no longer the declared writer surface: a conversion entry reverted to naming it fails to compile at
+the route table (`targets.go:484`, §3). Behind the interface the backing state is **no longer aliased
+across answers**: each bound record's message is frozen into its own slices at the pass (`frozenRecord`),
+so a write into `records[i].message.ToolResults[0]` — the write a route could reach only by naming the
+concrete binding — moves neither the next `snapshot()` nor the read's facts for that slot; the new arms
+in `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` pin it beside the returned-copy
+detachment (dropping the per-record freeze turns the slot arm red at `binding_test.go:919`, and returning
+the backing document from `snapshot` turns the copy arm red at `:933`, §3). The D1 measurement was
+re-derived in full under the settled comparator: the before worktree carries the settled probe file with
+the one-line substitution now at its line 782 (§2's diff), both arms re-ran with all 90 `PROBE-` lines
+byte-identical to each other and to the retained outputs (`cross-revision rc=0`, `vs-retained rc=0`,
+`rerun rc=0`), and `keepAllBeforeArmReceipts` is unchanged — this round's comparator edit moves no
+receipt. Every number those edits move is re-derived here: §1's per-file sizes; §2's substitution line;
+§2.1's schema text and new mutation receipt; §3's two new rows; §5's numstat; §6's re-run; and §7's
+scratch.
+
 ## 2. D1 — the keep-all conversion is byte-identical on every route
 
 The probe is `ccc/internal/ccc/keepall_compare_test.go`'s `TestZZProbe0009b` (run only when
@@ -402,7 +437,7 @@ revision (`/tmp/ccc-0009b-before`, `20ff43f`) carrying the **same file one line 
 
 ```
 $ diff /tmp/ccc-0009b-before/ccc/internal/ccc/keepall_compare_test.go ccc/internal/ccc/keepall_compare_test.go
-778c778
+782c782
 < 	return route.Convert(conversation, targetConvertInput{
 ---
 > 	return convertWithBinding(route, conversation, targetConvertInput{
@@ -478,12 +513,15 @@ rather than refused as malformed framing. The canonical form is decided against 
 the same input** (`keepAllCanonicalForm` takes both runs) and against each route's **explicit
 `(definition, reference)` schema** for the five targets (`keepAllSchemas`): a non-empty string standing in
 a definition slot (a Claude `sessionId`/`uuid`/`message.id`/tool-use block `id`; a Codex
-`payload.id`/`turn_id`/`call_id`; a Pi/OMP entry `id` or block `id`; an OpenCode `info.id` or
+`payload.id`/`turn_id`/`call_id`; a Pi/OMP entry `id` or block `id`, and the session header's own `id`
+under the separate `session` kind its record's `type` selects; an OpenCode `info.id` or
 message/part `id`) that differs between the two runs is an identifier the writer minted fresh; a reference
 slot (a Claude `parentUuid`/`tool_use_id`; a Pi/OMP `parentId`/`firstKeptEntryId`/`toolCallId`) names a
 minted definition of the reference's own identity kind and never mints itself — the correspondence is
 keyed by `(identity kind, value)`, so `parentUuid` resolves the record-uuid kind and a dangling parent
-spelled like the run's own `sessionId` stays verbatim rather than resolving through the session alias.
+spelled like the run's own `sessionId` stays verbatim rather than resolving through the session alias;
+the same rule on the Pi family's header (`parentId` is entry-keyed, the header's `id` session-keyed, so a
+dangling parent spelled like each run's own header id stays verbatim too).
 The form itself is **the run's own bytes with exactly those
 minted literals replaced**: `keepAllRewriteIdentifierBytes` walks the decoder's tokens, locates each
 schema-slot string literal's raw span from the decoder's own offsets (an object key is not a value), and
@@ -509,7 +547,9 @@ identities differ, while a changed parent edge (between the two runs of a pair, 
 dropped from the form entirely), a changed dangling reference (stable within a pair of runs or differing
 between them — no definition backs it, so it stays verbatim), a dangling parent whose spelling equals the
 run's own minted session id (a value-keyed correspondence aliases it through the session's pair; the
-kind-keyed one refuses), a changed recorded identifier both runs
+kind-keyed one refuses) — and the Pi family's header-id spelling of the same arm, whose pre-round-10
+schema classified the header id as an entry definition and aliased the dangling parent through it — a
+changed recorded identifier both runs
 agree on, a changed identifier-looking value outside the schema, a changed large integer or out-of-range
 number literal, a changed whitespace byte, a changed member order, a changed OMP title-slot byte, a
 dangling reference spelled like an alias, and a non-one-to-one correspondence each change or refuse the
@@ -535,6 +575,17 @@ line's current number):
 == m-a1-kind-drop (the correspondence keys dropping the identity kind; test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
 --- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
     keepall_compare_test.go:986: a dangling parent spelled like the run's own session id canonicalised as 6043bb5c6970d709c797b12268a7da3a2912ee0dbcbefbd84b84c47f40e8d7bf: a reference must not resolve through a definition of another identity kind
+```
+
+- The Pi family's own instance of the same rule — the header's `id` classified as an entry definition,
+  the pre-round-10 schema — turns the two new family arms red: each run's dangling `parentId`
+  canonicalises through the header pair's alias:
+
+```
+== m-r10-pi-header-kind (the header `id` pattern's `session` kind dropped; test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
+--- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
+    keepall_compare_test.go:1014: pi: a dangling parent spelled like each run's own session header id canonicalised as 8addced8f87dbcae7d8a3d4be1b416fd90ceed9828c535047ab1c35d6ec29f28: a reference must not resolve through a definition of another identity kind
+    keepall_compare_test.go:1014: omp: a dangling parent spelled like each run's own session header id canonicalised as 8addced8f87dbcae7d8a3d4be1b416fd90ceed9828c535047ab1c35d6ec29f28: a reference must not resolve through a definition of another identity kind
 ```
 
 - Collecting minted values from reference slots too turns the differing-dangling-reference arm red:
@@ -740,6 +791,7 @@ membership as the read's own branch verdict states it. Everything the read does 
 | T10 out-of-range slots | the same test | the index checks narrowed back (`int(id.index) >= len(…)` at both sites), and, separately, `>=` widened to `>` at each site | the narrow is host-blind on amd64 (`int(uint32)` is lossless there, so the arm stays green — receipt below) and is executed under `GOARCH=386` on a scratch program carrying the exact two expressions, because the carried tree does not compile for 386 (`agentsview/internal/parser/codex_index_change_time_linux.go:15: cannot use stat.Ctim.Sec * 1_000_000_000 + stat.Ctim.Nsec (value of type int32) as int64 value in return statement`, `copilot.go:524: undefined: sqlite3.Error`): `old-narrowed: not refused; the slice access panicked: runtime error: index out of range [18446744073709551615] with length 13` beside `new-widened: refused (answered not-held)`; the `>=`→`>` mutations, one site at a time: the record arm panics at `binding_test.go:306: index out of range [13] with length 13`, the result arm at `:311: index out of range [3] with length 3` |
 | D2 archive provenance | `TestBindingWithholdsAnArchiveReadsFacts` | the read's own provenance dropped from `characterized` (the `Fidelity.ReadFrom == "source"` requirement removed) | `binding_test.go:732: the archive-labelled transcript is characterized as the carried reader's own transcript read` beside its record/result lines (`record 1 has an established identity "bbbbbbbb-…"`, `record 6 states result facts {… Linked:true Status:errored Stated:true} (held true)`), and the real archive arm reports the same closure at `:784` (re-located; the rule's code is unchanged this round) |
 | D2c returned values | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | the detach dropped in `record` (the returned record sharing the snapshot's message slices and result handles), and, as the handle assertion's own arm, only the result-handle slice copy dropped while the message copy stays | the full detach: `binding_test.go:897: a consumer replacing a result on the record it was returned moved the snapshot's own record:` (the snapshot's result shows the replacement `toolu_replaced`/`completed` where the read's own is `toolu_occurrence`/`errored`); the result-handle-only drop: `binding_test.go:901: a consumer replacing a result handle on the record it was returned moved the snapshot's own handles: [{occurrence:<nil> index:0}]` — the pre-fix assertion compared the returned handle against the snapshot slot it aliases, so it passed under this mutation; it now compares against the minted handle captured before the overwrite — measured both ways: with the pre-fix assertion (and its capture line) restored beside the same mutation the arm passes (rc=0), which is the finding, and with the settled assertion it is red |
+| D2c backing state | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` (the slot-write arm) | the per-record freeze dropped in `keepAll` (`message: message`, the bound record sharing its tool-result slice with the document) | `binding_test.go:919: a write into the binding's own record slot moved the snapshot's document:` (the snapshot carries the replacement `toolu_replaced`/`completed` where the read's own is `toolu_occurrence`/`errored`), beside the returned-copy arm red at `:933: a write through a returned snapshot copy moved the next snapshot:` when `snapshot` returns the backing document |
 | D2c returned token writes | the same test | the record query's slot read back through the shared occurrence token (`b.records[id.occurrence.index]`) instead of the handle's own index | `binding_test.go:893: the binding stopped answering the carrier's handle after a consumer wrote through the tokens it returned` (the token the returned record carries is the one the binding's own slot holds; a query that reads through it moves with the write) (re-located; the rule's code is unchanged this round) |
 | D2 conversion provenance | `TestContinueReportsTheReadsOwnProvenance` (`./internal/ccc`) | the successful read classified by the reader's success (`return conversation, "source", …`), and the empty provenance accepted as a source read | `continue_test.go:1039: the report's provenance = "source" beside fidelity "archive", want both to state the archive` with `:1046`/`:1050` the boundary hashed over the file the run never opened and `:1053` the comparison "unchanged" over it; the empty-provenance mutation: `:1067: a document whose fidelity states no provenance converted` |
 | D2 exact classification | the same test | the fidelity read with its padding trimmed (`strings.TrimSpace` reintroduced in `readForConversion`) | `continue_test.go:1083: a document whose fidelity pads its provenance converted: the classification must read the fidelity exactly, as the binding and the boundary checks do` |
@@ -747,6 +799,7 @@ membership as the read's own branch verdict states it. Everything the read does 
 | D2c keep-all keeps every record | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the early return placed before the record handles (a dialect this increment does not characterize minting none, the review head's shape) | `binding_test.go:686: a provider dialect this increment does not characterize kept 0 record(s), want the read's 2 (the pass keeps every record)` (re-located; the rule's code is unchanged this round) |
 | D2 declared limit | `TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory` | a rule keyed off the source's bytes instead of the read's records (a file-size threshold standing in for any out-of-read signal): `if conversation.Source.FileSize > 700 { … }` in `keepAll` | `binding_test.go:935: a read's binding holds no records: pruned 0, siblingless 3` (re-located; the rule's code is unchanged this round) |
 | D2-seam wiring | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | an empty binding at the production boundary (`route.Convert(sourceBinding{}, in)` in `convertWithBinding`) | `continue_test.go:2617: the binding handed to the writer does not characterize the Claude read` |
+| D2 writer surface | the compile boundary at `targets.go`'s route table; `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` observes the handed value | one conversion entry reverted to the concrete binding (`func convertToPiTarget(bound sourceBinding, …)`) | `targets.go:484: cannot use convertToPiTarget (value of type func(bound sourceBinding, in targetConvertInput) (convertedTarget, error)) as func(bound boundSource, in targetConvertInput) (convertedTarget, error) value in struct literal` (build rc=1; the restored build rc=0) |
 
 T2 and T3 are the discriminating pair the clause demands: two inputs whose **projected message graph is the
 same**, one parsed as a resolvable DAG and one through the reader's file-order fallback
@@ -963,7 +1016,7 @@ The changed paths this increment owns, in the shape the clause names them:
   files (`0009b-citations.tsv`, `0009b-probe/`).
 
 `git diff --numstat 20ff43f…` on the working tree at this record's refresh — the whole increment as it
-stands (committed through the round-7 fix, plus the round-8 and round-9 fix stages' edits, uncommitted by
+stands (committed through the round-7 fix, plus the round-8, round-9 and round-10 fix stages' edits, uncommitted by
 instruction); everything is tracked, so the new files appear as additions and the
 0009a archiving move as a rename, and this record's own row is its line count at measurement (after
 the operator's commit the same numbers come from `git diff --numstat 20ff43f <commit>`):
@@ -973,14 +1026,14 @@ the operator's commit the same numbers come from `git diff --numstat 20ff43f <co
 62	15	ccc/cmd/ccc/main.go
 233	0	ccc/cmd/ccc/selection_route_test.go
 1	0	ccc/internal/ccc/archive.go
-329	0	ccc/internal/ccc/binding.go
-970	0	ccc/internal/ccc/binding_test.go
+344	0	ccc/internal/ccc/binding.go
+998	0	ccc/internal/ccc/binding_test.go
 25	0	ccc/internal/ccc/claude_target.go
 29	3	ccc/internal/ccc/codex_target.go
 86	14	ccc/internal/ccc/continue.go
-164	0	ccc/internal/ccc/continue_test.go
+168	0	ccc/internal/ccc/continue_test.go
 25	0	ccc/internal/ccc/conversation.go
-1443	0	ccc/internal/ccc/keepall_compare_test.go
+1473	0	ccc/internal/ccc/keepall_compare_test.go
 28	0	ccc/internal/ccc/omp_target.go
 35	4	ccc/internal/ccc/opencode_target.go
 2	2	ccc/internal/ccc/pi_source_leaf.go
@@ -989,7 +1042,7 @@ the operator's commit the same numbers come from `git diff --numstat 20ff43f <co
 32	21	ccc/internal/ccc/route_shared.go
 72	0	ccc/internal/ccc/selection_gate.go
 161	0	ccc/internal/ccc/selection_gate_test.go
-25	125	ccc/internal/ccc/targets.go
+26	125	ccc/internal/ccc/targets.go
 88	0	docs/decisions/OPEN-QUESTIONS.md
 1	1	docs/evidence/0009a-citations.tsv
 3	1	docs/evidence/0009a-native-oracle-v3.md
@@ -997,7 +1050,7 @@ the operator's commit the same numbers come from `git diff --numstat 20ff43f <co
 94	0	docs/evidence/0009b-probe/after-tree-rerun.txt
 94	0	docs/evidence/0009b-probe/after-tree.txt
 94	0	docs/evidence/0009b-probe/before-20ff43f.txt
-1315	0	docs/evidence/0009b-source-binding.md
+1382	0	docs/evidence/0009b-source-binding.md
 139	16	docs/goals/0009b-source-binding.md
 2	2	docs/goals/README.md
 1	1	docs/goals/archive/0002-claude-to-codex-continuation.md
@@ -1289,6 +1342,19 @@ which moves between runs. The differing lines, verbatim (12-line runs; the round
 GATE: PASS
 ```
 
+Re-run at the round-10 fix stage (2026-12-04, the round the review at
+`d8c9d9aa8969dbdb6c4fe81a3245aa4342380a81` dispatched), on the settled tree — the two accepted findings
+applied, the Pi-family header's own identity kind, the `boundSource` writer surface and the per-record
+freeze, the receipts re-located and this refresh's edits in place — exit code `0`, `GATE: PASS`; every
+line of the round-8 transcript above repeats verbatim (same `gofmt` file count, same parity walk, same 24
+citation rows, same secrets scan), apart from the selftest's duration, which moves between runs. The
+differing line, verbatim (12-line run; the run's log is `/tmp/r10probe/gate-r10-final.log`):
+
+```
+  PASS     selftest    Ran 489 tests in 8.254s (rc=0)
+GATE: PASS
+```
+
 ## 7. What this increment does not establish, and what it discloses
 
 - **No target harness was driven.** This increment is offline by design: the selection flags are refused on
@@ -1306,8 +1372,9 @@ GATE: PASS
   round's per-finding receipts live in the stage report, and this record re-derives the numbers that round
   moved.
 - **Scratch is not evidence.** The before arm's worktree (`/tmp/ccc-0009b-before`) — holding the one-line
-  substituted probe (the round-8 file since this refresh) and nothing else this record depends on — the
-  round-7 probe outputs (`/tmp/ccc-0009b-probe7/`), the round-9 mutation logs and the 386 mirror program
+  substituted probe (the round-10 file since this refresh) and nothing else this record depends on — the
+  round-10 probe outputs and gate log (`/tmp/r10probe/`), the round-7 probe outputs
+  (`/tmp/ccc-0009b-probe7/`), the round-9 mutation logs and the 386 mirror program
   (`/tmp/ccc-0009b-mutations/r9/`), the round-8 mutation logs, patches and captured diffs
   (`/tmp/ccc-0009b-mutations/`, the stub `codex` in `/tmp/ccc-stub-bin/`), and the earlier rounds'
   mutation logs (`/tmp/mut/`, `/tmp/probe6/mut/`)

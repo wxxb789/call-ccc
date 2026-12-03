@@ -112,9 +112,13 @@ type keepAllSchema struct {
 
 func keepAllSchemas() map[string]keepAllSchema {
 	// The Pi-family writers share one entry, block and message vocabulary (pi_target.go's piEntry,
-	// piContentBlock and piMessage marshalling, which OMP writes too).
+	// piContentBlock and piMessage marshalling, which OMP writes too). The header line's own `id` names
+	// the session, not a tree entry (piSessionHeader), so it takes the session identity kind: a
+	// `parentId` spelled like the header id is dangling and must never resolve through it.
 	piFamily := keepAllSchema{
 		definitions: []keepAllJSONPattern{
+			{path: keepAllJSONPath{keepAllMember("id")}, identity: "session",
+				kindPath: keepAllJSONPath{keepAllMember("type")}, kindValue: piEntrySession},
 			{path: keepAllJSONPath{keepAllMember("id")}, identity: "entry"},
 			{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")}, identity: "call"},
 		},
@@ -984,6 +988,32 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 		`{"sessionId":"session-two","uuid":"root","parentUuid":"session-two"}`); err == nil {
 		t.Errorf("a dangling parent spelled like the run's own session id canonicalised as %s: a "+
 			"reference must not resolve through a definition of another identity kind", digest)
+	}
+	// The same cross-kind rule on the Pi family's own vocabulary: the header line names the session
+	// (pi_target.go's piSessionHeader), not a tree entry, so a `parentId` spelled like each run's own
+	// header id is a dangling reference. Under a schema that classifies every top-level `id` -- header
+	// included -- as an entry definition, both runs' dangling parents canonicalise through the header
+	// pair onto one alias and the changed reference certifies as unchanged -- the mutation this arm
+	// catches for both routes the family writes. The controls come first, so the refusal below is about
+	// the cross-kind spelling and not about parent references in general.
+	piRecords := func(headerID, entryID, parentID string) []byte {
+		return []byte(`{"type":"session","version":3,"id":"` + headerID + `","timestamp":"2026-05-05T10:00:00.000Z","cwd":"/work/project"}` + "\n" +
+			`{"type":"message","id":"` + entryID + `","parentId":"` + parentID + `","timestamp":"2026-05-05T10:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"start"}],"timestamp":1750000000000}}` + "\n")
+	}
+	for _, route := range []string{TargetPi, TargetOMP} {
+		if _, err := keepAllCanonicalForm(route, piRecords("session-one", "entry-one", "entry-one"),
+			piRecords("session-two", "entry-two", "entry-two")); err != nil {
+			t.Fatalf("%s: canonicalising the pair whose parent names each run's own minted tree entry: %v", route, err)
+		}
+		if _, err := keepAllCanonicalForm(route, piRecords("session-one", "entry-one", "carried-entry"),
+			piRecords("session-two", "entry-two", "carried-entry")); err != nil {
+			t.Fatalf("%s: canonicalising the pair whose parent names a recorded entry both runs agree on: %v", route, err)
+		}
+		if digest, err := keepAllCanonicalForm(route, piRecords("session-one", "entry-one", "session-one"),
+			piRecords("session-two", "entry-two", "session-two")); err == nil {
+			t.Errorf("%s: a dangling parent spelled like each run's own session header id canonicalised as "+
+				"%s: a reference must not resolve through a definition of another identity kind", route, digest)
+		}
 	}
 	// Both runs' references participate: the rerun supplies the minted correspondence and is
 	// canonicalised under it too, so a rerun whose child hangs off a different minted parent than the

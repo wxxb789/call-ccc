@@ -188,10 +188,11 @@ type targetRoute struct {
 	// harness's own answer was not asked.
 	DryRunWarnings func(facts targetFacts, probe harnessProbe) []string
 
-	// Convert is this route's conversion entry: the keep-all snapshot of the read's document
-	// (binding.go) is its whole input -- the writer lowers from bound.snapshot(), so no raw, mutable
-	// conversation reaches a writer, and the binding is the seam the selection increments lower from.
-	Convert func(bound sourceBinding, in targetConvertInput) (convertedTarget, error)
+	// Convert is this route's conversion entry: the keep-all pass's binding (binding.go) is its whole
+	// input -- the writer lowers from bound.snapshot() through the boundSource surface, whose every
+	// answer is detached from the binding's own state, so no raw, mutable conversation and no backing
+	// state reaches a writer -- and the binding is the seam the selection increments lower from.
+	Convert func(bound boundSource, in targetConvertInput) (convertedTarget, error)
 	Install func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error)
 	// StructureRoot is the directory inside a data directory that holds the target's sessions.
 	StructureRoot func(home string) string

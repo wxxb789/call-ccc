@@ -415,7 +415,7 @@ type piFamilyConversion struct {
 
 // convertToPiTarget is this route's conversion entry; the selection increment (0018) lowers from the
 // binding it is handed.
-func convertToPiTarget(bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+func convertToPiTarget(bound boundSource, in targetConvertInput) (convertedTarget, error) {
 	conv := bound.snapshot()
 	session, err := ConvertToPiSession(conv, PiTargetOptions{
 		CLIVersion:   in.CLIVersion,

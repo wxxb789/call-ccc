@@ -277,7 +277,7 @@ type OpenCodeTargetOptions struct {
 
 // convertToOpenCodeTarget is this route's conversion entry; the selection increment (0020) lowers from
 // the binding it is handed.
-func convertToOpenCodeTarget(bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+func convertToOpenCodeTarget(bound boundSource, in targetConvertInput) (convertedTarget, error) {
 	conv := bound.snapshot()
 	session, err := ConvertToOpenCodeSession(conv, OpenCodeTargetOptions{
 		CLIVersion:     in.CLIVersion,

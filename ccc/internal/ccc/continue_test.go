@@ -2606,8 +2606,12 @@ func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 	}
 	inner := route.Convert
 	var handed sourceBinding
-	route.Convert = func(bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
-		handed = bound
+	route.Convert = func(bound boundSource, in targetConvertInput) (convertedTarget, error) {
+		concrete, ok := bound.(sourceBinding)
+		if !ok {
+			t.Fatalf("the writer was handed %T, not the keep-all pass's own binding", bound)
+		}
+		handed = concrete
 		conversation.Messages[1].Content = "an edit after the keep-all pass"
 		conversation.Messages[1].Dialogue = "an edit after the keep-all pass"
 		return inner(bound, in)
