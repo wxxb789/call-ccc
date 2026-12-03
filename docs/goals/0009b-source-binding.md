@@ -40,10 +40,17 @@ its own route increment characterizes it.
   carried once: the occurrence identity a record names, a result's link to a call through that call's own
   recorded id, the lifecycle state a result's own status field states, and the active-line membership that
   follows from named parent links **together with the branch selection the read performed**. Membership is
-  established only where the read resolved which branch is the active line; where the read fell back to a
-  linear chain (`parseLinear`, taken on a multi-root or unresolvable-parent DAG), the membership of the
-  records that fallback ordered is `unestablished`, and the case is pinned with a fixture carrying **two
-  visible branch tips**. Every fact the read does **not** establish is carried as
+  established only where the read resolved which branch is the active line, and it is pinned by two arms: a
+  **resolvable-DAG arm** (exactly one root, every parent resolving) asserting the real prompt is on the
+  selected line and the synthetic derived row's membership is `unestablished`; and a **fallback arm** — a
+  transcript whose roots do not resolve, so the read takes `parseLinear`
+  (`agentsview/internal/parser/claude.go:1721`) — where every record the fallback ordered is `unestablished`.
+  The IDE-context fixture above is evidence for the **identity** clause only; on its own it cannot show the
+  active-line rule, because its missing parent already forces the fallback. Where the inherited provider
+  **joins** several transcripts for one sub-agent (`claude_provider.go:326`), the head's linearity verdict is
+  **not** extended to the appended members: `claude_subagent_continuation.go:195` retains the head's verdict
+  and `:259` appends companion rows without their own, so joined records are `unestablished` as to membership
+  unless the authoritative read supplies the verdict per member. Every fact the read does **not** establish is carried as
   *unknown*/*unestablished* and may not be upgraded anywhere downstream: an id-less event, an ambiguous or
   duplicated id, a parent a reader projected through a visible-ancestor rule, an archived summary with no
   recorded outcome, and a statusless carrier row a parser emits for pairing. **A recorded identity is not the
