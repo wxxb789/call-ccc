@@ -177,9 +177,11 @@ func TestBindingCarriesAnIdlessResultAsUnknownNeverGuessed(t *testing.T) {
 // TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes pins the lifecycle answers, per occurrence:
 // what the read established for each call before any cut — the last recorded outcome deciding, the
 // archive's derived summary counting as the outcome only where the read pairs no result event with the
-// call, and the two not-established shapes (progress alone, no evidence at all) kept apart — and whether
-// each recorded result's own status states an outcome rather than the progress a read streams while a
-// call is still executing.
+// call, an error word with no later outcome deciding `failed`, a word the vocabulary cannot classify (a
+// refusal like `denied`) carried as not-established rather than guessed into a family, and the
+// not-established shapes kept apart (progress alone is in-progress; a third-meaning word and no evidence
+// at all are unknown) — and whether each recorded result's own status states an outcome rather than the
+// progress a read streams while a call is still executing.
 func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 	call := func(uuid string, second int) Message {
 		message := bindingAssistant(0, "call", uuid, "", second)
@@ -204,6 +206,9 @@ func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 		call("e", 9), result("e", "cancelled", 10),
 		summary("f", 11),
 		summary("g", 12), result("g", "running", 13),
+		call("h", 14), result("h", "errored", 15),
+		call("i", 16), result("i", "denied", 17),
+		call("j", 18), result("j", "", 19),
 	}
 	binding := bindSource(messages, "claude")
 	for place, want := range map[resultOccurrence]bool{
@@ -214,6 +219,9 @@ func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 		{message: 7, result: 0}:  false,
 		{message: 10, result: 0}: true,
 		{message: 13, result: 0}: false,
+		{message: 15, result: 0}: true,
+		{message: 17, result: 0}: true,
+		{message: 19, result: 0}: true,
 	} {
 		answer, ok := binding.resultAnswer(place)
 		if !ok {
@@ -232,6 +240,9 @@ func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 		"e": callFinalityInterrupted,
 		"f": callFinalityCompleted,
 		"g": callFinalityInProgress,
+		"h": callFinalityFailed,
+		"i": callFinalityUnknown,
+		"j": callFinalityCompleted,
 	} {
 		var place callOccurrence
 		found := false

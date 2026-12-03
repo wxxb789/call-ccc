@@ -282,16 +282,22 @@ func bindFinalities(messages []Message, binding *SourceBinding) {
 
 // finalityOfStatus maps one recorded result's own status word onto the finality vocabulary. The words
 // are the inherited readers' own: a word naming an error is a failure, a word naming a cancellation is
-// an interruption, and every other word -- `completed`, a provider's own word, or no status at all -- is
-// a completion.
+// an interruption, and `completed` and no status word at all -- a result the readers record with no error
+// marker, Claude's `is_error` absent or false and the Codex `function_call_output` among them -- are
+// completions. Any other word -- a refusal like Poolside's `denied`, a provider's own word -- names an
+// outcome this build cannot classify; it is carried as the read's not-established answer rather than
+// guessed into a family, and a target's own completed mapping for such a word belongs to its lowering
+// (0009d), not to the read's materialised fact.
 func finalityOfStatus(status string) callFinality {
 	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "completed", "":
+		return callFinalityCompleted
 	case "errored", "error", "failed", "failure":
 		return callFinalityFailed
 	case "interrupted", "cancelled", "canceled", "aborted":
 		return callFinalityInterrupted
 	default:
-		return callFinalityCompleted
+		return callFinalityUnknown
 	}
 }
 

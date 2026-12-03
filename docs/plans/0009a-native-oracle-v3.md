@@ -1,6 +1,6 @@
 # Plan — 0009a — Freeze the Codex container fact (re-cut v3, reduced)
 
-Contract: [`docs/goals/0009a-native-oracle.md`](../goals/0009a-native-oracle.md).
+Contract: [`docs/goals/archive/0009a-native-oracle.md`](../goals/archive/0009a-native-oracle.md).
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).
 
