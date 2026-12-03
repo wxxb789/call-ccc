@@ -36,7 +36,9 @@ cross-family consults converged (`proposals/0009-consult-2-gpt62.md`, `…-carbo
 | **A2-4** | **Codex lowering + native acceptance** — the writer lowers each closed unit locally, validated by this increment's own read-back (the frozen 0009a baseline protects the **unflagged** path and takes no installed artifact) | `codex_target.go` is a stateless local homomorphism from closed units to Codex records, and Codex really opens the intended artifact | `internal/ccc/codex_target.go`, `codex_install.go`, `cmd/ccc/main.go` |
 
 **Carried through all four:** the unflagged baseline stays a separate regression obligation; the flags are not
-exposed before A2-4; `--select`/`--strict-selection` remain refused by name on every pair but the reference one.
+exposed before A2-4 — refused by name on **every** pair until then, with the reference pair's refusal naming
+that the capability arrives at A2-4 (clarified by the A2-2 re-cut, 2026-12-03: 0009d's own Bounds state that
+the flags are exposed at that increment, so A2-2 accepts nothing and filters nothing).
 
 ## The instrument change (both consults; operator-owned, reported not asked)
 
@@ -103,16 +105,21 @@ what the read can establish, and never add another per-dialect inference.** Doss
 and the claim→verdict→evidence adjudication: `~/claw/tasks/2026-12-03/call-ccc-0009b/consult/`.
 
 What lands as A2-2 now: the read→binding seam with an **established-only** contract scoped to the
-characterized source (the Claude Code transcript), the refusal surface for the five routes with both help
-surfaces stating exactly what the build does, and route isolation — with the positional cache retired and the
-unflagged writer's line-walk named as a separate concept. What does **not** land anywhere in 0009: the
+characterized source (the Claude Code transcript), the refusal surface for the five routes — **refused by name
+on every pair, including the reference one**, with both help surfaces stating that this build performs no
+selection and naming where the capability arrives — and route isolation, with the positional cache retired and
+the unflagged writer's line-walk named as a separate concept. Two contract points the re-cut settled, because
+the first attempt's papers disagreed with each other: the flag rollout (0009d's Bounds expose the flags, so
+A2-2 accepts nothing; `cmd/ccc/main.go`'s refusal surface is frozen here while 0009d adds the acceptance
+surface its contract names) and the review-bound readings. What does **not** land anywhere in 0009: the
 per-dialect inferences (they are answered by the contract's `unestablished` state, and the dialects get their
 own goals in 0018–0021). One harness item rides the increment rather than being applied by hand: the
-`AGENTS.md` review-bound clause is re-measured against the instrument, because **both of its raw readings fire
-on this series' own converged histories** — "findings fail to decrease strictly" would have blocked `pr9` at
-round 4 of 13 (counts `8 → 7 → 4 → 4 → …`), and a candidate mechanical replacement (a finding on a line the
-previous fix round added, with or without the count conjunction) was measured over all 124 recorded rounds and
-rejected: it fires on `pr7`, `pr8`, `pr9` and `pr12` too
+`AGENTS.md` review-bound clause is synced to the instrument, because **both of its raw readings fire on this
+series' own landed histories** — "findings fail to decrease strictly" would have blocked `pr9` at round 4 of 13
+(counts `8 → 7 → 4 → 4 → 2 → 2 → 2 → 2 → 3 → …`, a rise at round 9) and PR #9 merged on 2026-11-19 — and a
+candidate mechanical replacement (a finding on a line the previous fix round added) was measured over all 124
+recorded rounds and rejected: on production paths conjoined with "the count did not strictly decrease" it fires
+on `pr7`, `pr8`, `pr9` and `pr12`; a two-hit threshold narrows it to `pr7` and `pr9`
 (`probes/self-excitation-probe.py` and its output). The class-level signal is semantic and stays with the
 operator, who decides it on a cross-family consult; what stops a stalled loop mechanically is `gdd`'s
 per-stage cap plus the instrument's churn, severity and oracle rules.

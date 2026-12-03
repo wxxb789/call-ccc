@@ -28,11 +28,12 @@ its own route increment characterizes it.
 
 ## Done when
 
-- **D1 — Keep-all is byte-identical.** A keep-all selection produces the same target bytes as the
-  unflagged conversion, on every route, proven by a before/after probe (D4 of 0009, inherited). The
-  comparison must be **structural**: canonicalising the minted identifiers one-to-one and preserving the
-  references between them, so that changing a parent edge in a synthetic target turns the comparison red.
-  A normalisation that maps two different parent edges to the same bytes does not establish this clause.
+- **D1 — Keep-all is byte-identical.** The keep-all pass the engine runs today (the path every conversion
+  takes, and the pass a later selection narrows) produces the same target bytes as the unflagged conversion,
+  on every route, proven by a before/after probe (D4 of 0009, inherited). The comparison must be
+  **structural**: canonicalising the minted identifiers one-to-one and preserving the references between
+  them, so that changing a parent edge in a synthetic target turns the comparison red. A normalisation that
+  maps two different parent edges to the same bytes does not establish this clause.
 - **D2 — The binding carries only what the read established.** For the source whose semantics this
   increment characterizes — the **Claude Code transcript** — every cross-record fact the read states is
   carried once: the occurrence identity a record names, a result's link to a call through that call's own
@@ -51,15 +52,21 @@ its own route increment characterizes it.
   exported, mutable messages; a writer answers over the document it was handed, or rebinding is explicit.
   There must be no reachable path where mutating the document after a read panics a writer or applies stale
   membership decisions.
-- **D3 — The flags are refused on every other pair before the source is opened**, asserted as **zero reader
-  calls** and pinned before configuration load (a configuration that cannot be read must not mask the named
-  refusal). On the reference pair the request is accepted under the keep-all pass — the decomposition
-  exempts that pair from refusal — and **both help surfaces must state precisely what this build does**:
-  that the specification is recorded and disclosed, and that nothing is filtered in this build. Both
-  surfaces are pinned by tests.
+- **D3 — The flags are refused by name on every pair, before the source is opened.** Including the
+  reference pair: the selection capability arrives with **0009d**, whose own Bounds state that the flags are
+  exposed at that increment, so this build accepts nothing and filters nothing. The refusal happens **before
+  the source is opened and before configuration is loaded** (a configuration that cannot be read must not
+  mask the named refusal), is asserted as **zero reader calls**, and the reference pair's refusal names the
+  increment that adds the capability. Both help surfaces must state that this build performs no selection and
+  name where the capability arrives; neither may promise filtering the build does not do. The refusals and
+  both surfaces are pinned by tests, and the refusal matrix is driven from the route table rather than
+  hand-enumerated.
 - **D4 — Route isolation is provable from the file list:** this increment's changed paths include
-  `targets.go`, `route_shared.go`, `cmd/ccc/main.go` and the three non-reference targets, and no later
-  increment of goal 0009 may touch them.
+  `targets.go`, `route_shared.go`, the three non-reference targets and `cmd/ccc/main.go`, and no later
+  increment of goal 0009 may touch the route table or those three writers. `cmd/ccc/main.go` is the one
+  shared file: this increment freezes its **route-gating and refusal surface**, while 0009d adds the
+  selection acceptance surface its own contract names — a later diff touching that file must be the
+  acceptance surface and nothing else.
 
 ## Declared limits (not defects, never re-reviewed)
 
@@ -80,9 +87,10 @@ its own route increment characterizes it.
    source this increment characterizes;
 2. the **named-and-separate** status of the unflagged writer's line-walk;
 3. the **review-bound rule re-measured** (see the plan): the raw readings it states — ">25 % of the whole
-   reviewed diff" and "findings fail to decrease strictly" — are retired, because they fire on this series'
-   own converged histories, and what is measured instead is the instrument's records; the class-level signal
-   that decides a stalled loop is semantic and stays with the operator.
+   reviewed diff" and "findings fail to decrease strictly" — are measured to fire on this series' own landed
+   histories, and what is measured instead is the instrument's records; the class-level signal that decides a
+   stalled loop is semantic and stays with the operator. Writing this into the control file **is** the sync:
+   until it lands, `AGENTS.md:293` and the conductor can disagree about whether a round should stop.
 
 ## Non-scope
 

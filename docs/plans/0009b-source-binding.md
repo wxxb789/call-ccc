@@ -62,24 +62,33 @@ conjoined with executable churn; or the oracle lock — a round that moves a gat
 production code) and on the absolute review budget; a trip is an **abstraction-boundary failure to report**,
 never a budget to raise.
 
-The clause's two raw readings were re-measured against this series' own recorded histories and **retired**:
+The clause's two raw readings were re-measured against this series' own recorded histories:
 
 - "the reviewed diff grows more than 25 % in a fix round" fires on a round that only checks in the evidence a
   reviewer asked for (0009b round 2 grew +78.0 % on whole-diff bytes while its production surface grew a few
   KiB — the instrument measures the executable surface for exactly this reason).
-- "findings fail to decrease strictly" fires on histories that converged clean: `pr9`'s counts run
-  `8 → 7 → 4 → 4 → 2 → 2 → …` and it reached a clean round 13, so the clause read literally would have blocked
-  it at round 4, and `pr4`/`pr20` show the same shape.
+- "findings fail to decrease strictly" fires on histories that landed: `pr9`'s counts run
+  `8 → 7 → 4 → 4 → 2 → 2 → 2 → 2 → 3 → 2 → 2 → 2 → 2` across its 13 recorded rounds (a *rise* at round 9) and
+  PR #9 merged on 2026-11-19; `pr4` and `pr20` show the same shape. Read literally, the clause would have
+  blocked `pr9` at round 4.
 
-A candidate mechanical replacement — *a round N finding that names a line the immediately preceding fix round
-added* ("self-excitation"), optionally conjoined with "the finding count did not strictly decrease" — was
-measured over all 124 recorded rounds on disk (`~/claw/tasks/2026-11-14/call-ccc/probes/self-excitation-probe.py`,
-output beside it): **every variant fires on histories that converged** (production-only variant: `pr7`,
-`pr8`, `pr9`, `pr12`; with the count conjunction: `pr7`, `pr9`), so it is not added as a breaker. The
-class-level question — is the fix operator retiring *classes* or re-siting them? — is semantic, and it stays
-with the operator, decided on a cross-family consult (the two 0009b consults are the worked example) and
-executed as a re-cut. What stops a stalled loop mechanically is what stopped this one: `gdd`'s per-stage cap,
+A candidate mechanical replacement — *a round N finding that names a (path, line) the immediately preceding fix
+round added* ("self-excitation") — was measured over all 124 recorded rounds on disk
+(`~/claw/tasks/2026-11-14/call-ccc/probes/self-excitation-probe.py`; the run's output is
+`probes/self-excitation-probe-output.txt`). **Every variant fires on histories that landed**: on production
+paths conjoined with "the finding count did not strictly decrease" it fires on `pr7`, `pr8`, `pr9` and `pr12`;
+adding a two-hit threshold narrows that to `pr7` and `pr9` (and keeps the pathology, `pr25`). It is therefore
+not added as a breaker, and the class-level question — is the fix operator retiring *classes* or re-siting
+them? — is semantic: it stays with the operator, decided on a cross-family consult (the two 0009b consults are
+the worked example) and executed as a re-cut. What stops a stalled loop mechanically is `gdd`'s per-stage cap,
 which blocks and asks what would change the outcome, plus the instrument's churn, severity and oracle rules.
+
+**Pending, not retired:** `AGENTS.md:293` still states the old readings (bare 25 %, the finding-count trend,
+six ordinary rounds) while the conductor applies the instrument's thresholds. This re-cut is the change that
+syncs them, and the sync lands with the increment that implements it — its lane owns `AGENTS.md`, and the rules
+to write are listed in the goal file. Until that lands, the control file and the conductor can disagree about
+whether a round should stop; the conductor's thresholds are the operative ones, and this paragraph is the
+record of the pending change.
 
 ## Where the implementation departed from this plan
 
