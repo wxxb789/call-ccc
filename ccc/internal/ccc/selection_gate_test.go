@@ -63,14 +63,51 @@ func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
 					referencePair := ref.Provider == claudeCodeProvider && target == TargetCodex
 					if referencePair {
 						if !strings.Contains(err.Error(), "0009d") || !strings.Contains(err.Error(), "reference pair") {
-							t.Errorf("the reference pair's refusal does not say it includes the reference pair "+
-								"and name 0009d: %q", err)
+							t.Errorf("the reference pair's refusal does not name the reference pair and "+
+								"0009d: %q", err)
 						}
-					} else if !strings.Contains(err.Error(), ref.Provider) {
-						t.Errorf("the refusal for %s→%s does not name the source it read: %q", ref.Provider, target, err)
+						if !strings.Contains(err.Error(), ") itself included") {
+							t.Errorf("the reference pair's refusal is not the reference-specific diagnostic "+
+								"(the marker `) itself included` is absent): %q", err)
+						}
+						if strings.Contains(err.Error(), "(this run reads ") {
+							t.Errorf("the reference pair's refusal answered with the generic diagnostic: %q", err)
+						}
+					} else {
+						if !strings.Contains(err.Error(), ref.Provider) {
+							t.Errorf("the refusal for %s→%s does not name the source it read: %q", ref.Provider, target, err)
+						}
+						if !strings.Contains(err.Error(), "(this run reads ") {
+							t.Errorf("the refusal for %s→%s is not the generic diagnostic (the marker `(this "+
+								"run reads ` is absent): %q", ref.Provider, target, err)
+						}
+						if strings.Contains(err.Error(), ") itself included") {
+							t.Errorf("the refusal for %s→%s answered with the reference-specific diagnostic: %q",
+								ref.Provider, target, err)
+						}
 					}
 				})
 			}
+		}
+	}
+}
+
+// TestTheRouteTablePinsTheReferencePair designates the reference pair once, where the refusals read it:
+// the Codex route carries the Claude source label as its reference, every other route carries none. A
+// test that read only the diagnostics' shared wording stayed green when this designation was cleared or
+// moved; this one turns red on either.
+func TestTheRouteTablePinsTheReferencePair(t *testing.T) {
+	for _, target := range Targets() {
+		route, err := targetRouteFor(target)
+		if err != nil {
+			t.Fatalf("resolving the %s route: %v", target, err)
+		}
+		want := ""
+		if target == TargetCodex {
+			want = claudeCodeProvider
+		}
+		if route.ReferenceSource != want {
+			t.Errorf("the %s route's reference source = %q, want %q", target, route.ReferenceSource, want)
 		}
 	}
 }

@@ -3177,3 +3177,31 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   pre-stage tree is `e9bbeb9`, and the apply stage's hunks are the only uncommitted changes.
 - **Settled by:** the operator confirming the intended set and why the superseded answer was copied into
   the findings file; either set's disposition can then be re-run.
+
+## Q-0009b-04 — Does the binding owe a source-level uniqueness answer a read cannot state?
+
+- **Status:** settled (default taken by the review-round-4 fix stage, 2026-12-03, on a measured proof)
+- **Question:** the round-3 review demands that "a UUID made unique by branch pruning" stay
+  `unestablished` — the read's branch walk supersedes a same-uuid retry sibling, so the document holds one
+  record where the source file holds two, and `keepAll`'s uniqueness count reads the document. Can the
+  binding detect that, or must it leave identity unknown where the read cannot supply an answer?
+- **Options:** (a) add a ccc-side rule that inspects the source's bytes, the dropped-sibling shape, or any
+  other out-of-read signal; (b) **answer only over the records the read surfaced** and declare a
+  file-level uniqueness answer a limit whose replacement is the carried reader exposing its entry
+  inventory (an upstream change with its own parity procedure); (c) demote every identity answer to
+  `unestablished` (which no read can avoid: a chunk merge and a lineage trim drop records too).
+- **Default taken:** (b), on the measurement that decides the options: the pruned input and a transcript
+  that never held the sibling produce **message-for-message identical reads** (asserted by
+  `TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory`), so no deterministic rule over
+  the read can separate them; (a) is the per-dialect heuristic the contract forbids and (c) would
+  contradict T2/T2b/T6 and the operator's established-only scope. The limit is written into the goal
+  file's declared-limits section, the plan's departure record and the binding's own contract text; the
+  sibling class the read *can* state (a replacement that repeats a recorded uuid, an equal-valued result in
+  another record) is closed by the record-occurrence binding and pinned by mutations.
+- **Reversal:** land the upstream read that exposes the read's entry inventory (or any authoritative
+  per-uuid occurrence count); the pinned pair then flips exactly as its replacement condition states —
+  the pruned arm's identity becomes `unestablished` while the other arm keeps it.
+- **Settled by:** the round-3 finding's own measurement, the contract's declared-limit doctrine ("facts the
+  source never recorded cannot be established by `ccc`; `unestablished` is the complete answer"), and the
+  operator's second consult on this increment (2026-12-03 21:47), which lists duplicate-UUID/branch-pruning
+  shapes among the residuals to declare as limits rather than to keep re-siting as binding defects.

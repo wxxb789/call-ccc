@@ -34,5 +34,7 @@ T6	TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses	./internal/ccc	D2 
 T7a	TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened	./cmd/ccc	D3/T7 — the refusal matrix over every accepted source × every target
 T7b	TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad	./cmd/ccc	D3 — a configuration that cannot load cannot mask the refusal
 T7c	TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead	./internal/ccc	D3 — the core refuses before any read, reference diagnostic names 0009d
+T7d	TestTheRouteTablePinsTheReferencePair	./internal/ccc	D3/T7 — the route table's reference-pair designation: clearing it or moving it onto another target turns this and both refusal matrices red
 T8	TestSelectionIsStatedOnBothHelpSurfaces	./cmd/ccc	T8 — both help surfaces state no selection and name 0009d
-T9	TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache	./internal/ccc	D2c/T9 — facts bound to source occurrences; a replacement row and a reduced document answer unestablished, no panic
+T9	TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache	./internal/ccc	D2c/T9 — facts bound to source occurrences; a replacement row (fresh uuid, repeated uuid) and an equal-valued result in another record answer unestablished, no panic
+D2-limit	TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory	./internal/ccc	D2 declared limit — the two indistinguishable reads (branch-pruned retry sibling vs siblingless transcript) answer alike; the file-level uniqueness answer's replacement condition is pinned, not assumed

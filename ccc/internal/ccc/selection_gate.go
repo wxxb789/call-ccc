@@ -39,6 +39,9 @@ func CheckSelectionRequest(opts ContinueOptions) error {
 // a presence spelled empty or false included (the flag's presence is the request), and the reference
 // pair's diagnostic says that this build refuses the flags on the reference pair too -- so no reader of
 // the refusal can take the flag for accepted-and-ignored on the one pair the capability is coming to.
+// The two diagnostics are exclusive by construction (`) itself included` names the reference pair; `this
+// run reads` names any other invocation), so a test can tell which branch answered and clearing or
+// moving the route table's designation cannot leave the refusals green.
 func selectionRefusal(route targetRoute, ref Ref, opts ContinueOptions) error {
 	var supplied []string
 	if opts.Selection != nil {
@@ -51,8 +54,8 @@ func selectionRefusal(route targetRoute, ref Ref, opts ContinueOptions) error {
 	reference := fmt.Sprintf("%s:… --to %s", claudeCodeProvider, TargetCodex)
 	if route.ReferenceSource != "" && strings.EqualFold(strings.TrimSpace(ref.Provider), route.ReferenceSource) {
 		return fmt.Errorf("%w: %s is refused by name on every pair in this build, the reference pair (%s) "+
-			"included: the selection capability arrives with goal 0009d (selection and closure), whose "+
-			"Bounds expose the flags; this build accepts nothing and filters nothing",
+			"itself included: the selection capability arrives with goal 0009d (selection and closure), "+
+			"whose Bounds expose the flags; this build accepts nothing and filters nothing",
 			ErrSelectionUnsupported, named, reference)
 	}
 	return fmt.Errorf("%w: %s is refused by name on every pair in this build (this run reads %q and "+

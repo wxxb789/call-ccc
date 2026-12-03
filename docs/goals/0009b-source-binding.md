@@ -103,6 +103,15 @@ its own route increment characterizes it.
   projected parent edge, an id-less event — **cannot be established by `ccc`**. Carrying them as
   `unknown`/`unestablished` is the complete answer here; a later increment may only establish them by
   characterizing the dialect that dropped them, in its own goal.
+- Records the read itself did not surface — a same-uuid retry sibling the branch walk superseded, a record
+  a chunk merge collapsed, a replayed prefix a lineage trim dropped — are outside what any ccc-side rule can
+  see, and no heuristic may reconstruct them: the binding's identity rule is exactly **over the records the
+  read surfaced** (a uuid two surfaced records name establishes nothing), and whether the source's own lines
+  hold further records naming it is a question only the carried reader can answer by exposing its entry
+  inventory. That is a declared limit with its replacement condition, and the boundary is pinned as a pair
+  of reads that are asserted identical
+  (`TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory`): when the authoritative read
+  lands, the pruned arm's identity must become `unestablished` while the other arm keeps it.
 - The higher-level property the umbrella contract states (`No target writer and no read-back verifier may
   infer a cross-record fact from the reduced stream`) is enforced by inspection and review until 0009c's
   closure makes it structural.

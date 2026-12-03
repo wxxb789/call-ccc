@@ -142,6 +142,22 @@ func TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened(t *testing.T
 							t.Errorf("the reference pair's refusal does not say it refuses the reference pair "+
 								"too: %q", stderr)
 						}
+						if !strings.Contains(stderr, ") itself included") {
+							t.Errorf("the reference pair's refusal is not the reference-specific diagnostic "+
+								"(the marker `) itself included` is absent): %q", stderr)
+						}
+						if strings.Contains(stderr, "(this run reads ") {
+							t.Errorf("the reference pair's refusal answered with the generic diagnostic: %q", stderr)
+						}
+					} else {
+						if !strings.Contains(stderr, "(this run reads ") {
+							t.Errorf("the refusal for %s→%s is not the generic diagnostic (the marker `(this run "+
+								"reads ` is absent): %q", source, target, stderr)
+						}
+						if strings.Contains(stderr, ") itself included") {
+							t.Errorf("the refusal for %s→%s answered with the reference-specific diagnostic: %q",
+								source, target, stderr)
+						}
 					}
 				})
 			}

@@ -1,6 +1,7 @@
 package ccc
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -68,14 +69,28 @@ func keepAllIdentifierKey(name string) bool {
 	return strings.HasSuffix(normalized, "id")
 }
 
+// keepAllReferenceKey answers whether one identifier slot names a parent edge rather than an identity
+// of its own: a `parent…` slot (parentUuid, parentId, parent_id) points at a record defined elsewhere.
+// A reference value that differs between the two runs is no proof of a fresh mint: two conversions that
+// each wrote a *different dangling* parent would otherwise canonicalise alike, hiding exactly the
+// parent-edge change the comparison exists to catch. A reference is therefore never minted as an alias
+// of its own; it is rewritten only by matching an alias a definition elsewhere minted.
+func keepAllReferenceKey(name string) bool {
+	normalized := strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(name))
+	return strings.HasPrefix(normalized, "parent")
+}
+
 // keepAllCanonicalForm answers the structural form of one route's target bytes against a second
-// conversion of the same input: a string in an identifier slot (keepAllIdentifierKey) that differs
-// between the two runs is an identifier the writer minted fresh (a turn identity, a session id, …) and
-// is replaced, definition and every occurrence, by a positional alias assigned in first-appearance
-// order. Every value the two runs agree on -- the probe's fixed provider/model names, the source's own
-// recorded ids, a parent edge naming a stable record -- stays verbatim, so changing one changes the
-// form; the comparison normalises only writer-minted values, one-to-one, never a value the arms are
-// supposed to agree on. An alias is reserved out of the preserved values' namespace
+// conversion of the same input: a string in an identifier slot that defines an identity
+// (keepAllIdentifierKey, not keepAllReferenceKey) and differs between the two runs is an identifier the
+// writer minted fresh (a turn identity, a session id, …) and is replaced, at every occurrence as a
+// whole string, by a positional alias assigned in first-appearance order. Every value
+// the two runs agree on -- the probe's fixed provider/model names, the source's own recorded ids, a
+// parent edge naming a stable record -- stays verbatim, so changing one changes the form; a differing
+// value in a parent-reference slot mints nothing and travels verbatim unless it references a minted
+// definition, and a dangling reference that differed between two runs is therefore a form difference
+// rather than an alias. The comparison normalises only writer-minted values, one-to-one, never a value
+// the arms are supposed to agree on. An alias is reserved out of the preserved values' namespace
 // (keepAllReserveAliases), so a preserved string that merely spells an alias is not rewritten into one.
 func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 	values, err := keepAllTargetValues(route, data)
@@ -102,9 +117,12 @@ func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 
 // keepAllCollectMintedIdentifiers walks the two conversions of one input in parallel -- array by
 // index, object by sorted key -- and records, in first-appearance order, every identifier the writer
-// minted: a non-empty string in an identifier slot that differs between the runs. A position whose
-// counterpart the rerun does not hold (a structural difference between two runs of one input) is read
-// conservatively as differing, which turns the two arms' forms apart rather than hiding the difference.
+// minted: a non-empty string in an identifier slot that defines one (keepAllIdentifierKey and not
+// keepAllReferenceKey) and differs between the runs. A position whose counterpart the rerun does not
+// hold (a structural difference between two runs of one input) is read conservatively as differing,
+// which turns the two arms' forms apart rather than hiding the difference. A differing value in a
+// reference slot mints nothing: it is a parent edge, and whether it references a minted definition is
+// decided by the alias lookup at rewrite time, never by the value's own difference.
 func keepAllCollectMintedIdentifiers(values, again []any, aliases map[string]string) {
 	for index, value := range values {
 		var counterpart any
@@ -130,7 +148,7 @@ func keepAllCollectMintedValue(value, counterpart any, aliases map[string]string
 		mirrored, _ := counterpart.(map[string]any)
 		for _, key := range sortedStringKeys(typed) {
 			member := typed[key]
-			if keepAllIdentifierKey(key) {
+			if keepAllIdentifierKey(key) && !keepAllReferenceKey(key) {
 				if text, ok := member.(string); ok && text != "" {
 					if other, ok := mirrored[key].(string); !ok || other != text {
 						if _, seen := aliases[text]; !seen {
@@ -214,11 +232,19 @@ func keepAllRewriteIdentifiers(value any, aliases map[string]string) any {
 }
 
 // keepAllTargetValues decodes one route's target bytes: a JSONL transcript as its lines, and the
-// OpenCode import document as one document (it is one JSON object, not a line per record).
+// OpenCode import document as one document (it is one JSON object, not a line per record). Numbers are
+// decoded as their own literals (json.Decoder.UseNumber): decoding into float64 would round two
+// distinct large integers of equal byte length onto one value, and a changed raw tool argument would
+// then canonicalise -- and digest -- as unchanged.
 func keepAllTargetValues(route string, data []byte) ([]any, error) {
+	decode := func(value any, input []byte) error {
+		decoder := json.NewDecoder(bytes.NewReader(input))
+		decoder.UseNumber()
+		return decoder.Decode(value)
+	}
 	if route == TargetOpenCode {
 		var document any
-		if err := json.Unmarshal(data, &document); err != nil {
+		if err := decode(&document, data); err != nil {
 			return nil, fmt.Errorf("the OpenCode document is not JSON: %w", err)
 		}
 		return []any{document}, nil
@@ -229,7 +255,7 @@ func keepAllTargetValues(route string, data []byte) ([]any, error) {
 			continue
 		}
 		var value any
-		if err := json.Unmarshal([]byte(line), &value); err != nil {
+		if err := decode(&value, []byte(line)); err != nil {
 			return nil, fmt.Errorf("line %d is not JSON: %w", lineIndex+1, err)
 		}
 		values = append(values, value)
@@ -432,11 +458,13 @@ func TestKeepAllConversionsMatchTheBeforeArmReceipts(t *testing.T) {
 }
 
 // TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities pins the comparator the receipts rest
-// on: a changed parent edge, a changed dangling parent and a changed stable value -- the probe's fixed
-// provider name, which travels under an identifier-ish key -- each turn the canonical form different,
-// while two conversions of one unchanged document, fresh minted identities in each, canonicalise
-// alike. A comparator that aliased every value under an identifier key, or that sourced aliases from
-// references instead of definitions, would keep one of the change arms equal and fail its check.
+// on: a changed parent edge, a changed dangling parent (stable within a pair of runs and differing
+// between them), a changed stable value -- the probe's fixed provider name, which travels under an
+// identifier-ish key -- and a one-digit change in a large integer tool argument each turn the canonical
+// form different, while two conversions of one unchanged document, fresh minted identities in each,
+// canonicalise alike. A comparator that aliased every value under an identifier key, that minted
+// aliases from parent references as if they were definitions, or that decoded numbers as float64 would
+// keep one of the change arms equal and fail its check.
 func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) {
 	source := func(parent string) Conversation {
 		return Conversation{
@@ -510,6 +538,47 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 	if viaFirstGhost == viaSecondGhost {
 		t.Errorf("the canonical form is identical across a changed dangling reference (%s): a value no "+
 			"definition backs must stay verbatim", viaFirstGhost)
+	}
+	// A parent reference that differs between the two runs of one conversion is a form difference too:
+	// it must not mint an alias of its own, or two conversions that each wrote a different dangling
+	// parent -- and two that assigned a minted edge to a fresh value -- would canonicalise alike and
+	// the comparison would certify a changed edge as unchanged.
+	firstDifferingGhost, err := keepAllCanonicalForm(TargetClaude,
+		[]byte(`{"type":"message","id":"mint-a","parentId":"ghost-one"}`+"\n"),
+		[]byte(`{"type":"message","id":"mint-b","parentId":"ghost-one-rerun"}`+"\n"))
+	if err != nil {
+		t.Fatalf("canonicalising the first differing dangling reference: %v", err)
+	}
+	secondDifferingGhost, err := keepAllCanonicalForm(TargetClaude,
+		[]byte(`{"type":"message","id":"mint-a","parentId":"ghost-two"}`+"\n"),
+		[]byte(`{"type":"message","id":"mint-b","parentId":"ghost-two-rerun"}`+"\n"))
+	if err != nil {
+		t.Fatalf("canonicalising the second differing dangling reference: %v", err)
+	}
+	if firstDifferingGhost == secondDifferingGhost {
+		t.Errorf("the canonical form is identical across two conversions that each wrote a different "+
+			"dangling parent (%s): a parent reference differs and must not be aliased as if minted",
+			firstDifferingGhost)
+	}
+	// A raw tool argument's large integer is a value like any other: decoded as a float64,
+	// 9007199254740992 and 9007199254740993 round to one value and a one-digit change in the argument
+	// would preserve the digest.
+	offsetForm := func(literal string) (string, error) {
+		return keepAllCanonicalForm(TargetClaude,
+			[]byte(`{"type":"message","tool_input":{"offset":`+literal+`}}`+"\n"),
+			[]byte(`{"type":"message","tool_input":{"offset":`+literal+`}}`+"\n"))
+	}
+	firstOffset, err := offsetForm("9007199254740992")
+	if err != nil {
+		t.Fatalf("canonicalising the first large integer argument: %v", err)
+	}
+	secondOffset, err := offsetForm("9007199254740993")
+	if err != nil {
+		t.Fatalf("canonicalising the second large integer argument: %v", err)
+	}
+	if firstOffset == secondOffset {
+		t.Errorf("the canonical form is identical across two distinct large integer arguments (%s): "+
+			"numbers must stay their own literals, not float64", firstOffset)
 	}
 	// A preserved value spelled like the alias namespace must stay verbatim too: an alias that overlaps
 	// it rewrites it, and a dangling reference to "#1" then canonicalises exactly like a reference to

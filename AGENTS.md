@@ -295,9 +295,15 @@ in that increment's `<goal>-citations.tsv`, which the required `citations` gate 
   id-less event, an ambiguous or duplicated id, a parent a reader projected through a visible-ancestor rule,
   an archived summary with no recorded outcome, a statusless carrier row emitted for pairing, and a row the
   reader synthesized (a derived `SourceUUID` is not a recorded one — **no layer may infer origin from the
-  id's shape or suffix**, and both indistinguishable IDE-envelope shapes are `unestablished`). Any other
-  provider dialect is `unestablished` until its own route increment (0018–0021) characterizes it at the read
-  boundary: **a per-dialect inference inside the binding is an abstraction-boundary failure to report and
+  id's shape or suffix**, and both indistinguishable IDE-envelope shapes are `unestablished`). The
+  occurrence-identity answer is scoped to **the records the read surfaced** (a uuid two surfaced records name
+  establishes nothing), and a record the read's own selection did not surface — a same-uuid retry sibling the
+  branch walk superseded, a record a chunk merge collapsed, a replayed prefix a lineage trim dropped — is a
+  **declared limit** (`docs/goals/0009b-source-binding.md`): the authoritative answer needs the carried
+  reader to expose its entry inventory, never a rule that inspects the source outside the read, and the
+  boundary is pinned by a pair of reads asserted identical. Any other provider dialect is
+  `unestablished` until its own route increment (0018–0021) characterizes it at the read boundary: **a
+  per-dialect inference inside the binding is an abstraction-boundary failure to report and
   re-cut, not a fix, and no finding may be answered with a new branch, field or heuristic there.**
 - **The unflagged writers' line-walk is writer lowering, named and separate** (0009b, 2026-12-03). The
   pre-existing walk the unflagged writers use — its fallback on a missing parent, its chain-through-a-tool-

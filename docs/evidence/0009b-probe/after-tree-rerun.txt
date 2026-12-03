@@ -89,6 +89,6 @@ PROBE-LOSS pi/synthetic-linear: [generated_call_ids=2 result_completion_fallback
 PROBE-CANON pi/synthetic-projected: sha256=b407008a6e14eb4891892a6c73e9a610a71b59a4f785613408bf140b5a76aeb3 bytes=1979
 PROBE-CARRIED pi/synthetic-projected: {Messages:3 UserMessages:0 AssistantMessages:3 ToolCalls:2 ToolResults:2 CompactionBoundaries:0 Turns:0 Bytes:1979}
 PROBE-LOSS pi/synthetic-projected: [empty_tool_inputs=1 generated_call_ids=2 result_completion_fallbacks=2 tool_name_vocabulary=2 unrecorded_token_usage=3 unresolved_source_parents=1]
---- PASS: TestZZProbe0009b (0.02s)
+--- PASS: TestZZProbe0009b (0.03s)
 PASS
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.046s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.048s

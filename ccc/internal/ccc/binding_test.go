@@ -355,7 +355,8 @@ func TestBindingRequiresAnUnambiguousOccurrence(t *testing.T) {
 			}
 		}
 		for _, id := range []string{"toolu_shared_1", "toolu_shared_2"} {
-			facts := binding.resolveResult(resultWithID(t, conversation.Messages, id))
+			message, result := resultOccurrence(t, conversation.Messages, id)
+			facts := binding.resolveResult(message, result)
 			if facts.Linked {
 				t.Errorf("the result %q linked to %+v, want unestablished: its call rides a uuid two rows share", id, facts.Call)
 			}
@@ -406,8 +407,8 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	conversation := readFixtureConversation(t, claudeToolingFixtureRef)
 	binding := keepAll(conversation)
 	erroredID, cleanID := "toolu_01Tooling00000000000000002", "toolu_01Tooling00000000000000001"
-	errored := resultWithID(t, conversation.Messages, erroredID)
-	facts := binding.resolveResult(errored)
+	erroredRecord, errored := resultOccurrence(t, conversation.Messages, erroredID)
+	facts := binding.resolveResult(erroredRecord, errored)
 	if !facts.Linked {
 		t.Fatalf("the errored result's call link is unestablished")
 	}
@@ -417,15 +418,16 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	if !facts.Stated || facts.Status != "errored" {
 		t.Errorf("the errored result's lifecycle = (%q stated %v), want the recorded word %q", facts.Status, facts.Stated, "errored")
 	}
-	clean := binding.resolveResult(resultWithID(t, conversation.Messages, cleanID))
-	if !clean.Linked {
+	cleanRecord, clean := resultOccurrence(t, conversation.Messages, cleanID)
+	cleanFacts := binding.resolveResult(cleanRecord, clean)
+	if !cleanFacts.Linked {
 		t.Fatalf("the clean result's call link is unestablished")
 	}
-	if want := occurrenceOfCall(t, conversation.Messages, cleanID); clean.Call != want {
-		t.Errorf("the clean result links to %+v, want %+v", clean.Call, want)
+	if want := occurrenceOfCall(t, conversation.Messages, cleanID); cleanFacts.Call != want {
+		t.Errorf("the clean result links to %+v, want %+v", cleanFacts.Call, want)
 	}
-	if clean.Stated {
-		t.Errorf("the clean result's empty status field is stated as %q, want unestablished (nothing recorded)", clean.Status)
+	if cleanFacts.Stated {
+		t.Errorf("the clean result's empty status field is stated as %q, want unestablished (nothing recorded)", cleanFacts.Status)
 	}
 
 	pair := func() []Message {
@@ -438,7 +440,7 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	}
 	link := func(messages []Message, result ToolResult) resultFacts {
 		return keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: messages}).
-			resolveResult(result)
+			resolveResult(messages[1], result)
 	}
 	baseline := pair()
 	if facts := link(baseline, baseline[1].ToolResults[0]); !facts.Linked || facts.Call != (callOccurrence{MessageID: "a1", Call: 0}) {
@@ -448,17 +450,17 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	// result value afterwards, and a replacement result occurrence with the same recorded id, are not
 	// the occurrence the read held, so neither inherits the read's lifecycle or link.
 	readBound := keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: baseline})
-	witness := readBound.resolveResult(baseline[1].ToolResults[0])
+	witness := readBound.resolveResult(baseline[1], baseline[1].ToolResults[0])
 	if !witness.Linked || !witness.Stated || witness.Status != "errored" {
 		t.Fatalf("the read's own result occurrence = %+v, want it linked and its status stated before the mutations", witness)
 	}
 	upgraded := baseline[1].ToolResults[0]
 	upgraded.Status = "completed"
-	if facts := readBound.resolveResult(upgraded); facts.Stated {
+	if facts := readBound.resolveResult(baseline[1], upgraded); facts.Stated {
 		t.Errorf("a status word the read never held is answered as stated: %+v", facts)
 	}
 	replacement := ToolResult{ToolUseID: "toolu_x", ContentRaw: "a replacement", Status: "completed"}
-	if facts := readBound.resolveResult(replacement); facts.Linked || facts.Stated {
+	if facts := readBound.resolveResult(baseline[1], replacement); facts.Linked || facts.Stated {
 		t.Errorf("a replacement result occurrence the read never held answered %+v, want unestablished", facts)
 	}
 	withoutID := pair()
@@ -472,12 +474,12 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 		t.Errorf("a result whose id two calls share linked to %+v, want unestablished", facts.Call)
 	}
 	ambiguousBinding := keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: duplicated})
-	if facts := ambiguousBinding.resolveResult(duplicated[1].ToolResults[0]); facts.Linked {
+	if facts := ambiguousBinding.resolveResult(duplicated[1], duplicated[1].ToolResults[0]); facts.Linked {
 		t.Fatalf("the duplicated pair's link = %+v, want unestablished before the cut", facts)
 	}
 	cut := []Message{duplicated[0], duplicated[1]}
 	cut[0].ToolCalls = cut[0].ToolCalls[:1]
-	if facts := ambiguousBinding.resolveResult(cut[1].ToolResults[0]); facts.Linked {
+	if facts := ambiguousBinding.resolveResult(cut[1], cut[1].ToolResults[0]); facts.Linked {
 		t.Errorf("after the cut removed one of the two same-id calls the binding links to %+v, want "+
 			"unestablished (the read's own ambiguity is permanent)", facts.Call)
 	}
@@ -493,15 +495,16 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	}
 	otherDialect := pair()
 	otherBinding := keepAll(Conversation{Source: SourceIdentity{Provider: "pi"}, Messages: otherDialect})
-	if facts := otherBinding.resolveResult(otherDialect[1].ToolResults[0]); facts.Linked || facts.Stated {
+	if facts := otherBinding.resolveResult(otherDialect[1], otherDialect[1].ToolResults[0]); facts.Linked || facts.Stated {
 		t.Errorf("a provider dialect this increment does not characterize answered %+v, want unestablished", facts)
 	}
 }
 
 // TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache is T9: facts are bound to the
 // occurrences the read established and never to a position in the document's slice, so a replacement
-// row a caller adds is answered unestablished -- never with a selected record's answer -- and a
-// document mutated or truncated after the read cannot panic a query or a writer.
+// row a caller adds -- a fresh uuid, a repeated uuid, an equal-valued result in a different record --
+// is answered unestablished, never with a read record's answer, and a document mutated or truncated
+// after the read cannot panic a query or a writer.
 func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.T) {
 	conversation := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
 	binding := keepAll(conversation)
@@ -515,6 +518,14 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 	}
 	if _, established := binding.onSourceLine(replacement); established {
 		t.Errorf("a replacement row the read never held has an established membership")
+	}
+	repeatedIdentity := Message{Ordinal: 9, Role: "assistant", Content: "a replacement row",
+		SourceUUID: craftedClaudeEnvelopeUUID}
+	if id, established := binding.occurrenceIdentity(repeatedIdentity); established {
+		t.Errorf("a replacement row repeating the prompt's recorded uuid has an established identity %q", id)
+	}
+	if _, established := binding.onSourceLine(repeatedIdentity); established {
+		t.Errorf("a replacement row repeating the prompt's recorded uuid has an established membership")
 	}
 	mutated := conversation
 	mutated.Messages = append([]Message(nil), conversation.Messages...)
@@ -541,6 +552,79 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 	if _, err := ConvertToCodexRollout(truncated, CodexTargetOptions{Now: keepAllProbeAt(0)}); err != nil {
 		t.Fatalf("converting the mutated document: %v", err)
 	}
+
+	t.Run("a result occurrence is the record the read held", func(t *testing.T) {
+		const session = "33333333-4444-4555-8666-777777777777"
+		content := craftedClaudeLine(`{"cwd":"/work/project","message":{"content":"run it"},"sessionId":"`+session+`","timestamp":"2026-05-05T10:00:00.000Z","type":"user","version":"1.0.30","uuid":"e1111111-0000-4000-8000-000000000001","parentUuid":""}`) +
+			craftedClaudeLine(`{"message":{"content":[{"type":"text","text":"running"},{"type":"tool_use","id":"toolu_occurrence","name":"Bash","input":{"command":"true"}}],"model":"claude-sonnet-4-5"},"timestamp":"2026-05-05T10:00:01.000Z","type":"assistant","uuid":"e1111111-0000-4000-8000-000000000002","parentUuid":"e1111111-0000-4000-8000-000000000001"}`) +
+			craftedClaudeLine(`{"message":{"content":[{"type":"tool_result","tool_use_id":"toolu_occurrence","is_error":true,"content":"boom"}]},"timestamp":"2026-05-05T10:00:02.000Z","type":"user","uuid":"e1111111-0000-4000-8000-000000000003","parentUuid":"e1111111-0000-4000-8000-000000000002"}`)
+		tooled := readCraftedClaude(t, session, map[string]string{
+			"-work-project/" + session + ".jsonl": content,
+		})
+		toolBinding := keepAll(tooled)
+		carrier, result := resultOccurrence(t, tooled.Messages, "toolu_occurrence")
+		facts := toolBinding.resolveResult(carrier, result)
+		if !facts.Linked || !facts.Stated || facts.Status != "errored" {
+			t.Fatalf("the read's own result occurrence = %+v, want it linked with its recorded status", facts)
+		}
+		otherRecord := Message{Ordinal: 9, Role: "user", ToolResults: []ToolResult{result}}
+		if facts := toolBinding.resolveResult(otherRecord, result); facts.Linked || facts.Stated {
+			t.Errorf("an equal-valued result in another record answered %+v, want unestablished", facts)
+		}
+		repeatedRecord := Message{Ordinal: 9, Role: "user", SourceUUID: carrier.SourceUUID,
+			ToolResults: []ToolResult{result}}
+		if facts := toolBinding.resolveResult(repeatedRecord, result); facts.Linked || facts.Stated {
+			t.Errorf("a replacement record repeating the carrier's uuid answered %+v, want unestablished", facts)
+		}
+		edited := result
+		edited.Status = "completed"
+		if facts := toolBinding.resolveResult(carrier, edited); facts.Linked || facts.Stated {
+			t.Errorf("an edited result value answered %+v, want unestablished", facts)
+		}
+		cutMessages := append([]Message(nil), tooled.Messages...)
+		keptCarrier, keptResult := resultOccurrence(t, cutMessages, "toolu_occurrence")
+		if facts := toolBinding.resolveResult(keptCarrier, keptResult); !facts.Linked || facts.Status != "errored" {
+			t.Errorf("the kept result occurrence = %+v after a cut, want the read's established answer", facts)
+		}
+	})
+}
+
+// TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory pins D2's scope boundary: the
+// read's branch walk can supersede a same-uuid retry sibling before the keep-all pass sees anything, and
+// nothing this side of the read separates that input from one whose transcript never held the sibling --
+// the two reads are asserted identical here -- so a file-level uniqueness answer is a declared limit
+// (docs/goals/0009b-source-binding.md): the binding's identity rule counts the records the read
+// surfaced, and the answer a source's own entry inventory could give arrives by the carried reader
+// exposing it upstream, never by a transcript heuristic here. The arms are replaced together when that
+// read lands: the pruned arm must then answer unestablished while this one keeps its identity.
+func TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory(t *testing.T) {
+	sibling := craftedClaudeLine(`{"message":{"content":[{"text":"the retried answer","type":"text"}],"model":"claude-sonnet-4-5"},"timestamp":"2026-05-05T10:00:03.000Z","type":"assistant","uuid":"uuuuuuuu-0000-4000-8000-00000000d001","parentUuid":"` + craftedClaudeEnvelopeUUID + `"}`)
+	superseded := craftedClaudeLine(`{"message":{"content":[{"text":"the first attempt","type":"text"}],"model":"claude-sonnet-4-5"},"timestamp":"2026-05-05T10:00:02.000Z","type":"assistant","uuid":"uuuuuuuu-0000-4000-8000-00000000d001","parentUuid":"` + craftedClaudeEnvelopeUUID + `"}`)
+	pruned := readCraftedClaude(t, craftedClaudeSession, map[string]string{
+		"-work-project/" + craftedClaudeSession + ".jsonl": craftedClaudeEnvelopeEntry() + superseded + sibling,
+	})
+	alone := readCraftedClaude(t, craftedClaudeSession, map[string]string{
+		"-work-project/" + craftedClaudeSession + ".jsonl": craftedClaudeEnvelopeEntry() + sibling,
+	})
+	if !reflect.DeepEqual(pruned.Messages, alone.Messages) {
+		t.Fatalf("the pruned read and the siblingless read are not identical:\nthe pruned arm: %+v\nthe "+
+			"siblingless arm: %+v", pruned.Messages, alone.Messages)
+	}
+	survivor := pruned.Messages[len(pruned.Messages)-1]
+	siblingless := alone.Messages[len(alone.Messages)-1]
+	prunedFacts := keepAll(pruned)
+	aloneFacts := keepAll(alone)
+	identity, established := prunedFacts.occurrenceIdentity(survivor)
+	aloneIdentity, aloneEstablished := aloneFacts.occurrenceIdentity(siblingless)
+	if !established || !aloneEstablished || identity != aloneIdentity {
+		t.Errorf("the two identical reads answered differently (pruned %q established %v, siblingless "+
+			"%q established %v): no ccc-side rule can separate them, so a one-sided answer is a "+
+			"transcript heuristic rather than a read fact", identity, established, aloneIdentity, aloneEstablished)
+	}
+	if onLine, known := prunedFacts.onSourceLine(survivor); !known || !onLine {
+		t.Errorf("the survivor's membership = (%v, %v), want the resolved walk's established answer "+
+			"over the records the read surfaced", onLine, known)
+	}
 }
 
 func occurrenceOfCall(t *testing.T, messages []Message, id string) callOccurrence {
@@ -562,15 +646,15 @@ func occurrenceOfCall(t *testing.T, messages []Message, id string) callOccurrenc
 	return found
 }
 
-func resultWithID(t *testing.T, messages []Message, id string) ToolResult {
+func resultOccurrence(t *testing.T, messages []Message, id string) (Message, ToolResult) {
 	t.Helper()
 	for _, message := range messages {
 		for _, result := range message.ToolResults {
 			if result.ToolUseID == id {
-				return result
+				return message, result
 			}
 		}
 	}
 	t.Fatalf("no result carries id %q", id)
-	return ToolResult{}
+	return Message{}, ToolResult{}
 }

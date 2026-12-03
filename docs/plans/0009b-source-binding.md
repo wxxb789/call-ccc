@@ -142,13 +142,14 @@ clauses above:
   route's conversion entry moved out of the route table into its own target file (`convertToCodexTarget`,
   `convertToClaudeTarget`, `convertToPiTarget`, `convertToOMPTarget`, `convertToOpenCodeTarget`), which is
   what puts the three non-reference targets in this increment's changed paths (D4). The binding is
-  materialised once over the document the read returned — the occurrence identities the read attributes to
-  source records, the subset it selected on the source's own line, and its per-occurrence answer for every
-  recorded result — and every answer is bound to the source occurrence the read named (a recorded identity
-  that exactly one record records, a recorded result id, a result occurrence's own carried value), never to
-  a position in the message slice: a caller that reduced or edited the document after the read cannot turn
-  an unestablished answer into an established one, and a query over a different document needs an explicit
-  rebinding (D2c).
+  materialised once over the document the read returned — the identity the read attributed to each record
+  occurrence, whether the read selected it on the source's own line, and its per-result answer — and every
+  answer is bound to **the record occurrence's own carried value** (`recordFingerprint`), never to a position
+  in the message slice and never to a repeatable value alone: a cut that keeps a record verbatim keeps its
+  answers, while a replacement that repeats the record's uuid, an edited field, and a query over a different
+  document all answer unestablished rather than inheriting them (D2c). A result's answer is the one the read
+  materialised at that result's index in the record it held, so an equal-valued result in another record, or
+  one the record no longer carries, answers unestablished too.
 - **What the reader states, carried once.** `Conversation.Branch` (reader.go's `conversationFromParse`)
   carries the inherited Claude reader's own verdict — resolved DAG against `parseLinear` fallback — and
   whether the read joined several transcripts; the binding is its only consumer. Membership itself is the
@@ -160,23 +161,34 @@ clauses above:
   IDE-context envelope rows the reader repackages — the standalone shape
   (`classifyClaudeSystemMessage`) and the row split out of a mixed entry
   (`claudeIDEEnvelopeMessage`), whose `SourceUUID` the reader derives — so those rows are never
-  attributed, and the read must hold a record's uuid exactly once for it to name an occurrence at all
-  (a uuid two records name establishes nothing, for either row), while every other record with a unique
-  recorded uuid is attributed (a compaction boundary included). The
+  attributed, and the read must hold a record's uuid exactly once **among the records it surfaced** for it to
+  name an occurrence at all (a uuid two surfaced records name establishes nothing, for either row), while
+  every other record with a unique recorded uuid is attributed (a compaction boundary included). The
   derived envelope row, the standalone envelope, the standalone row whose recorded uuid spells the
   derived value, and the real child spelling a derived value all fall out of that one rule; no shape or
-  suffix is read.
+  suffix is read. The scope word is load-bearing and a **declared limit**, not an unstated assumption: the
+  branch walk supersedes a same-uuid retry sibling, a chunk merge and a lineage trim drop records before the
+  pass sees anything, and no ccc-side rule can separate such a read from one whose transcript never held the
+  dropped record (both arms are asserted identical) — a file-level uniqueness answer needs the carried reader
+  to expose its entry inventory (an upstream change), and until then the answer is exactly the read's own
+  records, pinned by `TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory`.
 - **Result facts.** A result links to the call occurrence a unique carried call names through the result's
   own recorded id (no trimming, no order rule, no fallback), and only where that call travels on a record
   whose identity the read attributed; the answer comes from the table `keepAll` materialised over the read
-  — keyed by the result occurrence's own carried value — rather than recomputed over whatever document a
-  query is asked against; its lifecycle is the word its own status field stated where the read held that
-  occurrence, and a result value the read never held (a replacement, an edited field) answers
-  unestablished rather than inheriting either fact.
+  — one entry per result, under the record occurrence that held it — rather than recomputed over whatever
+  document a query is asked against; its lifecycle is the word its own status field stated where the read
+  held that occurrence, and a result value the read never held (a replacement, an edited field, the same
+  value in another record) answers unestablished rather than inheriting either fact.
 - **The refusal surface.** `ContinueOptions.Selection`/`StrictSelection` are presence pointers, the core's
   `CheckSelectionRequest` is asked by the CLI before the configuration is loaded and by `Continue` before a
   home is resolved, and `SourceReads` was introduced so the zero-reader-call assertion has a seam
-  (`newContinueReader`).
+  (`newContinueReader`). The reference pair's diagnostic carries its own marker (`) itself included`) and
+  every other pair's the generic one (`(this run reads `), so the refusal matrices assert which branch
+  answered and the route table's designation is pinned directly
+  (`TestTheRouteTablePinsTheReferencePair`).
 - **The evidence.** The comparator the receipts rest on is committed and gate-run (`T1a`), and the gate
   also re-derives every conversion against the before arm's receipts (`T1b`); the cross-revision probe
-  sources and outputs live under `docs/evidence/0009b-probe/`.
+  sources and outputs live under `docs/evidence/0009b-probe/`. The comparator mints aliases only for
+  identifier slots that define an identity (`parent…` slots reference one and mint nothing, so a parent
+  edge that changed between the arms stays a form difference) and decodes numbers as their own literals
+  (`UseNumber`), so a one-digit change in a large integer tool argument cannot round away.

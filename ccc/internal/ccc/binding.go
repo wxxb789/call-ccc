@@ -1,6 +1,8 @@
 package ccc
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"strings"
 
 	"go.kenn.io/agentsview/internal/parser"
@@ -52,6 +54,18 @@ type resultFacts struct {
 	Stated bool
 }
 
+// recordFacts is what the read established about one record occurrence: the identity the read
+// attributed to it, whether the read selected it on the source's own line, and its recorded results'
+// answers by their index in the record's own ToolResults. `Attributed` and `OnLineKnown` say the read
+// stated the fact; the zero value is "the read stated neither".
+type recordFacts struct {
+	Identity    string
+	Attributed  bool
+	OnLine      bool
+	OnLineKnown bool
+	Results     []resultFacts
+}
+
 // sourceBinding is the read->target seam's bound source representation: what the read itself established
 // about one document's cross-record facts, materialised once per conversion by the keep-all pass
 // (keepAll) over the document the read returned. It answers only for the one source this increment
@@ -59,27 +73,26 @@ type resultFacts struct {
 // and no per-dialect inference may be added here (docs/goals/0009b-source-binding.md, the root
 // AGENTS.md's established-only rule).
 //
-// Every fact is bound to the source occurrence the read named -- a recorded identity that exactly one
-// record records, a recorded result id, a result occurrence's own carried value -- and never to a
-// position in the document's message slice, so a caller that reduced or edited the document after the
-// read cannot turn an unestablished answer into an established one, and a subsequent conversion of a
-// different document needs an explicit rebinding (a new keepAll) rather than reading stale answers
-// (D2c). It is the writers' seam, handed to each route's conversion entry; nothing else reads it.
+// Every fact is bound to the record occurrence the read held -- stored under that record's own carried
+// value (recordFingerprint), never under a position in the document's message slice and never under a
+// repeatable value alone -- so a query answers only where the caller still holds the record the read
+// held: a cut that keeps the record verbatim keeps the answers, while a replacement that repeats the
+// record's uuid, an edited field, and a different document all answer unestablished rather than
+// inheriting them (D2c). It is the writers' seam, handed to each route's conversion entry; nothing else
+// reads it.
+//
+// The identity answers are scoped to the records the read surfaced: a uuid names an occurrence only
+// where exactly one of them names it. Whether the source's own lines hold further records naming it is
+// not something the read states -- its branch walk, chunk merges and lineage trims drop records before
+// this pass sees any -- and answering that would take a change to the carried reader, so it is a
+// declared limit (docs/goals/0009b-source-binding.md) rather than a heuristic here.
 type sourceBinding struct {
 	characterized bool
-	// attributed holds the occurrence identities the read attributes to source records: every read
-	// record with a recorded uuid that is not one of the rows the reader repackaged from an IDE-context
-	// envelope, whose uuid names exactly one record in the read (a uuid two records share names no
-	// unambiguous occurrence).
-	attributed map[string]struct{}
-	// onLine holds the subset of attributed identities the read selected on the source's own line; nil
-	// when the read established no membership at all (no branch verdict, a fallback order, or a joined
-	// read).
-	onLine map[string]struct{}
-	// results holds the read's answer per recorded result occurrence, keyed by the occurrence's own
-	// carried value: a result a caller replaced or edited after the read is not the occurrence the read
-	// held and is answered unestablished.
-	results map[ToolResult]resultFacts
+	// records holds the read's own answers per record occurrence, keyed by the record's carried value
+	// (recordFingerprint). A record whose value cannot be canonicalised (a timestamp outside JSON's
+	// representable range) is not stored and answers unestablished, as does any record the read never
+	// surfaced.
+	records map[[sha256.Size]byte]recordFacts
 }
 
 // keepAll is the pass every conversion runs between the read and its target writer. As this increment
@@ -94,38 +107,28 @@ func keepAll(conversation Conversation) sourceBinding {
 	if !binding.characterized {
 		return binding
 	}
-	// How many read records name each identity: a uuid is an occurrence name only where it names one.
+	// How many records the read surfaced under each identity: a uuid is a record occurrence's name only
+	// where exactly one surfaced record names it.
 	named := make(map[string]int, len(conversation.Messages))
 	for _, message := range conversation.Messages {
 		if message.SourceUUID != "" {
 			named[message.SourceUUID]++
 		}
 	}
-	binding.attributed = make(map[string]struct{}, len(conversation.Messages))
+	attributed := make(map[string]struct{}, len(conversation.Messages))
 	for _, message := range conversation.Messages {
-		identity, attributed := attributedIdentity(message)
-		if !attributed || named[identity] != 1 {
+		identity, attribute := attributedIdentity(message)
+		if !attribute || named[identity] != 1 {
 			continue
 		}
-		binding.attributed[identity] = struct{}{}
+		attributed[identity] = struct{}{}
 	}
-	if branch := conversation.Branch; branch != nil && branch.Resolved && !branch.Joined {
-		binding.onLine = make(map[string]struct{}, len(binding.attributed))
-		for _, message := range conversation.Messages {
-			identity := message.SourceUUID
-			if _, attributed := binding.attributed[identity]; !attributed {
-				continue
-			}
-			if claudeDeferredAttachment(message) {
-				continue
-			}
-			binding.onLine[identity] = struct{}{}
-		}
-	}
+	branch := conversation.Branch
+	membershipEstablished := branch != nil && branch.Resolved && !branch.Joined
 	callCounts := make(map[string]int)
 	places := make(map[string]callOccurrence)
 	for _, message := range conversation.Messages {
-		_, attributable := binding.attributed[message.SourceUUID]
+		_, attributable := attributed[message.SourceUUID]
 		for callIndex, call := range message.ToolCalls {
 			if call.ToolUseID == "" {
 				continue
@@ -136,17 +139,29 @@ func keepAll(conversation Conversation) sourceBinding {
 			}
 		}
 	}
-	binding.results = make(map[ToolResult]resultFacts)
+	binding.records = make(map[[sha256.Size]byte]recordFacts, len(conversation.Messages))
 	for _, message := range conversation.Messages {
-		for _, result := range message.ToolResults {
-			facts := resultFacts{Status: result.Status, Stated: result.Status != ""}
+		fingerprint, canonical := recordFingerprint(message)
+		if !canonical {
+			continue
+		}
+		facts := recordFacts{Results: make([]resultFacts, len(message.ToolResults))}
+		if identity, attribute := attributedIdentity(message); attribute && named[identity] == 1 {
+			facts.Identity, facts.Attributed = identity, true
+		}
+		if facts.Attributed && membershipEstablished && !claudeDeferredAttachment(message) {
+			facts.OnLine, facts.OnLineKnown = true, true
+		}
+		for index, result := range message.ToolResults {
+			answer := resultFacts{Status: result.Status, Stated: result.Status != ""}
 			if callCounts[result.ToolUseID] == 1 {
 				if place, placeable := places[result.ToolUseID]; placeable {
-					facts.Call, facts.Linked = place, true
+					answer.Call, answer.Linked = place, true
 				}
 			}
-			binding.results[result] = facts
+			facts.Results[index] = answer
 		}
+		binding.records[fingerprint] = facts
 	}
 	return binding
 }
@@ -155,7 +170,7 @@ func keepAll(conversation Conversation) sourceBinding {
 // it to the source's own record: the record carries a recorded uuid and is not one of the IDE-context
 // envelope rows the reader repackages (a row whose derived uuid the read does not mark, so neither it
 // nor a standalone envelope whose recorded uuid spells the derived value can be told apart). Whether the
-// read holds that uuid exactly once is keepAll's question, not this one.
+// read surfaced that uuid exactly once is keepAll's question, not this one.
 func attributedIdentity(message Message) (string, bool) {
 	if message.SourceUUID == "" {
 		return "", false
@@ -176,41 +191,76 @@ func claudeDeferredAttachment(message Message) bool {
 	return parser.IsClaudeHookSubtype(message.SourceSubtype)
 }
 
+// recordFingerprint answers the digest of one record's carried value: what "the occurrence the read
+// held" means for this binding's queries. A record the read surfaced -- kept verbatim through any
+// reduction -- shares its fingerprint; a replacement that repeats some of its fields, an edited record
+// and a record the read never surfaced do not. A record whose own value JSON cannot represent (a
+// timestamp whose year is outside its range) has no fingerprint and therefore no bound fact.
+func recordFingerprint(message Message) ([sha256.Size]byte, bool) {
+	encoded, err := json.Marshal(message)
+	if err != nil {
+		return [sha256.Size]byte{}, false
+	}
+	return sha256.Sum256(encoded), true
+}
+
+// recordAnswers answers the read's stored facts for one record occurrence, and whether the read held
+// that occurrence at all: the queried record's own carried value must be one keepAll materialised facts
+// for.
+func (b sourceBinding) recordAnswers(message Message) (recordFacts, bool) {
+	if b.records == nil {
+		return recordFacts{}, false
+	}
+	fingerprint, canonical := recordFingerprint(message)
+	if !canonical {
+		return recordFacts{}, false
+	}
+	facts, held := b.records[fingerprint]
+	return facts, held
+}
+
 // occurrenceIdentity answers the occurrence identity one record names, and whether the read attributed
-// it to the source's own record. A row the read never attributed -- a replacement row a caller added, a
-// row the read repackaged, a record with no recorded uuid, a uuid two records name -- stays
-// unestablished.
+// it to the source's own record. A record the read never surfaced as this value -- a replacement, an
+// edited record, a record the read repackaged, one with no recorded uuid, one whose uuid two surfaced
+// records name -- stays unestablished.
 func (b sourceBinding) occurrenceIdentity(message Message) (string, bool) {
-	if _, attributed := b.attributed[message.SourceUUID]; !attributed {
+	facts, held := b.recordAnswers(message)
+	if !held || !facts.Attributed {
 		return "", false
 	}
-	return message.SourceUUID, true
+	return facts.Identity, true
 }
 
 // onSourceLine answers whether one record stands on the source's own selected line, and whether the
-// read established that answer at all. Membership is established only for an attributed record the read
-// selected -- never for a replacement row, a record a fallback ordered, a joined member, or an
-// attachment the reader spliced into a result after the walk.
+// read established that answer at all. Membership is established only for a record the read attributed
+// and selected under its branch verdict -- never for a replacement row, a record a fallback ordered, a
+// joined member, or an attachment the reader spliced into a result after the walk.
 func (b sourceBinding) onSourceLine(message Message) (bool, bool) {
-	if _, selected := b.onLine[message.SourceUUID]; !selected {
+	facts, held := b.recordAnswers(message)
+	if !held || !facts.OnLineKnown {
 		return false, false
 	}
-	return true, true
+	return facts.OnLine, true
 }
 
 // resolveResult answers what the read established about one recorded result occurrence: the call
 // occurrence its own recorded id names (where exactly one attributable call in the read carries that id)
-// and the lifecycle state its own status field stated where the read held this occurrence. Every answer
-// was materialised by keepAll over the read -- never recounted over the document handed, which a caller
-// may have reduced to one of two same-id calls or edited. A result value the read never held is not that
-// occurrence and answers unestablished.
-func (b sourceBinding) resolveResult(result ToolResult) resultFacts {
-	if !b.characterized {
+// and the lifecycle state its own status field stated where the read held this occurrence. The
+// occurrence is the result the read held at this index of the record it held -- an equal value in
+// another record, a value the record no longer carries, and a result the read never held all answer
+// unestablished rather than inheriting the read's answers.
+func (b sourceBinding) resolveResult(message Message, result ToolResult) resultFacts {
+	facts, held := b.recordAnswers(message)
+	if !held {
 		return resultFacts{}
 	}
-	facts, bound := b.results[result]
-	if !bound {
-		return resultFacts{}
+	for index, candidate := range message.ToolResults {
+		if candidate != result {
+			continue
+		}
+		if index < len(facts.Results) {
+			return facts.Results[index]
+		}
 	}
-	return facts
+	return resultFacts{}
 }
