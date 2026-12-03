@@ -58,6 +58,34 @@ decisions, not a ∀-shaped claim proved by example (owner
 Q1 = C, 2026-11-20): a row that cites an example test as proof of a universal claim is replaced by an executed
 invariant in the gate, or the claim is narrowed in the contract.
 
+## Test obligations (the discrete items this increment must pin)
+
+The clauses above are universal in form; **the review loop cannot prove a universal claim by re-reading prose**,
+so each obligation below is a discrete item a lane can be held to and a gate can execute. Every obligation
+becomes a named Go test with a failing mutation of its own (a test that passes when the rule is inverted is not
+evidence), and the citation manifest cites that test — nothing here is discharged by an example that merely
+mentions the rule.
+
+- **T1** — keep-all byte identity on every route: before arm = today's direct conversion, after arm = the same
+  input through the new pass; structural canonicalisation (bijective ids, references preserved) so changing a
+  parent edge in a synthetic target turns the comparison red.
+- **T2** — resolvable-DAG arm: the real prompt is on the selected line, and the reader-synthesized row's
+  membership is `unestablished`.
+- **T3** — fallback arm: an input whose **projected message graph equals T2's** while its roots do not resolve,
+  so the read takes `parseLinear`; every record that fallback ordered is `unestablished`.
+- **T4** — joined read: a DAG-parsed head joined with a linear-parsed companion; the head's verdict is not
+  extended, and the companion's rows are `unestablished` as to membership.
+- **T5** — identity origin: the IDE-context fixture (`claude_parser_test.go:449`) — the derived row's identity
+  is `unestablished`, and no shape/suffix heuristic can make it established.
+- **T6** — ambiguity monotonicity: removing or duplicating an id, or replacing a recorded status with an
+  unrecorded one, never yields `established`/`completed`.
+- **T7** — refusal matrix, generated from the route table over **every accepted source × every target**: named
+  error, usage exit code, **zero reader calls**, no files written under the target home, and the refusal
+  happening before a configuration that cannot be read can mask it.
+- **T8** — both help surfaces state that the build performs no selection and name the increment that adds it.
+- **T9** — no positional cache: mutating a read document cannot panic a writer or apply stale membership
+  (or rebinding is an explicit operation that the test exercises).
+
 ## Stage order and the convergence rule
 
 `implement → gate → simplify → apply → gate → review → fix → gate → commit → push → PR → CI → machine review

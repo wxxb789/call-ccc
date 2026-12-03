@@ -15,10 +15,11 @@ are in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
 ## Intended advance
 
 The read's **cross-record facts are materialised once**, into a bound source representation that carries
-**only what the read established**; the route table learns which pairs are the reference pair, and the CLI
-**refuses the selection flags by name on every pair** — this build accepts nothing and filters nothing, and
-the keep-all pass the engine already runs stays behaviour-preserving for every route, so nothing downstream
-has to reconstruct what the read already knew.
+**only what the read established**; the increment **introduces** the keep-all pass through which every
+conversion then runs (today the engine calls each target writer directly, with no pass between them), and that
+pass must be behaviour-preserving for every route — nothing downstream has to reconstruct what the read
+already knew. The route table learns which pair is the reference pair, and the CLI **refuses the selection
+flags by name on every pair** — this build accepts nothing and filters nothing.
 
 ## Bounds
 
@@ -50,7 +51,10 @@ its own route increment characterizes it.
   **joins** several transcripts for one sub-agent (`claude_provider.go:326`), the head's linearity verdict is
   **not** extended to the appended members: `claude_subagent_continuation.go:195` retains the head's verdict
   and `:259` appends companion rows without their own, so joined records are `unestablished` as to membership
-  unless the authoritative read supplies the verdict per member. Every fact the read does **not** establish is carried as
+  unless the authoritative read supplies the verdict per member. The two arms must be shown on inputs whose
+  **projected message graph is the same** while the reader's verdict differs (one resolvable DAG, one
+  unresolvable), so a binding that only re-reads the projected graph cannot pass both; the joined case uses a
+  DAG-parsed head with a linear-parsed companion. Every fact the read does **not** establish is carried as
   *unknown*/*unestablished* and may not be upgraded anywhere downstream: an id-less event, an ambiguous or
   duplicated id, a parent a reader projected through a visible-ancestor rule, an archived summary with no
   recorded outcome, and a statusless carrier row a parser emits for pairing. **A recorded identity is not the
