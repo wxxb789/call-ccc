@@ -48,25 +48,34 @@ Selection semantics (0009c); any target writer's lowering (0009d).
 
 ## Evidence
 
-`docs/evidence/0009b-citations.tsv` — discrete decisions plus the keep-all byte-identity probe (kept as an
-artefact, not a gate test), and the refusal matrix for the five routes. The manifest carries **discrete
-decisions plus this increment's native-load check** — not a ∀-shaped claim proved by example (owner Q1 = C,
-2026-11-20). A row that cites an example test as proof of a universal claim is replaced by an executed
+`docs/evidence/0009b-citations.tsv` holds **data rows that name gate-runnable Go tests only** — the discrete
+decisions and the refusal matrix for the five routes, driven from the route table (`docs/conventions.md`,
+`docs/harness.md`). Evidence that is not a gate test — the keep-all byte-identity probe's before/after receipts
+and any native-load output — lives in its own file beside the manifest, and the manifest header names what it
+excludes and why. The manifest carries discrete decisions, not a ∀-shaped claim proved by example (owner
+Q1 = C, 2026-11-20): a row that cites an example test as proof of a universal claim is replaced by an executed
 invariant in the gate, or the claim is narrowed in the contract.
 
 ## Stage order and the convergence rule
 
 `implement → gate → simplify → apply → gate → review → fix → gate → commit → push → PR → CI → machine review
-→ merge`. The conductor blocks on a convergence signal (executable-surface churn; a rising P0/P1 count
-conjoined with executable churn; or the oracle lock — a round that moves a gate/checker script alongside
-production code) and on the absolute review budget; a trip is an **abstraction-boundary failure to report**,
-never a budget to raise.
+→ merge`. The conductor blocks on a convergence signal — as implemented in `conductor.py:contractive_breach`,
+which is the operative predicate: the whole reviewed diff growing past its threshold **and** its byte floor
+(128 KiB); the **executable** surface (implementation + gate/checker scripts, tests discounted) growing past
+25 % **and** 30 KiB; a P0/P1 count that rises while the executable surface also grew at least 16 KiB; the
+**oracle lock** — the checker portion growing by **more than 50 % and at least 4 KiB**, with no
+production-change prerequisite, so a checker-only round can trip it; and a harness-only increment's checker
+measured against its own lower floor — and on the absolute review budget. A trip is an
+**abstraction-boundary failure to report**, never a budget to raise.
 
 The clause's two raw readings were re-measured against this series' own recorded histories:
 
-- "the reviewed diff grows more than 25 % in a fix round" fires on a round that only checks in the evidence a
-  reviewer asked for (0009b round 2 grew +78.0 % on whole-diff bytes while its production surface grew a few
-  KiB — the instrument measures the executable surface for exactly this reason).
+- "the reviewed diff grows more than 25 % in a fix round" fires on a round whose growth is **evidence-heavy**,
+  not evidence-only: 0009b round 2 grew +78.0 % on whole-diff bytes, and the same round also changed
+  production and test patch bodies (52 039 → 62 156 B and 37 150 → 44 962 B, measured from the archived
+  patches), while the *executable* surface grew only a few KiB. The instrument measures the executable surface
+  for exactly this reason, and the lesson is the same either way: the whole-diff percentage cannot decide the
+  round.
 - "findings fail to decrease strictly" fires on histories that landed: `pr9`'s counts run
   `8 → 7 → 4 → 4 → 2 → 2 → 2 → 2 → 3 → 2 → 2 → 2 → 2` across its 13 recorded rounds (a *rise* at round 9) and
   PR #9 merged on 2026-11-19; `pr4` and `pr20` show the same shape. Read literally, the clause would have

@@ -41,9 +41,15 @@ its own route increment characterizes it.
   follows from named parent links. Every fact the read does **not** establish is carried as
   *unknown*/*unestablished* and may not be upgraded anywhere downstream: an id-less event, an ambiguous or
   duplicated id, a parent a reader projected through a visible-ancestor rule, an archived summary with no
-  recorded outcome, and a statusless carrier row a parser emits for pairing. Any other provider dialect is
-  `unestablished` by contract until 0018–0021 characterize it — **a finding that names one more parser's
-  quirk is answered by this clause, not by a new branch, field or inference.**
+  recorded outcome, and a statusless carrier row a parser emits for pairing. **A recorded identity is not the
+  same as a reader-generated one**: when the read itself synthesizes a row — Claude's IDE-context envelope
+  (the carried fixture at `agentsview/internal/parser/claude_parser_test.go:449`) emits a derived
+  `SourceUUID` beside the original prompt with the same parent — that row's identity and its line membership
+  are `unestablished`, and the read must mark identity origin rather than leaving a later stage to tell a
+  derived id from a native one. That fixture is the negative case this clause is proved against; a suffix or
+  shape heuristic on the id is not an answer. Any other provider dialect is `unestablished` by contract until
+  0018–0021 characterize it — **a finding that names one more parser's quirk is answered by this clause, not
+  by a new branch, field or inference.**
 - **D2b — Legacy writer behaviour is named and separate.** The pre-existing line-walk the unflagged writers
   use (its fallback on a missing parent, its chain-through-a-tool-result rule) stays, for D1 byte identity,
   and is **named as unflagged writer lowering** — it is not established source truth and no other consumer
@@ -98,8 +104,10 @@ Selection semantics (0009c); any target writer's lowering (0009d).
 
 ## Acceptance surface
 
-`docs/evidence/0009b-citations.tsv` — discrete decisions plus the keep-all byte-identity probe (kept as an
-artefact, not a gate test), and the refusal matrix driven from the route table rather than hand-enumerated.
+`docs/evidence/0009b-citations.tsv` — **data rows name gate-runnable Go tests only** (`docs/conventions.md`,
+`docs/harness.md`), driven from the route table rather than hand-enumerated. Evidence that is not a gate test
+— the keep-all byte-identity probe and any native-load output — is recorded in its own file beside the
+manifest, and the manifest header names what it excludes and why.
 
 ## Stop and report
 
