@@ -141,19 +141,28 @@ clauses above:
   conversion entry, and its product — the binding — is an explicit parameter of `targetRoute.Convert`. Each
   route's conversion entry moved out of the route table into its own target file (`convertToCodexTarget`,
   `convertToClaudeTarget`, `convertToPiTarget`, `convertToOMPTarget`, `convertToOpenCodeTarget`), which is
-  what puts the three non-reference targets in this increment's changed paths (D4). The binding holds only
-  the read-level facts; every per-record answer is a query over the record or document it is handed, so
-  there is no positional cache to go stale (D2c) and nothing for the writers to re-derive.
+  what puts the three non-reference targets in this increment's changed paths (D4). The binding is
+  materialised once over the document the read returned — the occurrence identities the read attributes to
+  source records, the subset it selected on the source's own line, and its answer per recorded result id —
+  and every answer is bound to a source occurrence name (a recorded identity, a recorded result id), never
+  to a position in the message slice: a caller that reduced the document after the read cannot turn an
+  unestablished answer into an established one, and a query over a different document needs an explicit
+  rebinding (D2c).
 - **What the reader states, carried once.** `Conversation.Branch` (reader.go's `conversationFromParse`)
   carries the inherited Claude reader's own verdict — resolved DAG against `parseLinear` fallback — and
   whether the read joined several transcripts; the binding is its only consumer.
-- **Identity origin is not inferred.** The read states no origin marker for a row it repackaged, so the
-  binding attributes identity only to a row the reader did *not* flag as system-injected, and answers
-  everything else unestablished. The derived envelope row, the standalone envelope and the standalone row
-  whose recorded uuid spells the derived value all fall out of that one rule; no shape or suffix is read.
-- **Result facts.** A result links to the call occurrence whose recorded id equals the result's own id
-  exactly and which exactly one call occurrence carries (no trimming, no order rule, no fallback); its
-  lifecycle is the word its own status field states, and an unrecorded status is unestablished.
+- **Identity origin is not inferred.** The read's own record classification decides: `Message.SourceSubtype`
+  (the carried reader's `ParsedMessage.SourceSubtype`, carried for source and archive reads alike) names the
+  IDE-context envelope rows the reader repackages — the standalone shape
+  (`classifyClaudeSystemMessage`) and the row split out of a mixed entry
+  (`claudeIDEEnvelopeMessage`), whose `SourceUUID` the reader derives — so those rows are never
+  attributed, while every other record with a recorded uuid is (a compaction boundary included). The
+  derived envelope row, the standalone envelope and the standalone row whose recorded uuid spells the
+  derived value all fall out of that one rule; no shape or suffix is read.
+- **Result facts.** A result links to the call occurrence a unique carried call names through the result's
+  own recorded id (no trimming, no order rule, no fallback), answered from the table `keepAll` materialised
+  over the read rather than recomputed over whatever document a query is asked against; its lifecycle is
+  the word its own status field states, and an unrecorded status is unestablished.
 - **The refusal surface.** `ContinueOptions.Selection`/`StrictSelection` are presence pointers, the core's
   `CheckSelectionRequest` is asked by the CLI before the configuration is loaded and by `Continue` before a
   home is resolved, and `SourceReads` was introduced so the zero-reader-call assertion has a seam

@@ -77,7 +77,10 @@ func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
 
 // TestTheEngineLeavesARunWithoutFlagsAlone is the control: an invocation without a selection request is
 // not refused by the selection gate -- it proceeds to the read, which the counting reader answers with
-// its own failure -- so the refusal is about the flags and nothing else.
+// its own failure -- so the refusal is about the flags and nothing else. A typed-nil *SourceReader is
+// the same control for the reader seam: that spelling meant "unset" while the option was a
+// *SourceReader, so the engine must build the default reader from the configuration and convert,
+// never dereference nil.
 func TestTheEngineLeavesARunWithoutFlagsAlone(t *testing.T) {
 	reads := &countingCoreReads{}
 	_, err := Continue(context.Background(), ContinueOptions{
@@ -93,5 +96,25 @@ func TestTheEngineLeavesARunWithoutFlagsAlone(t *testing.T) {
 	}
 	if reads.calls == 0 {
 		t.Errorf("a run without selection flags did not reach the reader")
+	}
+
+	var typedNil *SourceReader
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref:        Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
+		Target:     TargetCodex,
+		Reader:     typedNil,
+		Config:     fixtureConfig(t),
+		TargetHome: t.TempDir(),
+		DryRun:     true,
+	})
+	if errors.Is(err, ErrSelectionUnsupported) {
+		t.Fatalf("a run with a typed-nil reader was refused by the selection gate: %v", err)
+	}
+	if err != nil {
+		t.Fatalf("a run with a typed-nil reader did not reach its default reader: %v", err)
+	}
+	if result.Conversion.State != ConversionStateConverted {
+		t.Errorf("a run with a typed-nil reader reported conversion state %q, want %q",
+			result.Conversion.State, ConversionStateConverted)
 	}
 }

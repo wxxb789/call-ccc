@@ -800,6 +800,7 @@ func messageFromParsed(parsed parser.ParsedMessage, rendersThinkingTrace bool) M
 		IsSystem:          parsed.IsSystem,
 		IsSidechain:       parsed.IsSidechain,
 		IsCompactBoundary: parsed.IsCompactBoundary,
+		SourceSubtype:     parsed.SourceSubtype,
 		// The reader that produced Content renders this record's own trace into it (`[Thinking]…[/Thinking]`,
 		// a block no dialogue projection covers), and the flag is the read's own answer that Content is not
 		// this record's text: where the read answered no projection, such a record's dialogue is not

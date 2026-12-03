@@ -22,40 +22,41 @@ import (
 // one substitution recorded in the evidence; TestZZProbe0009b prints the receipts it compares.
 
 // keepAllBeforeArmReceipts holds, per "<route>/<document>", the structural digest the *before* arm
-// produced for that conversion -- today's direct conversion, canonicalised by keepAllCanonicalForm.
-// They were recorded by running this file's probe on the base revision (docs/evidence/0009b-probe/);
+// produced for that conversion -- today's direct conversion, canonicalised by keepAllCanonicalForm,
+// which normalises only the identifiers two conversions of the input mint fresh. They were recorded by
+// running this file's probe on the base revision (docs/evidence/0009b-probe/);
 // TestKeepAllConversionsMatchTheBeforeArmReceipts re-derives each conversion here and compares.
 var keepAllBeforeArmReceipts = map[string]string{
-	"claude/fixture-claude":        "0d10e5a66d23b4ff0064ee1ca4cb765ad24410d021a13f4ad0c56177f6f3c56c",
-	"claude/fixture-codex":         "5fb6f4cc90e02efa0ecda97dc3b273b0ec7c2dbb19ea66dc59b1aecef2ad2a47",
-	"claude/fixture-pi":            "bcc269612e12bc6f0ce67fe5da242bcfd829eac200c4d9453db5e072b4a3a52d",
+	"claude/fixture-claude":        "c46e7440309504ae39796064bc88c6f7fd805583d376e5ad57faac6ddf1bf2bd",
+	"claude/fixture-codex":         "babe56d4ff5e1e3644478b043c18137c9f18fbcce46740bba1e3ad3a7580bc40",
+	"claude/fixture-pi":            "15c588c241ff4354dd53bede4ba2b22bd8db5f3951bb22e864e57cda253174b9",
 	"claude/synthetic-branching":   "ff1a10b77a7cc95545b78e05e8240da2873e0d8fb7586b0c3806c5f8853e7fd6",
-	"claude/synthetic-linear":      "fce14b62f244a7a9bc7594a7f53a556e2b08c5a9587effc1ba0f9a083f487601",
-	"claude/synthetic-projected":   "778c66a4e9ac1f1c759ed710423f75f9fcb250b1d8da6b805797d7111aa5e12c",
-	"codex/fixture-claude":         "550af042d954d9886df97ab515475fdc7d40ed4fd741fd94b4726f416681b2e5",
-	"codex/fixture-codex":          "91163e47863473a020e311ed768595b5a56d3343e579bf64372b975d4630c88f",
-	"codex/fixture-pi":             "aac3bff729af4b66d9d268cbc3565fd6369782970e0f852a975d1b16385b42be",
+	"claude/synthetic-linear":      "5d9cadf800ae83fc515e8ddf19796b2c4fe75bd721e85213fdd5c1c6ef40d1b3",
+	"claude/synthetic-projected":   "73ebce120d675d84a2bb411a45f5034a4c1492c8b338922b981105d3675f6fa4",
+	"codex/fixture-claude":         "ed9b5e278b1ac28e4715e0ea48222696b36cdaedc15f8f56e2f5253c6e26e8da",
+	"codex/fixture-codex":          "764d9f8eabecd9deeb4a05a5775066d552e4a9b02e0295cbf44415ab6c31159e",
+	"codex/fixture-pi":             "00a5f3bdf9107f073e8eeca2d5d830e6133c47a22247f04f772913908fbed2e1",
 	"codex/synthetic-branching":    "7b852dc6ea4430d137a7fab5b9c676963e8aebfb32ea185c41e770463d4d5c62",
-	"codex/synthetic-linear":       "a7b00de7537a3be051019189f8c1e1710647a8e8bb27dde32d3b8bb417ac3ab6",
-	"codex/synthetic-projected":    "323de224e41b346eefcf941f8ee5c538c8463b6f5ee154dd6d4909777f39ae4b",
-	"omp/fixture-claude":           "c3877897ef7a37a2131676b6e5a9c3fd628635bb6705cb7ea7e0d475a1e59dec",
-	"omp/fixture-codex":            "b9c28cd0442114bfcc106283afbd0acb2f861fc10d2c7a80881fbf3c14096b25",
-	"omp/fixture-pi":               "ad4a3c8a3324c51d2b8d6578376030ffe269394bbdaefc7dadfa2487d3eabb04",
+	"codex/synthetic-linear":       "0477f7c135551b882c765e2913e54405d6ded1e13a9bc74084cc086d06761d6d",
+	"codex/synthetic-projected":    "86514285ba12621568d54e02715aedbedf247b2b671eef81a98ccc4ae88ebb01",
+	"omp/fixture-claude":           "cca8b36050ff40a9b175e66abcc2a6dd9be1fb83724f0530ff9ae103fc96951a",
+	"omp/fixture-codex":            "beac609203c5f23a043bd9f001fda3822d3efe849e19ccc508164ea44cf0f651",
+	"omp/fixture-pi":               "155b88565e7f820b3675baf31715d9340c5c3dd0ff1db580f89ab9d7a28fac48",
 	"omp/synthetic-branching":      "a5ed1f0aa18ff00fef57d1dcf284c3728e3ae4754f7c991b17f1c112bb705468",
-	"omp/synthetic-linear":         "e47622b8085e9a550506c52d1b125a7e21a010249e1e2bf243270ac85f93579a",
-	"omp/synthetic-projected":      "9266e237723ea600dbe2c6d7188853b03a522b2e4a4667ca6c3f791732c28abf",
-	"opencode/fixture-claude":      "c7e04028f05249ba2cac62f8b58ff35eb6be070fb8009c171c6835fe34d221c5",
-	"opencode/fixture-codex":       "88c440d23f535e2a10e0017917cf0f8e60d9ff3a0ba8fd5251498196a300dd58",
-	"opencode/fixture-pi":          "5269d77e62f36dd511111c5138182bbd353e16664f8c5ed600bf00f6d4d413c0",
-	"opencode/synthetic-branching": "db7ff648ade7c0780738f0045cad70db95831857822ddf2a67f646343d463984",
-	"opencode/synthetic-linear":    "3f1f655c9d972b87c6ae4d8beb0bdaf6c40a9fd45d72f6919069bde6848c36c0",
-	"opencode/synthetic-projected": "d24488dd997e655fc158adcde532b50f84094fb995b722f938e05ecc4ab52092",
-	"pi/fixture-claude":            "5eccdbf01f445b86f3081e486727790d72077d807e75eccad90c3e87a30174ab",
-	"pi/fixture-codex":             "6816e2113acb57bf460eb189e76a193e8ce375a82293faa2d2a756a2fca7c620",
-	"pi/fixture-pi":                "44d264a481066f72f34cfb0ce936caeca3673fbdba83b37857ec82fd41ea598b",
+	"omp/synthetic-linear":         "9c55fc24aef8b0f6c729e79d86bf3c9c841a2851836d4f13837dbc3b7962531a",
+	"omp/synthetic-projected":      "8f8833d6e2a05080196b119dc843bf13b89d80b9126267a6c5d29b0497847255",
+	"opencode/fixture-claude":      "42f4bd10d326225c3083c40b2c4f20821f62c46f547631ef4be170cf08d2688d",
+	"opencode/fixture-codex":       "805c6a248bf2613a6991c6ad959abf2786da69fba2ddb7bda28b3a3d539da77e",
+	"opencode/fixture-pi":          "f86d469c2fe226ecc995699a844f865a9f79737baaebec6d860f7e78eb9050e0",
+	"opencode/synthetic-branching": "a17663eb7e8d9cfb631ae2461c1b468b7c7060c8226b39e117bed601c14d3561",
+	"opencode/synthetic-linear":    "c3eaeea2fbd660251c2676aa6bb952daa7e95889ae8609366c6a8304e12d9716",
+	"opencode/synthetic-projected": "a47bfc8d86fc0d22604246401effbcde7e43431e7fc9efe3f63eeb7058e4e0a9",
+	"pi/fixture-claude":            "616ae5d27ebf83825aa8a28e0783cfeb0499efe0d6ed1d0bd14016ba98497c27",
+	"pi/fixture-codex":             "a8509b7fd4ea66922e50e23a4903363720e576607cb658ac1978e975c4c59262",
+	"pi/fixture-pi":                "1961ca91b4ab753b788415a4d7a0500a4461ee149e557bbb1ed500aca013ddb9",
 	"pi/synthetic-branching":       "265836d86fb7fce518531654cd97ca3e1b620db1f3c7b1502e55955660eedc11",
-	"pi/synthetic-linear":          "c44125c8a795b406e64f2ef4744719bc1f0bf7e806b198e1a89004936ad5a501",
-	"pi/synthetic-projected":       "22fa57f27a38a3c8f8a510399694181f76adc6b19bd4ebf71cb1b67eb12989d8",
+	"pi/synthetic-linear":          "0c378b6d1cc4c4518d7410be38d76d53f2e48b82ad336c1222b70f788c5273d1",
+	"pi/synthetic-projected":       "b407008a6e14eb4891892a6c73e9a610a71b59a4f785613408bf140b5a76aeb3",
 }
 
 // keepAllIdentifierKey answers whether one JSON member's name is an identifier slot: the name, with
@@ -67,21 +68,25 @@ func keepAllIdentifierKey(name string) bool {
 	return strings.HasSuffix(normalized, "id")
 }
 
-// keepAllCanonicalForm answers the structural form of one route's target bytes: every minted identifier
-// is replaced by a positional alias (first appearance order among identifier slots, deterministic), and
-// every occurrence of a defined identifier's value as a whole string -- a reference member -- becomes
-// its alias. Two conversions of one input therefore canonicalise alike although their fresh identities
-// differ, while a changed parent edge names a different definition and turns the form different: a
-// normalisation that maps two different parents to one placeholder does not.
-func keepAllCanonicalForm(route string, data []byte) (string, error) {
+// keepAllCanonicalForm answers the structural form of one route's target bytes against a second
+// conversion of the same input: a string in an identifier slot (keepAllIdentifierKey) that differs
+// between the two runs is an identifier the writer minted fresh (a turn identity, a session id, …) and
+// is replaced, definition and every occurrence, by a positional alias assigned in first-appearance
+// order. Every value the two runs agree on -- the probe's fixed provider/model names, the source's own
+// recorded ids, a parent edge naming a stable record -- stays verbatim, so changing one changes the
+// form; the comparison normalises only writer-minted values, one-to-one, never a value the arms are
+// supposed to agree on.
+func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 	values, err := keepAllTargetValues(route, data)
 	if err != nil {
 		return "", err
 	}
-	aliases := map[string]string{}
-	for _, value := range values {
-		keepAllCollectIdentifiers(value, aliases)
+	again, err := keepAllTargetValues(route, rerun)
+	if err != nil {
+		return "", fmt.Errorf("canonicalising %s: the rerun: %w", route, err)
 	}
+	aliases := map[string]string{}
+	keepAllCollectMintedIdentifiers(values, again, aliases)
 	for index, value := range values {
 		values[index] = keepAllRewriteIdentifiers(value, aliases)
 	}
@@ -93,47 +98,46 @@ func keepAllCanonicalForm(route string, data []byte) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// keepAllTargetValues decodes one route's target bytes: a JSONL transcript as its lines, and the
-// OpenCode import document as one document (it is one JSON object, not a line per record).
-func keepAllTargetValues(route string, data []byte) ([]any, error) {
-	if route == TargetOpenCode {
-		var document any
-		if err := json.Unmarshal(data, &document); err != nil {
-			return nil, fmt.Errorf("the OpenCode document is not JSON: %w", err)
+// keepAllCollectMintedIdentifiers walks the two conversions of one input in parallel -- array by
+// index, object by sorted key -- and records, in first-appearance order, every identifier the writer
+// minted: a non-empty string in an identifier slot that differs between the runs. A position whose
+// counterpart the rerun does not hold (a structural difference between two runs of one input) is read
+// conservatively as differing, which turns the two arms' forms apart rather than hiding the difference.
+func keepAllCollectMintedIdentifiers(values, again []any, aliases map[string]string) {
+	for index, value := range values {
+		var counterpart any
+		if index < len(again) {
+			counterpart = again[index]
 		}
-		return []any{document}, nil
+		keepAllCollectMintedValue(value, counterpart, aliases)
 	}
-	var values []any
-	for lineIndex, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		var value any
-		if err := json.Unmarshal([]byte(line), &value); err != nil {
-			return nil, fmt.Errorf("line %d is not JSON: %w", lineIndex+1, err)
-		}
-		values = append(values, value)
-	}
-	return values, nil
 }
 
-func keepAllCollectIdentifiers(value any, aliases map[string]string) {
+func keepAllCollectMintedValue(value, counterpart any, aliases map[string]string) {
 	switch typed := value.(type) {
 	case []any:
-		for _, member := range typed {
-			keepAllCollectIdentifiers(member, aliases)
+		mirrored, _ := counterpart.([]any)
+		for index, member := range typed {
+			var mirror any
+			if index < len(mirrored) {
+				mirror = mirrored[index]
+			}
+			keepAllCollectMintedValue(member, mirror, aliases)
 		}
 	case map[string]any:
+		mirrored, _ := counterpart.(map[string]any)
 		for _, key := range sortedStringKeys(typed) {
 			member := typed[key]
 			if keepAllIdentifierKey(key) {
 				if text, ok := member.(string); ok && text != "" {
-					if _, seen := aliases[text]; !seen {
-						aliases[text] = fmt.Sprintf("#%d", len(aliases)+1)
+					if other, ok := mirrored[key].(string); !ok || other != text {
+						if _, seen := aliases[text]; !seen {
+							aliases[text] = fmt.Sprintf("#%d", len(aliases)+1)
+						}
 					}
 				}
 			}
-			keepAllCollectIdentifiers(member, aliases)
+			keepAllCollectMintedValue(member, mirrored[key], aliases)
 		}
 	}
 }
@@ -158,6 +162,30 @@ func keepAllRewriteIdentifiers(value any, aliases map[string]string) any {
 	default:
 		return value
 	}
+}
+
+// keepAllTargetValues decodes one route's target bytes: a JSONL transcript as its lines, and the
+// OpenCode import document as one document (it is one JSON object, not a line per record).
+func keepAllTargetValues(route string, data []byte) ([]any, error) {
+	if route == TargetOpenCode {
+		var document any
+		if err := json.Unmarshal(data, &document); err != nil {
+			return nil, fmt.Errorf("the OpenCode document is not JSON: %w", err)
+		}
+		return []any{document}, nil
+	}
+	var values []any
+	for lineIndex, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var value any
+		if err := json.Unmarshal([]byte(line), &value); err != nil {
+			return nil, fmt.Errorf("line %d is not JSON: %w", lineIndex+1, err)
+		}
+		values = append(values, value)
+	}
+	return values, nil
 }
 
 func sortedStringKeys[V any](values map[string]V) []string {
@@ -273,14 +301,22 @@ func keepAllProbeConvert(route targetRoute, conversation Conversation) (converte
 	})
 }
 
-// keepAllProbeTargets converts every probe document on every route, keyed "<route>/<document>".
-func keepAllProbeTargets(t *testing.T) map[string]convertedTarget {
+// keepAllProbeRun holds one probe conversion and its rerun: the rerun is how the comparator tells the
+// identifiers the writer mints fresh (they differ between the two) from the values the conversion is
+// supposed to hold stable.
+type keepAllProbeRun struct {
+	target convertedTarget
+	rerun  convertedTarget
+}
+
+// keepAllProbeTargets converts every probe document on every route, twice, keyed "<route>/<document>".
+func keepAllProbeTargets(t *testing.T) map[string]keepAllProbeRun {
 	t.Helper()
 	documents := keepAllProbeDocuments(t)
 	documentNames := sortedStringKeys(documents)
 	routeNames := append([]string(nil), Targets()...)
 	sort.Strings(routeNames)
-	targets := make(map[string]convertedTarget, len(documentNames)*len(routeNames))
+	runs := make(map[string]keepAllProbeRun, len(documentNames)*len(routeNames))
 	for _, documentName := range documentNames {
 		for _, routeName := range routeNames {
 			route, err := targetRouteFor(routeName)
@@ -291,23 +327,27 @@ func keepAllProbeTargets(t *testing.T) map[string]convertedTarget {
 			if err != nil {
 				t.Fatalf("converting %s/%s: %v", routeName, documentName, err)
 			}
-			targets[routeName+"/"+documentName] = target
+			rerun, err := keepAllProbeConvert(route, documents[documentName])
+			if err != nil {
+				t.Fatalf("converting %s/%s a second time: %v", routeName, documentName, err)
+			}
+			runs[routeName+"/"+documentName] = keepAllProbeRun{target: target, rerun: rerun}
 		}
 	}
-	return targets
+	return runs
 }
 
 // keepAllProbeReceipts answers every probe conversion's structural receipt.
 func keepAllProbeReceipts(t *testing.T) map[string]string {
 	t.Helper()
-	targets := keepAllProbeTargets(t)
-	receipts := make(map[string]string, len(targets))
-	for label, target := range targets {
+	runs := keepAllProbeTargets(t)
+	receipts := make(map[string]string, len(runs))
+	for label, run := range runs {
 		route, _, ok := strings.Cut(label, "/")
 		if !ok {
 			t.Fatalf("probe label %q names no route", label)
 		}
-		digest, err := keepAllCanonicalForm(route, target.Data)
+		digest, err := keepAllCanonicalForm(route, run.target.Data, run.rerun.Data)
 		if err != nil {
 			t.Fatalf("canonicalising %s: %v", label, err)
 		}
@@ -342,11 +382,13 @@ func TestKeepAllConversionsMatchTheBeforeArmReceipts(t *testing.T) {
 	}
 }
 
-// TestKeepAllComparatorDetectsAChangedParentEdge pins the comparator the receipts rest on: changing one
-// parent edge of a synthetic Claude target turns the canonical form different, while two conversions of
-// the unchanged document -- fresh identities every run -- canonicalise alike. A comparator that dropped
-// or merged identifiers would pass the second arm and fail the first.
-func TestKeepAllComparatorDetectsAChangedParentEdge(t *testing.T) {
+// TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities pins the comparator the receipts rest
+// on: a changed parent edge, a changed dangling parent and a changed stable value -- the probe's fixed
+// provider name, which travels under an identifier-ish key -- each turn the canonical form different,
+// while two conversions of one unchanged document, fresh minted identities in each, canonicalise
+// alike. A comparator that aliased every value under an identifier key, or that sourced aliases from
+// references instead of definitions, would keep one of the change arms equal and fail its check.
+func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) {
 	source := func(parent string) Conversation {
 		return Conversation{
 			Source: SourceIdentity{Provider: "claude", SessionID: "probe-source", Cwd: "/work/project",
@@ -366,20 +408,37 @@ func TestKeepAllComparatorDetectsAChangedParentEdge(t *testing.T) {
 			},
 		}
 	}
-	convert := func(conversation Conversation) (string, error) {
-		transcript, err := ConvertToClaudeTranscript(conversation, ClaudeTargetOptions{
-			Now: keepAllProbeAt(0),
-		})
+	claudeForm := func(conversation Conversation) (string, error) {
+		first, err := ConvertToClaudeTranscript(conversation, ClaudeTargetOptions{Now: keepAllProbeAt(0)})
 		if err != nil {
 			return "", err
 		}
-		return keepAllCanonicalForm(TargetClaude, transcript.Data)
+		second, err := ConvertToClaudeTranscript(conversation, ClaudeTargetOptions{Now: keepAllProbeAt(0)})
+		if err != nil {
+			return "", err
+		}
+		return keepAllCanonicalForm(TargetClaude, first.Data, second.Data)
 	}
-	viaFirstParent, err := convert(source("a1"))
+	openCodeForm := func(provider string) (string, error) {
+		options := OpenCodeTargetOptions{
+			CLIVersion: "probe", Provider: provider, Model: "probe-model", Agent: "probe-agent",
+			ProviderDetail: "probe", Now: keepAllProbeAt(0),
+		}
+		first, err := ConvertToOpenCodeSession(source(""), options)
+		if err != nil {
+			return "", err
+		}
+		second, err := ConvertToOpenCodeSession(source(""), options)
+		if err != nil {
+			return "", err
+		}
+		return keepAllCanonicalForm(TargetOpenCode, first.Data, second.Data)
+	}
+	viaFirstParent, err := claudeForm(source("a1"))
 	if err != nil {
 		t.Fatalf("converting the document whose last turn hangs off a1: %v", err)
 	}
-	viaSecondParent, err := convert(source("a2"))
+	viaSecondParent, err := claudeForm(source("a2"))
 	if err != nil {
 		t.Fatalf("converting the document whose last turn hangs off a2: %v", err)
 	}
@@ -387,7 +446,35 @@ func TestKeepAllComparatorDetectsAChangedParentEdge(t *testing.T) {
 		t.Errorf("the canonical form is identical across a changed parent edge (%s): it cannot detect "+
 			"one", viaFirstParent)
 	}
-	repeated, err := convert(source("a1"))
+	viaFirstGhost, err := keepAllCanonicalForm(TargetClaude,
+		[]byte(`{"type":"message","id":"mint-a","parentId":"ghost-one"}`+"\n"),
+		[]byte(`{"type":"message","id":"mint-b","parentId":"ghost-one"}`+"\n"))
+	if err != nil {
+		t.Fatalf("canonicalising the dangling ghost-one reference: %v", err)
+	}
+	viaSecondGhost, err := keepAllCanonicalForm(TargetClaude,
+		[]byte(`{"type":"message","id":"mint-a","parentId":"ghost-two"}`+"\n"),
+		[]byte(`{"type":"message","id":"mint-b","parentId":"ghost-two"}`+"\n"))
+	if err != nil {
+		t.Fatalf("canonicalising the dangling ghost-two reference: %v", err)
+	}
+	if viaFirstGhost == viaSecondGhost {
+		t.Errorf("the canonical form is identical across a changed dangling reference (%s): a value no "+
+			"definition backs must stay verbatim", viaFirstGhost)
+	}
+	viaFirstProvider, err := openCodeForm("probe-provider")
+	if err != nil {
+		t.Fatalf("converting with the probe provider: %v", err)
+	}
+	viaSecondProvider, err := openCodeForm("other-provider")
+	if err != nil {
+		t.Fatalf("converting with another provider: %v", err)
+	}
+	if viaFirstProvider == viaSecondProvider {
+		t.Errorf("the canonical form is identical across a changed stable value (%s): a same-length "+
+			"provider name must stay verbatim", viaFirstProvider)
+	}
+	repeated, err := claudeForm(source("a1"))
 	if err != nil {
 		t.Fatalf("converting the a1 document again: %v", err)
 	}
@@ -404,26 +491,26 @@ func TestZZProbe0009b(t *testing.T) {
 	if os.Getenv("CCC_0009B_PROBE") == "" {
 		t.Skip("set CCC_0009B_PROBE=1 to print the keep-all receipts (docs/evidence/0009b-probe)")
 	}
-	targets := keepAllProbeTargets(t)
-	for _, label := range sortedStringKeys(targets) {
+	runs := keepAllProbeTargets(t)
+	for _, label := range sortedStringKeys(runs) {
 		route, _, ok := strings.Cut(label, "/")
 		if !ok {
 			t.Fatalf("probe label %q names no route", label)
 		}
-		target := targets[label]
-		digest, err := keepAllCanonicalForm(route, target.Data)
+		run := runs[label]
+		digest, err := keepAllCanonicalForm(route, run.target.Data, run.rerun.Data)
 		if err != nil {
 			t.Fatalf("canonicalising %s: %v", label, err)
 		}
-		fmt.Printf("PROBE-CANON %s: sha256=%s bytes=%d\n", label, digest, len(target.Data))
+		fmt.Printf("PROBE-CANON %s: sha256=%s bytes=%d\n", label, digest, len(run.target.Data))
 		var rows []string
-		for _, loss := range target.Losses {
+		for _, loss := range run.target.Losses {
 			if loss.Count > 0 {
 				rows = append(rows, fmt.Sprintf("%s=%d", loss.Category, loss.Count))
 			}
 		}
 		sort.Strings(rows)
-		fmt.Printf("PROBE-CARRIED %s: %+v\n", label, target.Carried)
+		fmt.Printf("PROBE-CARRIED %s: %+v\n", label, run.target.Carried)
 		fmt.Printf("PROBE-LOSS %s: [%s]\n", label, strings.Join(rows, " "))
 	}
 }

@@ -10,7 +10,10 @@
 # The keep-all probe itself (TestZZProbe0009b) is skipped unless CCC_0009B_PROBE is set, and is
 #   evidence machinery rather than a claim, so it gets no row.
 # The engine's no-flag control (TestTheEngineLeavesARunWithoutFlagsAlone) pins that the refusal is about
-#   the flags and not the pair alone; it is a control for T7c rather than an obligation of its own.
+#   the flags and not the pair alone; it is a control for T7c rather than an obligation of its own. Its
+#   typed-nil arm (a `var reader *SourceReader` handed as ContinueOptions.Reader still means "build the
+#   default reader") is the control for the reader-seam spelling the interface introduced, and is
+#   exercised there rather than as an obligation.
 # D2b (the unflagged writers' line-walk is named as writer lowering, not established source truth) is
 #   carried by inspection: it is a naming-and-separation rule over the writers' pre-existing walk, whose
 #   only executable consequence is that walk's byte-identical behaviour (D1's receipts).
@@ -18,15 +21,16 @@
 #   which the diff shows and no gate step executes.
 #
 rule_id	test	package	artifact
-T1a	TestKeepAllComparatorDetectsAChangedParentEdge	./internal/ccc	D1 — structural comparison detects a changed parent edge
+T1a	TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities	./internal/ccc	D1 — the comparator detects a changed parent edge, a changed dangling reference and a changed stable value
 T1b	TestKeepAllConversionsMatchTheBeforeArmReceipts	./internal/ccc	D1 — every route's conversion matches the before arm's receipts
 T2	TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished	./internal/ccc	D2 — resolvable-DAG arm: prompt established, synthesized row unestablished
+T2b	TestBindingEstablishesARecordedCompactionBoundary	./internal/ccc	D2 — a recorded compaction boundary's identity and membership are established
 T3	TestBindingLeavesAFallbackReadsMembershipUnestablished	./internal/ccc	D2 — fallback arm over the same projected graph
 T4	TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts	./internal/ccc	D2 — a joined read establishes no member's membership
 T5	TestBindingCarriesNoIdentityOriginForSynthesizedRows	./internal/ccc	D2 — both indistinguishable envelope shapes stay unestablished
-T6	TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses	./internal/ccc	D2 — the linked call occurrence and the recorded status, positive then negative
+T6	TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses	./internal/ccc	D2 — the linked call occurrence and the recorded status, positive then negative, with the read's ambiguity permanent across a cut
 T7a	TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened	./cmd/ccc	D3/T7 — the refusal matrix over every accepted source × every target
 T7b	TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad	./cmd/ccc	D3 — a configuration that cannot load cannot mask the refusal
 T7c	TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead	./internal/ccc	D3 — the core refuses before any read, reference diagnostic names 0009d
 T8	TestSelectionIsStatedOnBothHelpSurfaces	./cmd/ccc	T8 — both help surfaces state no selection and name 0009d
-T9	TestBindingAnswersOverTheDocumentItWasHanded	./internal/ccc	D2c/T9 — answers over the document handed; no stale positional answer
+T9	TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache	./internal/ccc	D2c/T9 — facts bound to source occurrences; a replacement row and a reduced document answer unestablished, no panic

@@ -1,6 +1,6 @@
 # 0009a — Freeze the Codex container fact
 
-**Status:** **Re-cut v3, live (2026-11-30): the freeze only.** The goal was held 2026-11-21 pending a
+**Status:** **Accepted: merged onto `main` as `20ff43f`; archived (re-cut v3, live 2026-11-30: the freeze only).** The goal was held 2026-11-21 pending a
 re-scope: the offline-oracle premise (a standalone Python specification of the Codex format, with
 hand-constructed fixtures and a mutation DSL) is superseded, and the re-cut **replaces** the held clauses
 rather than reactivating them. What is frozen now is the **container fact** of the artifact this build's own

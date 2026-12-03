@@ -586,6 +586,7 @@ func messageFromArchive(archived db.Message, rendersThinkingTrace bool) Message 
 		IsSystem:               archived.IsSystem,
 		IsSidechain:            archived.IsSidechain,
 		IsCompactBoundary:      archived.IsCompactBoundary,
+		SourceSubtype:          archived.SourceSubtype,
 		ContentRendersThinking: rendersThinkingTrace,
 		// The writer stored the source record's own identity and the record it hangs off, so an archive
 		// read answers the same relation a source read does: a target writer that reproduces the

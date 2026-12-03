@@ -158,6 +158,11 @@ type Message struct {
 	IsSystem          bool `json:"is_system,omitempty"`
 	IsSidechain       bool `json:"is_sidechain,omitempty"`
 	IsCompactBoundary bool `json:"is_compact_boundary,omitempty"`
+	// SourceSubtype is the reader's own record classification (parser.ParsedMessage.SourceSubtype), as
+	// the read wrote it down: empty where the provider records none. The binding asks it to tell the
+	// rows a reader repackaged (a Claude IDE-context envelope) from the source's own records, and a
+	// target writer may carry a classification its format has a seat for.
+	SourceSubtype string `json:"source_subtype,omitempty"`
 	// SourceUUID is the provider's own identity for this record and SourceParentUUID the record it
 	// hangs off, both empty where the provider records neither (a Codex rollout has no per-message
 	// identity). They are the read's own answer about the source's structure, not a second parse: a

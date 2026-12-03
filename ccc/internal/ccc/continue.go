@@ -903,7 +903,7 @@ func reportAfterFailure(
 // Inspect does: a caller-supplied reader's own configuration wins over the caller's zero value.
 func resolveContinueConfig(opts ContinueOptions) (config.Config, SourceReads, error) {
 	cfg := opts.Config
-	reader := opts.Reader
+	reader := resetReader(opts.Reader)
 	switch {
 	case cfg.AgentDirs == nil && reader != nil:
 		if concrete, ok := reader.(*SourceReader); ok {
@@ -922,6 +922,18 @@ func resolveContinueConfig(opts ContinueOptions) (config.Config, SourceReads, er
 		reader = NewSourceReader(cfg)
 	}
 	return cfg, reader, nil
+}
+
+// resetReader answers the reader a caller handed with the one spelling a zero *SourceReader has: while
+// ContinueOptions.Reader was a *SourceReader, a typed-nil pointer meant "unset" and the engine built
+// the default reader, so an interface holding that pointer must not be read as a reader that panics on
+// first use -- and a reader exercise asserts on *SourceReader (sourceRecordsAreLines) must not
+// dereference it.
+func resetReader(reader SourceReads) SourceReads {
+	if concrete, ok := reader.(*SourceReader); ok && concrete == nil {
+		return nil
+	}
+	return reader
 }
 
 // readForConversion reads the source session, falling back to an archive when the source side cannot
@@ -1125,7 +1137,7 @@ func fillReadCoverage(boundary *SourceBoundary, readBytes int64) {
 // format. A provider whose format is line-recorded but that declares nothing therefore gets no byte-level
 // record boundary, which is a narrowing this build states rather than a claim it invents.
 func sourceRecordsAreLines(reader SourceReads, provider string) bool {
-	concrete, ok := reader.(*SourceReader)
+	concrete, ok := resetReader(reader).(*SourceReader)
 	if !ok {
 		// A reader this build did not build carries no provider declarations to ask: the conservative
 		// answer claims no record boundary rather than guessing at one.
