@@ -23,13 +23,16 @@ func (r *countingCoreReads) Read(context.Context, Ref) (Conversation, error) {
 // read, and the reference pair's refusal names the increment that adds the capability.
 func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
 	spec, strict := "0-", true
+	empty, strictFalse := "", false
 	arms := []struct {
 		name string
 		opts ContinueOptions
 		flag string
 	}{
 		{name: "select", opts: ContinueOptions{Selection: &spec}, flag: "--select"},
+		{name: "select-empty", opts: ContinueOptions{Selection: &empty}, flag: "--select"},
 		{name: "strict-selection", opts: ContinueOptions{StrictSelection: &strict}, flag: "--strict-selection"},
+		{name: "strict-selection-false", opts: ContinueOptions{StrictSelection: &strictFalse}, flag: "--strict-selection"},
 	}
 	refs := []Ref{{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID}, {Provider: "pi", ID: piFixtureRef.ID}}
 	for _, arm := range arms {

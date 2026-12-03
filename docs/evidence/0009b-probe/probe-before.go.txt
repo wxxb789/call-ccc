@@ -69,10 +69,10 @@ func keepAllIdentifierKey(name string) bool {
 
 // keepAllCanonicalForm answers the structural form of one route's target bytes: every minted identifier
 // is replaced by a positional alias (first appearance order among identifier slots, deterministic), and
-// every occurrence of a defined identifier's value -- a reference, or the same value inside a string --
-// becomes its alias. Two conversions of one input therefore canonicalise alike although their fresh
-// identities differ, while a changed parent edge names a different definition and turns the form
-// different: a normalisation that maps two different parents to one placeholder does not.
+// every occurrence of a defined identifier's value as a whole string -- a reference member -- becomes
+// its alias. Two conversions of one input therefore canonicalise alike although their fresh identities
+// differ, while a changed parent edge names a different definition and turns the form different: a
+// normalisation that maps two different parents to one placeholder does not.
 func keepAllCanonicalForm(route string, data []byte) (string, error) {
 	values, err := keepAllTargetValues(route, data)
 	if err != nil {

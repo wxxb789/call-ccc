@@ -127,13 +127,10 @@ them? — is semantic: it stays with the operator, decided on a cross-family con
 the worked example) and executed as a re-cut. What stops a stalled loop mechanically is `gdd`'s per-stage cap,
 which blocks and asks what would change the outcome, plus the instrument's churn, severity and oracle rules.
 
-**Pending, not retired:** `AGENTS.md:293` still states the old readings (bare 25 %, the finding-count trend,
-six ordinary rounds) while the conductor applies the instrument's thresholds. This re-cut is the change that
-syncs them, and the sync lands with the increment that implements it — its lane owns `AGENTS.md`, and the rules
-to write are listed in the goal file. **Until that lands, `AGENTS.md` remains binding on agents** and the
-conductor's thresholds are its implementation: an agent that finds them disagreeing follows the control file
-where it is explicit and flags the discrepancy in its report rather than silently preferring either. This
-paragraph is the record of the pending change.
+**Landed with this increment:** `AGENTS.md` now states the instrument's predicates
+(`conductor.py:contractive_breach`, instrument v2) in place of the retired raw readings, together with the
+established-only binding rule and the named-and-separate status of the unflagged writer's line-walk — the
+three rules the goal file lists. The control file and the conductor now state the same rule.
 
 ## Where the implementation departed from this plan
 

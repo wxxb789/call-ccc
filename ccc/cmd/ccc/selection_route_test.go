@@ -99,7 +99,9 @@ func TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened(t *testing.T
 		want string
 	}{
 		{name: "select", args: []string{"--select", "0-"}, want: "--select"},
+		{name: "select-empty", args: []string{"--select", ""}, want: "--select"},
 		{name: "strict-selection", args: []string{"--strict-selection"}, want: "--strict-selection"},
+		{name: "strict-selection-false", args: []string{"--strict-selection=false"}, want: "--strict-selection"},
 	}
 	for _, source := range sources {
 		for _, target := range ccc.Targets() {

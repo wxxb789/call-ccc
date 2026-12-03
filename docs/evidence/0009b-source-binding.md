@@ -40,9 +40,9 @@ marked `…[this record's elision]`. Scratch paths (`/tmp/…`) are the host's, 
   `flags.Visit`, `CheckSelectionRequest` asked **before** `readConfiguration`, the `newContinueReader` seam,
   `takesValue`, and the usage text of both surfaces.
 - **Tests (new)** — `ccc/internal/ccc/binding_test.go` (370 lines; T2–T6, T9),
-  `ccc/internal/ccc/selection_gate_test.go` (92 lines; the core refusal and its no-flag control),
+  `ccc/internal/ccc/selection_gate_test.go` (95 lines; the core refusal and its no-flag control),
   `ccc/internal/ccc/keepall_compare_test.go` (429 lines; the comparator, its mutation case T1a, the receipts
-  case T1b, and the skipped-by-default probe), `ccc/cmd/ccc/selection_route_test.go` (213 lines; T7a/T7b,
+  case T1b, and the skipped-by-default probe), `ccc/cmd/ccc/selection_route_test.go` (215 lines; T7a/T7b,
   T8).
 - **Documents** — the goal file replaced by the re-cut text; the plan, `docs/plans/0009-decomposition.md` and
   `docs/decisions/OPEN-QUESTIONS.md` (`Q-0009b-01`, `Q-0009b-02`) landed from the accepted prep branch;
@@ -63,6 +63,15 @@ receipts keep their implement-stage failure messages, re-located to the post-edi
 probe copies, outputs and digests, with both arms re-run on the apply tree; §5's numstat; and §6's re-run
 transcript.
 
+**Fix-stage refresh (2026-12-03, review round 1).** The fix stage applied the review round's four accepted
+findings: the presence arms (`--select ""`, `--strict-selection=false`) added to the refusal matrix and the
+core refusal pin; the manifest's left-out list extended to name D2b and D4; the comparator's comment and §2.1
+corrected to the whole-string rewrite the canonicaliser implements; and the plan's pending-sync paragraph
+replaced by the record that the `AGENTS.md` sync landed. Every number those edits move is re-derived here:
+§1's per-file sizes; §2's probe copies, re-derived from the settled file with both arms re-run (90 `PROBE-`
+lines each, all three diffs rc=0, the retained outputs' digests unchanged); §4's matrix count and its re-run
+mutation receipt; §5's numstat; and §6's re-run.
+
 ## 2. D1 — the keep-all conversion is byte-identical on every route
 
 The probe is `ccc/internal/ccc/keepall_compare_test.go`'s `TestZZProbe0009b` (run only when
@@ -78,8 +87,8 @@ $ diff docs/evidence/0009b-probe/probe-before.go.txt docs/evidence/0009b-probe/p
 > 	return route.Convert(conversation, keepAll(conversation), targetConvertInput{
 ```
 
-Both copies are retained (`probe-before.go.txt` sha256 `a60bad8d049c51a7bd043ffaab7d19899ce762c8f09a3e81c518e53e395ecde8`;
-`probe-after.go.txt` sha256 `e72f69f5d483a7549f0be610d1fb55cfaba22a88c55808af3af3851f7df4a9cd`, equal to
+Both copies are retained (`probe-before.go.txt` sha256 `9258babedb9db13aed7c42b5f82c414e8bd2ca0c4b2c67e5d644ad6a56646d57`;
+`probe-after.go.txt` sha256 `853a88e5f01e8d4db5af15c66393fab3c9f4fe087326c0e87bf2052840e4cf43`, equal to
 `ccc/internal/ccc/keepall_compare_test.go`'s own digest). The one-line derivation is mechanical:
 
 ```
@@ -131,9 +140,9 @@ same bytes behind both.
 Each route's target bytes decode to records (a JSONL transcript line by line; the OpenCode import document
 as one object, since it is one document, not a line per record). Every member whose name, `_`/`-` removed
 and case folded, ends in `id` defines an identifier where its value is a non-empty string; the canonical
-form replaces each defined value, and every occurrence of it — a reference member or a substring inside a
-string — with a positional alias assigned in deterministic first-appearance order, then hashes the canonical
-JSON (`keepAllCanonicalForm`). Two conversions of one input therefore canonicalise alike although their
+form replaces each defined value wherever it occurs as a whole string — a reference member — with a
+positional alias assigned in deterministic first-appearance order, then hashes the canonical JSON
+(`keepAllCanonicalForm`). Two conversions of one input therefore canonicalise alike although their
 fresh identities differ, while a changed parent edge names a different definition and changes the form.
 
 The **comparator is committed and gate-run**: `TestKeepAllComparatorDetectsAChangedParentEdge` (T1a) drives
@@ -200,28 +209,29 @@ reads it (grep: `codex_target.go:442`, `opencode_target.go:597`, `route_shared.g
 ## 4. D3 — the refusal before anything is opened (T7a–T7c, T8)
 
 `TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened` (T7a) is driven from the tables rather
-than enumerated: `ccc.NewSourceReader(cfg).Providers()` × `ccc.Targets()`, each flag independently —
-**810 subtests = 81 accepted source spellings × 5 targets × 2 flags**, all passing in one run, each an
+than enumerated: `ccc.NewSourceReader(cfg).Providers()` × `ccc.Targets()`, each flag independently, in a
+non-empty and an empty-or-false spelling —
+**1620 subtests = 81 accepted source spellings × 5 targets × 4 arms**, all passing in one run, each an
 executed CLI process whose reader seam was reached zero times and whose target home stayed empty:
 
 ```
---- PASS: TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened (0.22s)
+--- PASS: TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened (0.39s)
 --- PASS: TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad (0.00s)
 --- PASS: TestSelectionIsStatedOnBothHelpSurfaces (0.01s)
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	0.250s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	0.420s
 ```
 
-T7a's mutation — `CheckSelectionRequest` answering `nil` — turns the whole matrix red (810 failing
-subtests), each naming the path it took instead:
+T7a's mutation — `CheckSelectionRequest` answering `nil` — turns the whole matrix red (1620 failing
+subtests, re-run at the fix stage), each naming the path it took instead:
 
 ```
---- FAIL: TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened (81.18s)
+--- FAIL: TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened (164.03s)
     --- FAIL: …/aider-to-codex-select (0.01s)
-        selection_route_test.go:114: exit 1, want 2 (stdout "", stderr "ccc: a refused selection must not open the source\n")
-        selection_route_test.go:117: stderr = "ccc: a refused selection must not open the source\n", want the named selection refusal
-        selection_route_test.go:120: stderr = "ccc: a refused selection must not open the source\n", want it to name --select
-        selection_route_test.go:129: the refused run read the source 1 time(s)
-    …[this record's elision: 809 more failing subtests, head to zencoder-to-opencode]
+        selection_route_test.go:116: exit 1, want 2 (stdout "", stderr "ccc: a refused selection must not open the source\n")
+        selection_route_test.go:119: stderr = "ccc: a refused selection must not open the source\n", want the named selection refusal
+        selection_route_test.go:122: stderr = "ccc: a refused selection must not open the source\n", want it to name --select
+        selection_route_test.go:131: the refused run read the source 1 time(s)
+    …[this record's elision: 1619 more failing subtests, head to zencoder-to-opencode-strict-selection-false]
 ```
 
 `TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad` (T7b) points the CLI's configuration read at a
@@ -240,7 +250,7 @@ surface promises filtering this build does not do. Its mutation — dropping the
 --- FAIL: TestSelectionIsStatedOnBothHelpSurfaces (0.01s)
     --- PASS: TestSelectionIsStatedOnBothHelpSurfaces/ccc_help (0.01s)
     --- FAIL: TestSelectionIsStatedOnBothHelpSurfaces/ccc_continue_--help (0.00s)
-    selection_route_test.go:208: [continue --help] does not state "0009d":
+    selection_route_test.go:210: [continue --help] does not state "0009d":
         …[this record's elision: the usage block as printed, without the increment's name]
 ```
 
@@ -262,7 +272,7 @@ The changed paths this increment owns, in the shape the clause names them:
   files (`0009b-citations.tsv`, `0009b-probe/`).
 
 `git diff --numstat 20ff43f…` on the working tree at this record's refresh — the whole increment as it
-stands (committed at `e9bbeb9`, plus the apply stage's edits, uncommitted by instruction); everything is
+stands (committed at `e9bbeb9`, plus the apply and fix stages' edits, uncommitted by instruction); everything is
 tracked, so the new files appear as additions and the 0009a archiving move as a rename, and this record's
 own row is its line count at measurement (after the operator's commit the same numbers come from
 `git diff --numstat 20ff43f <commit>`):
@@ -270,7 +280,7 @@ own row is its line count at measurement (after the operator's commit the same n
 ```
 35	5	AGENTS.md
 62	15	ccc/cmd/ccc/main.go
-213	0	ccc/cmd/ccc/selection_route_test.go
+215	0	ccc/cmd/ccc/selection_route_test.go
 123	0	ccc/internal/ccc/binding.go
 370	0	ccc/internal/ccc/binding_test.go
 24	0	ccc/internal/ccc/claude_target.go
@@ -284,25 +294,25 @@ own row is its line count at measurement (after the operator's commit the same n
 12	0	ccc/internal/ccc/reader.go
 32	21	ccc/internal/ccc/route_shared.go
 69	0	ccc/internal/ccc/selection_gate.go
-92	0	ccc/internal/ccc/selection_gate_test.go
+95	0	ccc/internal/ccc/selection_gate_test.go
 26	125	ccc/internal/ccc/targets.go
 60	0	docs/decisions/OPEN-QUESTIONS.md
 1	1	docs/evidence/0009a-citations.tsv
 3	1	docs/evidence/0009a-native-oracle-v3.md
-27	0	docs/evidence/0009b-citations.tsv
+32	0	docs/evidence/0009b-citations.tsv
 94	0	docs/evidence/0009b-probe/after-tree-rerun.txt
 94	0	docs/evidence/0009b-probe/after-tree.txt
 94	0	docs/evidence/0009b-probe/before-20ff43f.txt
 429	0	docs/evidence/0009b-probe/probe-after.go.txt
 429	0	docs/evidence/0009b-probe/probe-before.go.txt
-372	0	docs/evidence/0009b-source-binding.md
+392	0	docs/evidence/0009b-source-binding.md
 108	16	docs/goals/0009b-source-binding.md
 2	2	docs/goals/README.md
 5	5	docs/goals/{ => archive}/0009a-native-oracle.md
 67	8	docs/plans/0009-decomposition.md
 1	1	docs/plans/0009a-native-oracle-v3.md
 1	1	docs/plans/0009a-native-oracle.md
-137	8	docs/plans/0009b-source-binding.md
+134	8	docs/plans/0009b-source-binding.md
 ```
 
 ## 6. The gate
@@ -354,6 +364,15 @@ Those lines, verbatim from the re-run:
 GATE: PASS
 ```
 
+Re-run at the fix stage, on the settled tree — the fix round's four accepted findings applied — exit code
+`0` again, `GATE: PASS` again; every line the apply-stage re-run quotes repeats verbatim (the same file
+counts, row counts and parity walk), apart from the selftest's duration, which moves between runs:
+
+```
+  PASS     selftest    Ran 489 tests in 11.616s (rc=0)
+GATE: PASS
+```
+
 ## 7. What this increment does not establish, and what it discloses
 
 - **No target harness was driven.** This increment is offline by design: the selection flags are refused on
@@ -365,8 +384,9 @@ GATE: PASS
 - **The Windows leg is CI's.** The gate ran on this host (`linux x64`); its `selftest` re-runs the suite in
   a tool-less `PATH` child and, once, with the platform probe answering Windows-without-a-compiler, so the
   host-dependent cases were exercised here, but the `windows-latest` runner itself was not.
-- **The review is the next stage.** This dispatch is the implement stage; nothing in this record is a review
-  disposition, and no finding has been adjudicated.
+- **The review disposition is the stage report's.** Nothing in this record is a review disposition; the fix
+  round's per-finding receipts live in the stage report, and this record re-derives the numbers that round
+  moved.
 - **Scratch is not evidence.** The before arm's worktree (`/tmp/ccc-0009b-before`) and the mutation scripts
   (`/tmp/0009b-mutations/`) are host scratch: the retained probe copies and outputs above are the parts of
   them this record depends on, and the tree carries no scratch plan.
