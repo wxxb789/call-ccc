@@ -13,7 +13,7 @@ below are the host's, not the tree's.
 
 ## 1. What the increment changed
 
-- **`ccc/internal/ccc/binding.go` (new, 327 lines)** — the seam's bound source representation:
+- **`ccc/internal/ccc/binding.go` (new, 329 lines)** — the seam's bound source representation:
   `claudeCodeProvider` (the one characterized label, taken from the inherited registry) and
   `transcriptRead` (the provenance a carried reader's own read states, `Fidelity.ReadFrom` "source": an
   archive projection or a document stating none establishes nothing);
@@ -78,7 +78,7 @@ below are the host's, not the tree's.
 - **`ccc/cmd/ccc/main.go`** — `--select`/`--strict-selection` registered and presence-tracked through
   `flags.Visit`, `CheckSelectionRequest` asked **before** `readConfiguration`, the `newContinueReader` seam,
   `takesValue`, and the usage text of both surfaces.
-- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (949 lines; T2–T6, T9, T10, T2c, T5b, the archive
+- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (970 lines; T2–T6, T9, T10, T2c, T5b, the archive
   provenance pin, the compile-time handle assertion, the reconstructed-token pin
   (`TestBindingRefusesReconstructedOccurrenceTokens`), and the declared-limit boundary pair), `ccc/internal/ccc/selection_gate_test.go`
   (161 lines; the core refusal and its no-flag control, the typed-nil reader arm, the route-table
@@ -362,6 +362,34 @@ surface's (T7a's stub measurement beside T7d's cleared/moved designation and T8'
 move is re-derived here: §1's per-file sizes; §2's substitution line; §2.1's quoted receipts and the
 alias-keying text; §3's D2 conversion-provenance row and its new exact-classification row; §4's matrix
 mutation receipt; §5's numstat; §6's re-run; and §7's scratch.
+
+**Fix-stage refresh (2026-12-04, review round 9).** The fix stage applied the review round's two
+accepted findings against head `381f510981a0909975a9c81f39b3d8d8a67ee7c3`. The T9 handle-detachment
+assertion now compares the record query's returned result handle against **the minted handle captured
+before the consumer's overwrite** (`mintedResultHandle`): the pre-fix comparison read
+`toolBinding.records[…].results[0]`, which under the very mutation it claims to catch — the result-handle
+slice copy dropped from `record` — is the same zeroed element the returned slice aliases, so it passed;
+the mutation now turns the arm red (`binding_test.go:901: a consumer replacing a result handle on the
+record it was returned moved the snapshot's own handles: [{occurrence:<nil> index:0}]`, §3), and the full
+detach beside it stays red at `:897`/`:901`. The bounds checks in `record` and `result` now compare the
+handle's `uint32` index **without narrowing** (`uint64(id.index) >= uint64(len(…))`,
+`binding.go:280`/`:321`): the pre-fix `int(id.index) >= len(…)` maps indexes at `1<<31` and above onto
+negative ints on a 32-bit build (there `int(uint32(0xffffffff)) == -1 >= 13` is false), letting an
+out-of-range handle past the check to panic in the slice access. The reconstructed-token pin gained the
+out-of-range arms for both handle types — the last `uint32` index and the first slot past each snapshot —
+so a handle the snapshot did not mint is answered not-held for every index the slot does not hold. Two
+receipt classes for the check: the **`>=` boundary** is pinned on this host (the `>=`→`>` mutation panics
+the first-past-end record arm at `binding_test.go:306: index out of range [13] with length 13`); the
+**narrowing itself** is host-blind (amd64's `int(uint32)` is lossless, so the narrowed shape stays green —
+the `m3-narrowed-host-blind.log` receipt) and is executed under `GOARCH=386` on a scratch program
+carrying the exact two expressions, because the carried tree does not compile for 386
+(`agentsview/internal/parser/codex_index_change_time_linux.go:15: cannot use stat.Ctim.Sec *
+1_000_000_000 + stat.Ctim.Nsec (value of type int32) as int64 value in return statement` and
+`copilot.go:524: undefined: sqlite3.Error`): there `old-narrowed: not refused; the slice access panicked:
+runtime error: index out of range [18446744073709551615] with length 13` beside `new-widened: refused
+(answered not-held)` (§3). Every number those edits move is re-derived here: §1's per-file sizes; §3's
+receipts below the insertion (re-located; the rules' code is unchanged this round), the D2c
+returned-values row and the new out-of-range row; §5's numstat; §6's re-run; and §7's scratch.
 
 ## 2. D1 — the keep-all conversion is byte-identical on every route
 
@@ -695,28 +723,29 @@ membership as the read's own branch verdict states it. Everything the read does 
 | obligation | test (gate-run) | mutation applied | observed |
 |---|---|---|---|
 | T2 resolvable DAG | `TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished` | the envelope exclusion dropped (`attributedIdentity` attributing every recorded uuid) | `binding_test.go:163: the synthesized row's identity is established as "uuuuuuuu-0000-4000-8000-000000000001:ide-context", want unestablished` and `:166: the synthesized row's membership is established, want unestablished` |
-| T2b recorded compaction boundary | `TestBindingEstablishesARecordedCompactionBoundary` | a blanket rejection of every system row (`!message.IsSystem` added in place of the subtype exclusion) | `binding_test.go:533: the boundary's identity = ("", false), want "u2" established` and `:536: the boundary's membership = (false, false), want established on the selected line` (re-located; the rule's code is unchanged this round) |
-| T2c deferred attachment | `TestBindingLeavesADeferredAttachmentsMembershipUnestablished` | the deferred-attachment exclusion dropped (`claudeDeferredAttachment` answering `false`) | `binding_test.go:327: the hook row's membership is established, want unestablished (the reader spliced the row in by timestamp after its branch walk and routed its unresolved parent to the main result by default)` |
+| T2b recorded compaction boundary | `TestBindingEstablishesARecordedCompactionBoundary` | a blanket rejection of every system row (`!message.IsSystem` added in place of the subtype exclusion) | `binding_test.go:553: the boundary's identity = ("", false), want "u2" established` and `:556: the boundary's membership = (false, false), want established on the selected line` (re-located; the rule's code is unchanged this round) |
+| T2c deferred attachment | `TestBindingLeavesADeferredAttachmentsMembershipUnestablished` | the deferred-attachment exclusion dropped (`claudeDeferredAttachment` answering `false`) | `binding_test.go:347: the hook row's membership is established, want unestablished (the reader spliced the row in by timestamp after its branch walk and routed its unresolved parent to the main result by default)` (re-located; the rule's code is unchanged this round) |
 | T3 fallback arm | `TestBindingLeavesAFallbackReadsMembershipUnestablished` | the `Resolved` requirement dropped in `keepAll` | `binding_test.go:202: record 1 of a fallback read has an established membership, want unestablished` (×2) |
-| T4 joined read | `TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts` | the `Joined` requirement dropped in `keepAll` | `binding_test.go:362: joined record 1 has an established membership, want unestablished (the head's verdict is no per-member verdict)` (×4) |
-| T5 synthesized rows | `TestBindingCarriesNoIdentityOriginForSynthesizedRows` | the envelope exclusion dropped (the same mutation as T2's); and, as the pair assertion's own arm, the standalone fixture's timestamp moved while its uuid, subtype and system flag stayed put | `binding_test.go:418` / `:421` × three arms — the derived envelope row, a standalone envelope with its own uuid, and a standalone envelope spelled like the derived value: `identity established as "…", want unestablished` / `membership established, want unestablished` — so the asserted-equal pair and the third shape each turn red independently; the fixture arm: `binding_test.go:400: the pair is not indistinguishable: the derived row and the standalone row spelled like its uuid differ:` (re-located; the pair arm's code is unchanged this round) |
-| T5b ambiguous identity | `TestBindingRequiresAnUnambiguousOccurrence` (`a recorded uuid colliding with a derived envelope value`, `call-bearing rows sharing one uuid`) | the uniqueness filter dropped (`named[identity] == 1` removed from the fact assignment) | `binding_test.go:459` / `:462` (the real child naming the derived value twice: identity and membership established) and `:488` (×2, `a call-bearing row's identity is established although two records name it`) |
-| T5b ambiguous call occurrence | the same test, `call-bearing rows sharing one uuid` arm | the call-placement attribution requirement dropped (`attributable` guard removed) | `binding_test.go:499: the result "toolu_shared_1" linked to {MessageID:cccccccc-0000-4000-8000-00000000000a Call:0}, want unestablished: its call rides a uuid two rows share` (×2) |
-| T6 call link + status | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the unique-occurrence check relaxed (`callCounts == 1` → `>= 1`) | `binding_test.go:636: a result whose id two calls share linked to {MessageID:a1 Call:1}, want unestablished` and `:640: the duplicated pair's link = {Call:{MessageID:a1 Call:1} Linked:true Status:errored Stated:true}, want unestablished before the cut` (re-located; the rule's code is unchanged this round) |
-| T6 provider guard | the same test, the other-dialect arm | the provider condition dropped from `characterized` (the provenance kept) | `binding_test.go:670: a provider dialect this increment does not characterize is characterized`, `:673: a provider dialect this increment does not characterize established the identity "a1"`, `:683: a provider dialect this increment does not characterize established result facts: {Call:{MessageID:a1 Call:0} Linked:true Status:errored Stated:true}` |
-| T6/T9 result occurrence | the same test | the result table read without its reading binding's identity (the minted-token check dropped in `result`) | `binding_test.go:626: a second read's binding answered the first read's result handle` and, with the same check dropped, the reconstruction pin answers the minted slot (`TestBindingRefusesReconstructedOccurrenceTokens:285`); the zero handle stays not-held (`binding_test.go:687`, re-located) |
-| T9 record occurrence | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | every handle minted at index 0 (a token whose slot is not its own) | `binding_test.go:790: the prompt's identity = ("", false) before the mutation, want established` |
-| T9 frozen snapshot | the same test; T6's frozen-status arm | `frozenRecord` returning the record without copying its slices | `binding_test.go:622: the bound snapshot's own record moved with the document: status "completed", want "errored"` (re-located; the rule's code is unchanged this round) |
+| T4 joined read | `TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts` | the `Joined` requirement dropped in `keepAll` | `binding_test.go:382: joined record 1 has an established membership, want unestablished (the head's verdict is no per-member verdict)` (×4; re-located, the rule's code is unchanged this round) |
+| T5 synthesized rows | `TestBindingCarriesNoIdentityOriginForSynthesizedRows` | the envelope exclusion dropped (the same mutation as T2's); and, as the pair assertion's own arm, the standalone fixture's timestamp moved while its uuid, subtype and system flag stayed put | `binding_test.go:438` / `:441` × three arms — the derived envelope row, a standalone envelope with its own uuid, and a standalone envelope spelled like the derived value: `identity established as "…", want unestablished` / `membership established, want unestablished` — so the asserted-equal pair and the third shape each turn red independently; the fixture arm: `binding_test.go:420: the pair is not indistinguishable: the derived row and the standalone row spelled like its uuid differ:` (re-located; the rules' code is unchanged this round) |
+| T5b ambiguous identity | `TestBindingRequiresAnUnambiguousOccurrence` (`a recorded uuid colliding with a derived envelope value`, `call-bearing rows sharing one uuid`) | the uniqueness filter dropped (`named[identity] == 1` removed from the fact assignment) | `binding_test.go:479` / `:482` (the real child naming the derived value twice: identity and membership established) and `:508` (×2, `a call-bearing row's identity is established although two records name it`) (re-located; the rule's code is unchanged this round) |
+| T5b ambiguous call occurrence | the same test, `call-bearing rows sharing one uuid` arm | the call-placement attribution requirement dropped (`attributable` guard removed) | `binding_test.go:519: the result "toolu_shared_1" linked to {MessageID:cccccccc-0000-4000-8000-00000000000a Call:0}, want unestablished: its call rides a uuid two rows share` (×2; re-located, the rule's code is unchanged this round) |
+| T6 call link + status | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the unique-occurrence check relaxed (`callCounts == 1` → `>= 1`) | `binding_test.go:656: a result whose id two calls share linked to {MessageID:a1 Call:1}, want unestablished` and `:660: the duplicated pair's link = {Call:{MessageID:a1 Call:1} Linked:true Status:errored Stated:true}, want unestablished before the cut` (re-located; the rule's code is unchanged this round) |
+| T6 provider guard | the same test, the other-dialect arm | the provider condition dropped from `characterized` (the provenance kept) | `binding_test.go:690: a provider dialect this increment does not characterize is characterized`, `:693: a provider dialect this increment does not characterize established the identity "a1"`, `:703: a provider dialect this increment does not characterize established result facts: {Call:{MessageID:a1 Call:0} Linked:true Status:errored Stated:true}` (re-located; the rule's code is unchanged this round) |
+| T6/T9 result occurrence | the same test | the result table read without its reading binding's identity (the minted-token check dropped in `result`) | `binding_test.go:646: a second read's binding answered the first read's result handle` and, with the same check dropped, the reconstruction pin answers the minted slot (`TestBindingRefusesReconstructedOccurrenceTokens:285`); the zero handle stays not-held (`binding_test.go:707`, re-located) |
+| T9 record occurrence | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | every handle minted at index 0 (a token whose slot is not its own) | `binding_test.go:810: the prompt's identity = ("", false) before the mutation, want established` (re-located; the rule's code is unchanged this round) |
+| T9 frozen snapshot | the same test; T6's frozen-status arm | `frozenRecord` returning the record without copying its slices | `binding_test.go:642: the bound snapshot's own record moved with the document: status "completed", want "errored"` (re-located; the rule's code is unchanged this round) |
 | T10 cross-read handles | `TestBindingDoesNotCarryFactsAcrossReads` | the minted-token check dropped in `record` (any token whose index is in range answers) | `binding_test.go:234: the fallback binding answers the DAG read's prompt handle: a handle names an occurrence of the read that minted it` and four `:239` lines (`the DAG binding answers the fallback read's record N …`) and `:247` (the fallback prompt's identity) |
 | T10 reconstructed tokens | `TestBindingRefusesReconstructedOccurrenceTokens` | the minted-token check dropped in `record`/`result` (a fresh token carrying the minted slot's own index answers) | `binding_test.go:271: the binding answered a reconstructed record token for the minted slot 6: {…}` and `:285: the binding answered a reconstructed result token for the minted slot 1: {Call:{MessageID:bbbbbbbb-0000-4000-8000-000000000003 Call:0} Linked:true Status:errored Stated:true}` |
-| D2 archive provenance | `TestBindingWithholdsAnArchiveReadsFacts` | the read's own provenance dropped from `characterized` (the `Fidelity.ReadFrom == "source"` requirement removed) | `binding_test.go:732: the archive-labelled transcript is characterized as the carried reader's own transcript read` beside its record/result lines (`record 1 has an established identity "bbbbbbbb-…"`, `record 6 states result facts {… Linked:true Status:errored Stated:true} (held true)`), and the real archive arm reports the same closure at `:764` |
-| D2c returned values | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | the detach dropped in `record` (the returned record sharing the snapshot's message slices and result handles) | `binding_test.go:876: a consumer replacing a result on the record it was returned moved the snapshot's own record:` (the snapshot's result shows the replacement `toolu_replaced`/`completed` where the read's own is `toolu_occurrence`/`errored`) |
-| D2c returned token writes | the same test | the record query's slot read back through the shared occurrence token (`b.records[id.occurrence.index]`) instead of the handle's own index | `binding_test.go:872: the binding stopped answering the carrier's handle after a consumer wrote through the tokens it returned` (the token the returned record carries is the one the binding's own slot holds; a query that reads through it moves with the write) |
+| T10 out-of-range slots | the same test | the index checks narrowed back (`int(id.index) >= len(…)` at both sites), and, separately, `>=` widened to `>` at each site | the narrow is host-blind on amd64 (`int(uint32)` is lossless there, so the arm stays green — receipt below) and is executed under `GOARCH=386` on a scratch program carrying the exact two expressions, because the carried tree does not compile for 386 (`agentsview/internal/parser/codex_index_change_time_linux.go:15: cannot use stat.Ctim.Sec * 1_000_000_000 + stat.Ctim.Nsec (value of type int32) as int64 value in return statement`, `copilot.go:524: undefined: sqlite3.Error`): `old-narrowed: not refused; the slice access panicked: runtime error: index out of range [18446744073709551615] with length 13` beside `new-widened: refused (answered not-held)`; the `>=`→`>` mutations, one site at a time: the record arm panics at `binding_test.go:306: index out of range [13] with length 13`, the result arm at `:311: index out of range [3] with length 3` |
+| D2 archive provenance | `TestBindingWithholdsAnArchiveReadsFacts` | the read's own provenance dropped from `characterized` (the `Fidelity.ReadFrom == "source"` requirement removed) | `binding_test.go:732: the archive-labelled transcript is characterized as the carried reader's own transcript read` beside its record/result lines (`record 1 has an established identity "bbbbbbbb-…"`, `record 6 states result facts {… Linked:true Status:errored Stated:true} (held true)`), and the real archive arm reports the same closure at `:784` (re-located; the rule's code is unchanged this round) |
+| D2c returned values | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | the detach dropped in `record` (the returned record sharing the snapshot's message slices and result handles), and, as the handle assertion's own arm, only the result-handle slice copy dropped while the message copy stays | the full detach: `binding_test.go:897: a consumer replacing a result on the record it was returned moved the snapshot's own record:` (the snapshot's result shows the replacement `toolu_replaced`/`completed` where the read's own is `toolu_occurrence`/`errored`); the result-handle-only drop: `binding_test.go:901: a consumer replacing a result handle on the record it was returned moved the snapshot's own handles: [{occurrence:<nil> index:0}]` — the pre-fix assertion compared the returned handle against the snapshot slot it aliases, so it passed under this mutation; it now compares against the minted handle captured before the overwrite — measured both ways: with the pre-fix assertion (and its capture line) restored beside the same mutation the arm passes (rc=0), which is the finding, and with the settled assertion it is red |
+| D2c returned token writes | the same test | the record query's slot read back through the shared occurrence token (`b.records[id.occurrence.index]`) instead of the handle's own index | `binding_test.go:893: the binding stopped answering the carrier's handle after a consumer wrote through the tokens it returned` (the token the returned record carries is the one the binding's own slot holds; a query that reads through it moves with the write) (re-located; the rule's code is unchanged this round) |
 | D2 conversion provenance | `TestContinueReportsTheReadsOwnProvenance` (`./internal/ccc`) | the successful read classified by the reader's success (`return conversation, "source", …`), and the empty provenance accepted as a source read | `continue_test.go:1039: the report's provenance = "source" beside fidelity "archive", want both to state the archive` with `:1046`/`:1050` the boundary hashed over the file the run never opened and `:1053` the comparison "unchanged" over it; the empty-provenance mutation: `:1067: a document whose fidelity states no provenance converted` |
 | D2 exact classification | the same test | the fidelity read with its padding trimmed (`strings.TrimSpace` reintroduced in `readForConversion`) | `continue_test.go:1083: a document whose fidelity pads its provenance converted: the classification must read the fidelity exactly, as the binding and the boundary checks do` |
 | D2c writer input | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | the freeze dropped in `frozenConversation` (the read's message slice shared with the snapshot), and the snapshot copy dropped (`snapshot` returning `b.document`) | `continue_test.go:2613: the writer's bytes moved with the read's own document after the pass: the writer did not lower from the keep-all snapshot ( vs ; canonicalising codex: the two runs' bytes differ outside the minted identifiers; canonicalising codex: the two runs' bytes differ outside the minted identifiers)` and `:2634: the writer's snapshot is not the read's own document:`; the snapshot arm: `:2639: a consumer editing the snapshot moved the binding's own record:` |
-| D2c keep-all keeps every record | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the early return placed before the record handles (a dialect this increment does not characterize minting none, the review head's shape) | `binding_test.go:666: a provider dialect this increment does not characterize kept 0 record(s), want the read's 2 (the pass keeps every record)` |
-| D2 declared limit | `TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory` | a rule keyed off the source's bytes instead of the read's records (a file-size threshold standing in for any out-of-read signal): `if conversation.Source.FileSize > 700 { … }` in `keepAll` | `binding_test.go:914: a read's binding holds no records: pruned 0, siblingless 3` (re-located; the rule's code is unchanged this round) |
+| D2c keep-all keeps every record | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the early return placed before the record handles (a dialect this increment does not characterize minting none, the review head's shape) | `binding_test.go:686: a provider dialect this increment does not characterize kept 0 record(s), want the read's 2 (the pass keeps every record)` (re-located; the rule's code is unchanged this round) |
+| D2 declared limit | `TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory` | a rule keyed off the source's bytes instead of the read's records (a file-size threshold standing in for any out-of-read signal): `if conversation.Source.FileSize > 700 { … }` in `keepAll` | `binding_test.go:935: a read's binding holds no records: pruned 0, siblingless 3` (re-located; the rule's code is unchanged this round) |
 | D2-seam wiring | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | an empty binding at the production boundary (`route.Convert(sourceBinding{}, in)` in `convertWithBinding`) | `continue_test.go:2617: the binding handed to the writer does not characterize the Claude read` |
 
 T2 and T3 are the discriminating pair the clause demands: two inputs whose **projected message graph is the
@@ -934,7 +963,7 @@ The changed paths this increment owns, in the shape the clause names them:
   files (`0009b-citations.tsv`, `0009b-probe/`).
 
 `git diff --numstat 20ff43f…` on the working tree at this record's refresh — the whole increment as it
-stands (committed through the round-7 fix, plus the round-8 fix stage's edits, uncommitted by
+stands (committed through the round-7 fix, plus the round-8 and round-9 fix stages' edits, uncommitted by
 instruction); everything is tracked, so the new files appear as additions and the
 0009a archiving move as a rename, and this record's own row is its line count at measurement (after
 the operator's commit the same numbers come from `git diff --numstat 20ff43f <commit>`):
@@ -944,8 +973,8 @@ the operator's commit the same numbers come from `git diff --numstat 20ff43f <co
 62	15	ccc/cmd/ccc/main.go
 233	0	ccc/cmd/ccc/selection_route_test.go
 1	0	ccc/internal/ccc/archive.go
-327	0	ccc/internal/ccc/binding.go
-949	0	ccc/internal/ccc/binding_test.go
+329	0	ccc/internal/ccc/binding.go
+970	0	ccc/internal/ccc/binding_test.go
 25	0	ccc/internal/ccc/claude_target.go
 29	3	ccc/internal/ccc/codex_target.go
 86	14	ccc/internal/ccc/continue.go
@@ -968,7 +997,7 @@ the operator's commit the same numbers come from `git diff --numstat 20ff43f <co
 94	0	docs/evidence/0009b-probe/after-tree-rerun.txt
 94	0	docs/evidence/0009b-probe/after-tree.txt
 94	0	docs/evidence/0009b-probe/before-20ff43f.txt
-1272	0	docs/evidence/0009b-source-binding.md
+1315	0	docs/evidence/0009b-source-binding.md
 139	16	docs/goals/0009b-source-binding.md
 2	2	docs/goals/README.md
 1	1	docs/goals/archive/0002-claude-to-codex-continuation.md
@@ -1247,6 +1276,19 @@ Every line the round-5 re-run quotes repeats verbatim, apart from the selftest's
 between runs; `gofmt` counts the same tracked files, the parity walk the same git-visible set, the
 `citations` the same 24 rows and the secrets scan the same file count.
 
+Re-run at the round-9 fix stage (2026-12-04, the round the review at
+`381f510981a0909975a9c81f39b3d8d8a67ee7c3` dispatched), on the settled tree — the two accepted findings
+applied, the out-of-range arms added, the receipts re-located and this refresh's edits in place — exit
+code `0`, `GATE: PASS`; every line of the round-8 transcript above repeats verbatim (same `gofmt` file
+count, same parity walk, same 24 citation rows, same secrets scan), apart from the selftest's duration,
+which moves between runs. The differing lines, verbatim (12-line runs; the round-9 run's log is
+`/tmp/ccc-0009b-mutations/r9/gate-r9-final.log`):
+
+```
+  PASS     selftest    Ran 489 tests in 8.184s (rc=0)
+GATE: PASS
+```
+
 ## 7. What this increment does not establish, and what it discloses
 
 - **No target harness was driven.** This increment is offline by design: the selection flags are refused on
@@ -1265,8 +1307,9 @@ between runs; `gofmt` counts the same tracked files, the parity walk the same gi
   moved.
 - **Scratch is not evidence.** The before arm's worktree (`/tmp/ccc-0009b-before`) — holding the one-line
   substituted probe (the round-8 file since this refresh) and nothing else this record depends on — the
-  round-7 probe outputs (`/tmp/ccc-0009b-probe7/`), this round's mutation logs, patches and captured
-  diffs (`/tmp/ccc-0009b-mutations/`, the stub `codex` in `/tmp/ccc-stub-bin/`), and the earlier rounds'
+  round-7 probe outputs (`/tmp/ccc-0009b-probe7/`), the round-9 mutation logs and the 386 mirror program
+  (`/tmp/ccc-0009b-mutations/r9/`), the round-8 mutation logs, patches and captured diffs
+  (`/tmp/ccc-0009b-mutations/`, the stub `codex` in `/tmp/ccc-stub-bin/`), and the earlier rounds'
   mutation logs (`/tmp/mut/`, `/tmp/probe6/mut/`)
   are host scratch: the retained probe receipts above are the parts of them this record depends on, and the
   tree carries no scratch path.

@@ -291,6 +291,26 @@ func TestBindingRefusesReconstructedOccurrenceTokens(t *testing.T) {
 	if _, held := binding.result(resultHandle{}); held {
 		t.Errorf("the binding answered the zero result handle")
 	}
+	outOfRangeRecord := carrier.id
+	outOfRangeRecord.index = ^uint32(0)
+	if record, held := binding.record(outOfRangeRecord); held {
+		t.Errorf("the binding answered a record handle naming slot %d: %+v", outOfRangeRecord.index, record)
+	}
+	outOfRangeResult := minted
+	outOfRangeResult.index = ^uint32(0)
+	if facts, held := binding.result(outOfRangeResult); held {
+		t.Errorf("the binding answered a result handle naming slot %d: %+v", outOfRangeResult.index, facts)
+	}
+	pastEndRecord := carrier.id
+	pastEndRecord.index = uint32(len(binding.records))
+	if _, held := binding.record(pastEndRecord); held {
+		t.Errorf("the binding answered a record handle naming the first slot past the snapshot")
+	}
+	pastEndResult := minted
+	pastEndResult.index = uint32(len(binding.results))
+	if _, held := binding.result(pastEndResult); held {
+		t.Errorf("the binding answered a result handle naming the first slot past the snapshot")
+	}
 }
 
 // TestBindingLeavesADeferredAttachmentsMembershipUnestablished is T2c: an attachment record the reader
@@ -860,6 +880,7 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 		if !held {
 			t.Fatalf("the binding did not answer the carrier's own handle")
 		}
+		mintedResultHandle := returned.results[0]
 		// A consumer handed a returned record holds its occurrence tokens by pointer; writing through one
 		// -- the mutation value-cloning cannot express -- must move nothing the binding reads, so every
 		// handle it minted keeps answering.
@@ -876,7 +897,7 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 			t.Errorf("a consumer replacing a result on the record it was returned moved the snapshot's own "+
 				"record:\n%+v\nwant\n%+v", again.message, tooled.Messages[carrier.id.index])
 		}
-		if len(again.results) != 1 || again.results[0] != toolBinding.records[carrier.id.index].results[0] {
+		if len(again.results) != 1 || again.results[0] != mintedResultHandle {
 			t.Errorf("a consumer replacing a result handle on the record it was returned moved the snapshot's "+
 				"own handles: %+v", again.results)
 		}

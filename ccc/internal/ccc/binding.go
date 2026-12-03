@@ -276,7 +276,8 @@ func (b sourceBinding) snapshot() Conversation {
 // message's own slices and its result handles copied -- so no consumer can edit the snapshot through what
 // it was handed.
 func (b sourceBinding) record(id recordHandle) (boundRecord, bool) {
-	if id.occurrence == nil || int(id.index) >= len(b.records) {
+	// uint64 keeps a 32-bit build from narrowing an out-of-range index past the check.
+	if id.occurrence == nil || uint64(id.index) >= uint64(len(b.records)) {
 		return boundRecord{}, false
 	}
 	record := b.records[id.index]
@@ -316,7 +317,8 @@ func (b sourceBinding) onSourceLine(id recordHandle) (bool, bool) {
 // slot: an equal value in another record, a value the record no longer carries, and a result the read
 // never held all answer unestablished rather than inheriting the read's answers.
 func (b sourceBinding) result(id resultHandle) (resultFacts, bool) {
-	if id.occurrence == nil || int(id.index) >= len(b.results) {
+	// uint64 keeps a 32-bit build from narrowing an out-of-range index past the check.
+	if id.occurrence == nil || uint64(id.index) >= uint64(len(b.results)) {
 		return resultFacts{}, false
 	}
 	stored := b.results[id.index]
