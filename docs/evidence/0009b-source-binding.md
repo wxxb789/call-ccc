@@ -40,7 +40,7 @@ marked `…[this record's elision]`. Scratch paths (`/tmp/…`) are the host's, 
   `flags.Visit`, `CheckSelectionRequest` asked **before** `readConfiguration`, the `newContinueReader` seam,
   `takesValue`, and the usage text of both surfaces.
 - **Tests (new)** — `ccc/internal/ccc/binding_test.go` (370 lines; T2–T6, T9),
-  `ccc/internal/ccc/selection_gate_test.go` (95 lines; the core refusal and its no-flag control),
+  `ccc/internal/ccc/selection_gate_test.go` (97 lines; the core refusal and its no-flag control),
   `ccc/internal/ccc/keepall_compare_test.go` (429 lines; the comparator, its mutation case T1a, the receipts
   case T1b, and the skipped-by-default probe), `ccc/cmd/ccc/selection_route_test.go` (215 lines; T7a/T7b,
   T8).
@@ -71,6 +71,34 @@ replaced by the record that the `AGENTS.md` sync landed. Every number those edit
 §1's per-file sizes; §2's probe copies, re-derived from the settled file with both arms re-run (90 `PROBE-`
 lines each, all three diffs rc=0, the retained outputs' digests unchanged); §4's matrix count and its re-run
 mutation receipt; §5's numstat; and §6's re-run.
+
+**CI-repair refresh (2026-12-03, PR #27).** The hosted gate failed on this increment's head, both legs
+(`gate (ubuntu-latest)`, `gate (windows-latest)`), on `TestTheEngineLeavesARunWithoutFlagsAlone`: the
+control reached `Continue` without a target home, so on a runner with no `~/.codex` the engine answered
+`ErrTargetHomeMissing` before the reader (`selection_gate_test.go:93: a run without selection flags did
+not reach the reader`), and the `portability` step failed on the same case in its pristine-module
+scratch. The control now names its own target home and binary (`TargetHome: t.TempDir()`,
+`TargetBinary: missingTargetBinary`, the seam its sibling conversion cases use), so reaching the read is
+the engine's property and not the host's. The reproduction and its repair, with `HOME` at an empty
+directory and `CODEX_HOME` unset (the runner's shape; cache pinned to the host's own):
+
+```
+$ HOME=<empty> CODEX_HOME= go test -count=1 -tags fts5 ./internal/ccc/ ./cmd/ccc/   # before the repair
+--- FAIL: TestTheEngineLeavesARunWithoutFlagsAlone (0.00s)
+    selection_gate_test.go:93: a run without selection flags did not reach the reader
+FAIL	go.kenn.io/agentsview/ccc/internal/ccc	40.775s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	13.152s
+```
+
+```
+$ HOME=<empty> CODEX_HOME= go test -count=1 -tags fts5 ./internal/ccc/ ./cmd/ccc/   # after the repair
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	18.467s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	6.799s
+```
+
+and the mutation that keeps the control sensitive: `selectionRequested` answering `true` turns it red
+(`selection_gate_test.go:92: a run without selection flags was refused by the selection gate`). Every
+number the edit moves is re-derived here: §1's per-file size for `selection_gate_test.go`; §5's numstat.
 
 ## 2. D1 — the keep-all conversion is byte-identical on every route
 
@@ -294,7 +322,7 @@ own row is its line count at measurement (after the operator's commit the same n
 12	0	ccc/internal/ccc/reader.go
 32	21	ccc/internal/ccc/route_shared.go
 69	0	ccc/internal/ccc/selection_gate.go
-95	0	ccc/internal/ccc/selection_gate_test.go
+97	0	ccc/internal/ccc/selection_gate_test.go
 26	125	ccc/internal/ccc/targets.go
 60	0	docs/decisions/OPEN-QUESTIONS.md
 1	1	docs/evidence/0009a-citations.tsv
@@ -305,7 +333,7 @@ own row is its line count at measurement (after the operator's commit the same n
 94	0	docs/evidence/0009b-probe/before-20ff43f.txt
 429	0	docs/evidence/0009b-probe/probe-after.go.txt
 429	0	docs/evidence/0009b-probe/probe-before.go.txt
-392	0	docs/evidence/0009b-source-binding.md
+429	0	docs/evidence/0009b-source-binding.md
 108	16	docs/goals/0009b-source-binding.md
 2	2	docs/goals/README.md
 5	5	docs/goals/{ => archive}/0009a-native-oracle.md
@@ -370,6 +398,15 @@ counts, row counts and parity walk), apart from the selftest's duration, which m
 
 ```
   PASS     selftest    Ran 489 tests in 11.616s (rc=0)
+GATE: PASS
+```
+
+Re-run at the CI repair, on the settled tree — the repaired control and this refresh's edits in place —
+exit code `0`, `GATE: PASS`; every line the apply-stage re-run quotes repeats verbatim (the same file
+counts, row counts and parity walk), apart from the selftest's duration, which moves between runs:
+
+```
+  PASS     selftest    Ran 489 tests in 12.653s (rc=0)
 GATE: PASS
 ```
 

@@ -75,16 +75,18 @@ func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
 	}
 }
 
-// TestTheEngineLeavesARunWithoutFlagsAlone is the control: the same invocation without a selection
-// request is not refused by the selection gate -- it proceeds to the read, which the counting reader
-// answers with its own failure -- so the refusal is about the flags and nothing else.
+// TestTheEngineLeavesARunWithoutFlagsAlone is the control: an invocation without a selection request is
+// not refused by the selection gate -- it proceeds to the read, which the counting reader answers with
+// its own failure -- so the refusal is about the flags and nothing else.
 func TestTheEngineLeavesARunWithoutFlagsAlone(t *testing.T) {
 	reads := &countingCoreReads{}
 	_, err := Continue(context.Background(), ContinueOptions{
-		Ref:    Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
-		Target: TargetCodex,
-		Reader: reads,
-		Config: fixtureConfig(t),
+		Ref:          Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
+		Target:       TargetCodex,
+		Reader:       reads,
+		Config:       fixtureConfig(t),
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
 	})
 	if errors.Is(err, ErrSelectionUnsupported) {
 		t.Fatalf("a run without selection flags was refused by the selection gate: %v", err)
