@@ -31,7 +31,7 @@ cross-family consults converged (`proposals/0009-consult-2-gpt62.md`, `…-carbo
 | # | Increment | What it proves that the others cannot | Touches |
 |---|---|---|---|
 | **A2-1** *(superseded 2026-11-30 — the freeze moved into Go; see “A2-1 re-cut, reduced” below)* | **Freeze the native oracle** — `scripts/codex-native-check.py` + its tests + synthetic Codex fixtures, **zero Go changes** | The validator is sound on its own, and it is then **read-only for the rest of goal 0009** → the `Impl ⊨ Oracle` co-mutation loop is deleted as a class | `scripts/codex-native-check.py`, `scripts/tests/test_codex_native_check.py`, fixtures |
-| **A2-2** | **Source binding + route isolation** — materialise the read's cross-record facts once, wire the route table and CLI gating under a keep-all pass | Binding extraction over arbitrary Claude logs is lossless and behaviour-preserving across all five routes; `targets.go` / `route_shared.go` / `main.go` / the other three targets leave every later diff | `internal/ccc/conversation.go`, `route_shared.go`, `targets.go`, `pi/omp/opencode` targets, `cmd/ccc/main.go` |
+| **A2-2** | **Source binding + route isolation** — materialise the read's established cross-record facts once, wire the route table and CLI gating under a keep-all pass *(re-cut 2026-12-03: see “A2-2 re-cut, reduced” below)* | Binding extraction over arbitrary Claude logs carries what the read establishes and marks the rest `unestablished`, and is behaviour-preserving across all five routes; `targets.go` / `route_shared.go` / `main.go` / the other three targets leave every later diff | `internal/ccc/conversation.go`, `route_shared.go`, `targets.go`, `pi/omp/opencode` targets, `cmd/ccc/main.go` |
 | **A2-3** | **Selection + closure, pure and offline** — the selector, its refusal surface, and **closure by construction** before any writer sees the stream | Every post-selection stream is closed and well-formed by construction; the closure obligation names **both occurrences** (`this call` + `this result`), not the records that contain them | `internal/ccc/selection.go`, `selection_test.go` |
 | **A2-4** | **Codex lowering + native acceptance** — the writer lowers each closed unit locally, validated by this increment's own read-back (the frozen 0009a baseline protects the **unflagged** path and takes no installed artifact) | `codex_target.go` is a stateless local homomorphism from closed units to Codex records, and Codex really opens the intended artifact | `internal/ccc/codex_target.go`, `codex_install.go`, `cmd/ccc/main.go` |
 
@@ -76,4 +76,37 @@ command and its hardening (an explicit output directory; refusing to overwrite a
 oracle lock's mechanical conductor enforcement (a rejection receipt for a round that moves the frozen test
 together with production code); the pristine-module binding for any generator subprocess; and the
 gate/harness-portability work (retiring the nested full-suite self-run and the exact skip inventory). PR #23
-stays open for that record; this note is the decomposition's account of the move.
+stays open for that record; this note is the decomposition's account of the move. *(2026-12-03: PR #23 was
+closed and its head tag `archive/0009a-native-oracle-v3-r5` created, so the repository holds no open PR and
+the single-writer guard is released — that closure is what let A2-2's re-cut start.)*
+
+## A2-2 re-cut, reduced (2026-12-03, operator decision on the consults' verdict)
+
+The first form of A2-2 (`feat/0009b-source-binding`, PR #25, head tag
+`archive/0009b-source-binding-r2`) tripped the bounded-review rule and was re-decomposed rather than
+re-budgeted. Series: internal review 3 findings (3×P2) → PR round 1 **7** (5×P2 + 2×P3, reviewed diff
+142 574 B) → fix round → PR round 2 **7** (5×P2 + 2×P3, 253 725 B, +78.0 %). Never a strict decrease; zero
+P0/P1 throughout; gate PASS and CI green at every head. `gdd`'s per-stage fix cap then blocked the loop.
+
+Two cross-family consults, independent and converging — a **tools** lane (`gemini-4-carbon`, read-only,
+cwd = repo) and a **closed-book** lane (`grok-4.6`), neither from the reviewer's family
+(`gpt-6.2-sol`) — classified it as an **abstraction-boundary failure, unbounded within the review cap**.
+The finding classes *migrated* instead of retiring: finality from non-outcome evidence (archive summary →
+`completed`, then Copilot's pairing-only row overwriting `failed`); projected membership presented as
+established (an unresolved parent guessed `holds`, then Pi's visible-ancestor projection recorded
+`assumed=false`), and the fix round added two defects of its own (a position-indexed answer set cached beside
+exported mutable messages, and regressions that pass on a hard-coded call index). Their shared account of the
+root: the increment asked the binding for **closed-world** cross-record answers across the whole inherited
+parser set, while the read boundary had already flattened the structural facts — so the binding became a
+second reader adjudicating what it could not establish. Both lanes named the same remedy: **scope the claim to
+what the read can establish, and never add another per-dialect inference.** Dossier, question, both answers
+and the claim→verdict→evidence adjudication: `~/claw/tasks/2026-12-03/call-ccc-0009b/consult/`.
+
+What lands as A2-2 now: the read→binding seam with an **established-only** contract scoped to the
+characterized source (the Claude Code transcript), the refusal surface for the five routes with both help
+surfaces stating exactly what the build does, and route isolation — with the positional cache retired and the
+unflagged writer's line-walk named as a separate concept. What does **not** land anywhere in 0009: the
+per-dialect inferences (they are answered by the contract's `unestablished` state, and the dialects get their
+own goals in 0018–0021). Two harness items ride the increment rather than being applied by hand: the
+`AGENTS.md` review-bound clause is re-measured against the instrument, and the instrument gains the signal the
+whole-diff reading misses (**a fix round that retires no finding class while adding surface of its own**).

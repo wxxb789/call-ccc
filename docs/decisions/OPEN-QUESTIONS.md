@@ -3117,3 +3117,40 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** the owner's word on whether the Windows claim should be widened (it costs runner
   minutes and changes what a green Windows run proves), or an increment that lands (b) with its own
   measured run.
+
+## Q-0009b-01 — How far does the source binding's claim reach?
+
+- **Status:** settled (operator ruling 2026-12-03, on two converging cross-family consults)
+- **Question:** does the binding owe *every* cross-record fact the inherited read could be asked about —
+  finality, ownership, active-line membership — for **every** provider `agentsview` can parse, or only for
+  the source whose record semantics this increment actually characterizes?
+- **Options:** (a) universal: any parser's shape must yield a positive answer, adding a rule per dialect as
+  reviewers name them; (b) **established-only, scoped to the characterized source** — facts the read states
+  are carried, everything else is `unknown`/`unestablished` until that dialect's own route increment
+  (0018–0021) characterizes it.
+- **Default taken:** (b). The first attempt took (a) and tripped the bounded-review rule: findings
+  `3 → 7 → 7` across three rounds, the class migrating to a new parser each round (archive summary →
+  Copilot's pairing-only row → Pi's projected parent), with the fix round adding two defects of its own. Both
+  consults independently classified that as an abstraction-boundary failure and named (b) as the remedy.
+- **Reversal:** widen the contract to a named provider list, one provider per increment, each with its own
+  record-semantics characterization and its own goal file — never by adding a rule inside the shared binding.
+- **Settled by:** the consults' verdict plus the flag-acceptance question below; a later increment that needs
+  a dialect's facts must instead characterize that dialect at the read boundary.
+
+## Q-0009b-02 — What does the CLI say while the selection flags are accepted but not applied?
+
+- **Status:** open (default taken: both help surfaces state exactly what this build does, pinned by tests)
+- **Question:** the decomposition carries *"the flags are not exposed before A2-4; `--select`/
+  `--strict-selection` remain refused by name on every pair but the reference one."* On the reference pair the
+  request is therefore accepted in this increment under a keep-all pass that **filters nothing**. Should the
+  build instead refuse the flags on the reference pair too until 0009d, or disclose the keep-all behaviour?
+- **Options:** (a) disclose — acceptance is recorded and reported, nothing is filtered, and both `ccc --help`
+  and `ccc continue --help` say so, pinned by tests; (b) refuse by name on every pair including the reference
+  one until 0009d; (c) leave the surfaces as they were — refused: the first attempt's help text promised
+  strict refusal the build did not implement, which a reviewer filed (and correctly so) as a defect.
+- **Default taken:** (a), because the decomposition exempts the reference pair from refusal and D3's
+  provable core is the refusal surface, not an unfiltered install.
+- **Reversal:** (b) — one named error and a test per pair, if the owner would rather no caller can install an
+  unfiltered transcript while asking for a filter.
+- **Settled by:** the owner's preference, or 0009c/0009d landing the selection semantics that make the
+  question disappear.

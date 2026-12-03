@@ -1,4 +1,4 @@
-# Plan — 0009b — Source binding and route isolation
+# Plan — 0009b — Source binding and route isolation (re-cut: established-only)
 
 Contract: [`docs/goals/0009b-source-binding.md`](../goals/0009b-source-binding.md).
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
@@ -15,22 +15,52 @@ This is increment **b of 4** of the goal-0009 decomposition. It is dispatched on
 prerequisite is accepted; the four are strictly ordered because each one removes a class of defect from every
 diff that follows it.
 
+## Why this increment was re-cut (2026-12-03)
+
+The first attempt (`feat/0009b-source-binding`, now tag `archive/0009b-source-binding-r2`, PR #25 closed
+unmerged) reached the review loop's trip conditions: findings `3 → 7 → 7` across its internal review and two
+PR rounds, never a strict decrease, and the fix round that followed round 1 **retired three findings while
+re-siting two of their classes and creating two new defects of its own** (a position-indexed answer set cached
+beside exported mutable messages, and regressions that do not pin what they were added for). Two
+cross-family consults — a tools lane (`gemini-4-carbon`, read-only, cwd = repo) and a closed-book lane
+(`grok-4.6`) — independently classified this as an **abstraction-boundary failure, unbounded within the review
+cap**: the increment asked the binding for closed-world cross-record answers across the whole inherited parser
+set, while the read boundary had already flattened the structural facts, so the binding had become a second
+reader adjudicating what it could not establish. Both named the same remedy: **re-cut the claim to what the
+read can establish; never add another per-dialect inference.** Dossier, question, answers and the
+claim→verdict→evidence adjudication: `~/claw/tasks/2026-12-03/call-ccc-0009b/consult/`.
+
+Consequently:
+
+- **D2 is scoped to the characterized source** (the Claude Code transcript), with everything the read does not
+  state carried as `unknown`/`unestablished`, permanently, until the dialect that dropped it gets its own
+  route increment.
+- **The positional answer cache is retired** (D2c) and the unflagged writer's line-walk is a named, separate
+  concept (D2b) rather than one structure whose fields claim two things.
+- **The evidence becomes structural** (D1's canonicalisation must preserve references; the refusal matrix is
+  driven from the route table; a regression that can pass on a hard-coded index is not evidence).
+- **The declared limits go in writing** and are not re-reviewed: facts the source never recorded cannot be
+  established here.
+
 ## What this increment must not touch
 
 Selection semantics (0009c); any target writer's lowering (0009d).
 
 ## Evidence
 
-`docs/evidence/0009b-citations.tsv` — discrete decisions plus the keep-all byte-identity probe. The manifest carries **discrete decisions plus this increment's native-load check** — not a
-∀-shaped claim proved by example (owner Q1 = C, 2026-11-20).
+`docs/evidence/0009b-citations.tsv` — discrete decisions plus the keep-all byte-identity probe (kept as an
+artefact, not a gate test), and the refusal matrix for the five routes. The manifest carries **discrete
+decisions plus this increment's native-load check** — not a ∀-shaped claim proved by example (owner Q1 = C,
+2026-11-20). A row that cites an example test as proof of a universal claim is replaced by an executed
+invariant in the gate, or the claim is narrowed in the contract.
 
 ## Stage order and the convergence rule
 
 `implement → gate → simplify → apply → gate → review → fix → gate → commit → push → PR → CI → machine review
-→ merge`. The conductor blocks on a convergence signal (executable-surface churn, a rising P0/P1 count
-conjoined with executable churn, or the oracle lock — a round that moves a gate/checker script alongside
-production code) and on the absolute review budget; a trip is an **abstraction-boundary failure to report**,
-never a budget to raise.
+→ merge`. The conductor blocks on a convergence signal (executable-surface churn; a rising P0/P1 count
+conjoined with executable churn; **a fix round that retires no finding class while adding surface of its
+own**; or the oracle lock — a round that moves a gate/checker script alongside production code) and on the
+absolute review budget; a trip is an **abstraction-boundary failure to report**, never a budget to raise.
 
 ## Where the implementation departed from this plan
 
