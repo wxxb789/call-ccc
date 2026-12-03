@@ -76,6 +76,19 @@ var keepAllElement = keepAllJSONStep{index: true}
 // against a decoded value from its record's own root.
 type keepAllJSONPath []keepAllJSONStep
 
+// keepAllJSONPattern is one schema slot: the path to the member, plus -- where a member name alone does
+// not say what the slot is because two record kinds share it -- the member whose recorded value selects
+// this pattern. A Codex `payload.call_id` defines, on a function_call record, the call the writer minted
+// or carried, and references it on a function_call_output record; the record's own `payload.type`
+// selects which. A pattern whose kindPath is nil holds on every record.
+type keepAllJSONPattern struct {
+	path keepAllJSONPath
+	// kindPath and kindValue are the record's own member (a chain of members from the record's root)
+	// whose recorded value selects this pattern, and the value that selects it.
+	kindPath  keepAllJSONPath
+	kindValue string
+}
+
 // keepAllSchema is one route's explicit table of the slots its writer mints identities in
 // (definitions) and the slots that reference such an identity (references), as paths relative to one
 // record -- or, for the OpenCode import document, to the whole document. A definition slot whose value
@@ -85,56 +98,97 @@ type keepAllJSONPath []keepAllJSONStep
 // comparator's whole knowledge of a format's vocabulary: a value that merely looks like an id but stands
 // outside these paths is compared byte for byte.
 type keepAllSchema struct {
-	definitions []keepAllJSONPath
-	references  []keepAllJSONPath
+	definitions []keepAllJSONPattern
+	references  []keepAllJSONPattern
 }
 
 func keepAllSchemas() map[string]keepAllSchema {
 	// The Pi-family writers share one entry, block and message vocabulary (pi_target.go's piEntry,
 	// piContentBlock and piMessage marshalling, which OMP writes too).
 	piFamily := keepAllSchema{
-		definitions: []keepAllJSONPath{
-			{keepAllMember("id")},
-			{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")},
+		definitions: []keepAllJSONPattern{
+			{path: keepAllJSONPath{keepAllMember("id")}},
+			{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")}},
 		},
-		references: []keepAllJSONPath{
-			{keepAllMember("parentId")},
-			{keepAllMember("firstKeptEntryId")},
-			{keepAllMember("message"), keepAllMember("toolCallId")},
+		references: []keepAllJSONPattern{
+			{path: keepAllJSONPath{keepAllMember("parentId")}},
+			{path: keepAllJSONPath{keepAllMember("firstKeptEntryId")}},
+			{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("toolCallId")}},
 		},
 	}
+	// A Codex rollout's pairing key is defined by the call record and only referenced by its output
+	// record (codexFunctionCallPayload and codexFunctionCallOutputPayload share `call_id`).
+	codexCallID := keepAllJSONPath{keepAllMember("payload"), keepAllMember("call_id")}
+	codexPayloadType := keepAllJSONPath{keepAllMember("payload"), keepAllMember("type")}
 	return map[string]keepAllSchema{
 		TargetClaude: {
-			definitions: []keepAllJSONPath{
-				{keepAllMember("sessionId")},
-				{keepAllMember("uuid")},
-				{keepAllMember("message"), keepAllMember("id")},
-				{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")},
+			definitions: []keepAllJSONPattern{
+				{path: keepAllJSONPath{keepAllMember("sessionId")}},
+				{path: keepAllJSONPath{keepAllMember("uuid")}},
+				{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("id")}},
+				{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")}},
 			},
-			references: []keepAllJSONPath{
-				{keepAllMember("parentUuid")},
-				{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("tool_use_id")},
+			references: []keepAllJSONPattern{
+				{path: keepAllJSONPath{keepAllMember("parentUuid")}},
+				{path: keepAllJSONPath{keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("tool_use_id")}},
 			},
 		},
-		// A Codex rollout's pairing key defines the call it names on both the call record and its output
-		// record (codexFunctionCallPayload and codexFunctionCallOutputPayload share `call_id`).
 		TargetCodex: {
-			definitions: []keepAllJSONPath{
-				{keepAllMember("payload"), keepAllMember("id")},
-				{keepAllMember("payload"), keepAllMember("turn_id")},
-				{keepAllMember("payload"), keepAllMember("call_id")},
+			definitions: []keepAllJSONPattern{
+				{path: keepAllJSONPath{keepAllMember("payload"), keepAllMember("id")}},
+				{path: keepAllJSONPath{keepAllMember("payload"), keepAllMember("turn_id")}},
+				{path: codexCallID, kindPath: codexPayloadType, kindValue: codexItemFunctionCall},
+			},
+			references: []keepAllJSONPattern{
+				{path: codexCallID, kindPath: codexPayloadType, kindValue: codexItemFunctionOutput},
 			},
 		},
 		TargetPi:  piFamily,
 		TargetOMP: piFamily,
 		TargetOpenCode: {
-			definitions: []keepAllJSONPath{
-				{keepAllMember("info"), keepAllMember("id")},
-				{keepAllMember("messages"), keepAllElement, keepAllMember("id")},
-				{keepAllMember("messages"), keepAllElement, keepAllMember("content"), keepAllElement, keepAllMember("id")},
+			definitions: []keepAllJSONPattern{
+				{path: keepAllJSONPath{keepAllMember("info"), keepAllMember("id")}},
+				{path: keepAllJSONPath{keepAllMember("messages"), keepAllElement, keepAllMember("id")}},
+				{path: keepAllJSONPath{keepAllMember("messages"), keepAllElement, keepAllMember("content"), keepAllElement, keepAllMember("id")}},
 			},
 		},
 	}
+}
+
+// keepAllSchemaForRecord answers the schema whose kind-scoped patterns hold for one decoded record (or,
+// for the OpenCode import document, the document itself): a pattern with no kind always holds, a
+// pattern whose kindPath the record's own value satisfies holds, and a pattern whose kind the record
+// does not state is dropped. Dropping is the conservative direction: a member the record cannot be
+// shown to define is never minted, so a difference in it can never be canonicalised away.
+func keepAllSchemaForRecord(schema keepAllSchema, root any) keepAllSchema {
+	keep := func(patterns []keepAllJSONPattern) []keepAllJSONPattern {
+		var kept []keepAllJSONPattern
+		for _, pattern := range patterns {
+			if pattern.kindPath == nil || keepAllKindValue(root, pattern.kindPath) == pattern.kindValue {
+				kept = append(kept, pattern)
+			}
+		}
+		return kept
+	}
+	return keepAllSchema{definitions: keep(schema.definitions), references: keep(schema.references)}
+}
+
+// keepAllKindValue answers the string one decoded record holds at one kind path -- a chain of members
+// from the record's root -- or "" where no such string is there.
+func keepAllKindValue(root any, path keepAllJSONPath) string {
+	current := root
+	for _, step := range path {
+		if step.index {
+			return ""
+		}
+		object, ok := current.(map[string]any)
+		if !ok {
+			return ""
+		}
+		current = object[step.key]
+	}
+	text, _ := current.(string)
+	return text
 }
 
 func keepAllPathMatches(path []keepAllJSONStep, pattern keepAllJSONPath) bool {
@@ -155,9 +209,9 @@ func keepAllPathMatches(path []keepAllJSONStep, pattern keepAllJSONPath) bool {
 	return true
 }
 
-func keepAllMatchesAny(path []keepAllJSONStep, patterns []keepAllJSONPath) bool {
+func keepAllMatchesAny(path []keepAllJSONStep, patterns []keepAllJSONPattern) bool {
 	for _, pattern := range patterns {
-		if keepAllPathMatches(path, pattern) {
+		if keepAllPathMatches(path, pattern.path) {
 			return true
 		}
 	}
@@ -322,11 +376,11 @@ func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 		return "", fmt.Errorf("canonicalising %s: %w", route, err)
 	}
 	keepAllAssignAliases(values, again, aliases)
-	canonical, err := keepAllRewriteIdentifierBytes(data, schema, aliases, false)
+	canonical, err := keepAllRewriteIdentifierBytes(data, values, schema, aliases, false)
 	if err != nil {
 		return "", fmt.Errorf("canonicalising %s: %w", route, err)
 	}
-	rerunCanonical, err := keepAllRewriteIdentifierBytes(rerun, schema, aliases, true)
+	rerunCanonical, err := keepAllRewriteIdentifierBytes(rerun, again, schema, aliases, true)
 	if err != nil {
 		return "", fmt.Errorf("canonicalising %s: the rerun: %w", route, err)
 	}
@@ -350,7 +404,7 @@ func keepAllCollectMintedIdentifiers(values, again []any, schema keepAllSchema, 
 		if index < len(again) {
 			counterpart = again[index]
 		}
-		keepAllCollectMintedValue(value, counterpart, nil, schema, aliases)
+		keepAllCollectMintedValue(value, counterpart, nil, keepAllSchemaForRecord(schema, value), aliases)
 	}
 }
 
@@ -393,14 +447,17 @@ type keepAllReplacement struct {
 // keepAllRewriteIdentifierBytes answers one run's bytes with every schema-slot string literal whose
 // decoded value the correspondence minted for this run's side replaced by that identifier's alias, and
 // every other byte preserved: the byte-preserving half of the canonical form, so whitespace, member
-// order and the complement of the schema's spans travel into the receipt verbatim. `rerun` selects the
-// side of the correspondence (the target run's own minted values or the rerun's); the framing and the
-// values were validated by keepAllTargetValues before this walk, which only locates literals.
-func keepAllRewriteIdentifierBytes(data []byte, schema keepAllSchema, aliases *keepAllAliases, rerun bool) ([]byte, error) {
+// order and the complement of the schema's spans travel into the receipt verbatim. `roots` is the same
+// run's decoded record list (keepAllTargetValues' answer for these bytes), one per top-level value, so
+// each record's kind-scoped patterns are resolved exactly as the collect pass resolved them. `rerun`
+// selects the side of the correspondence (the target run's own minted values or the rerun's); the
+// framing and the values were validated by keepAllTargetValues before this walk, which only locates
+// literals.
+func keepAllRewriteIdentifierBytes(data []byte, roots []any, schema keepAllSchema, aliases *keepAllAliases, rerun bool) ([]byte, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var spans []keepAllReplacement
-	for {
+	for index := 0; ; index++ {
 		before := decoder.InputOffset()
 		token, err := decoder.Token()
 		if err == io.EOF {
@@ -409,7 +466,11 @@ func keepAllRewriteIdentifierBytes(data []byte, schema keepAllSchema, aliases *k
 		if err != nil {
 			return nil, err
 		}
-		if err := keepAllWalkValue(decoder, data, before, token, nil, schema, aliases, rerun, &spans); err != nil {
+		var root any
+		if index < len(roots) {
+			root = roots[index]
+		}
+		if err := keepAllWalkValue(decoder, data, before, token, nil, keepAllSchemaForRecord(schema, root), aliases, rerun, &spans); err != nil {
 			return nil, err
 		}
 	}
@@ -771,14 +832,16 @@ func TestKeepAllConversionsMatchTheBeforeArmReceipts(t *testing.T) {
 // TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities pins the comparator the receipts rest
 // on: a changed parent edge, a changed dangling reference (stable within a pair of runs and differing
 // between them), a reference that differs between the two runs of one conversion, a changed recorded
-// identifier both runs agree on, a changed value in an identifier-looking member outside the route's
-// schema, a one-digit change in a large integer tool argument, and a literal outside float64's range
-// each turn the canonical form different or refuse it, while two conversions of one unchanged document,
-// fresh minted identities in each, canonicalise alike. A comparator that aliased every
-// identifier-looking member regardless of the schema, that minted aliases from references as if they
-// were definitions, that minted values the runs agree on, that digested only the first run, or that
-// re-marshalled the decoded records instead of preserving their bytes would keep one of the change arms
-// equal, refuse one it must not, or accept one it must refuse -- and fail its check.
+// identifier both runs agree on, a Codex function_call_output whose call_id differs between the runs
+// (the member defines the call on the function_call record and only references it on the output, so an
+// output value no definition backs must never mint an alias), a changed value in an identifier-looking
+// member outside the route's schema, a one-digit change in a large integer tool argument, and a literal
+// outside float64's range each turn the canonical form different or refuse it, while two conversions of
+// one unchanged document, fresh minted identities in each, canonicalise alike. A comparator that
+// aliased every identifier-looking member regardless of the schema, that minted aliases from references
+// as if they were definitions, that minted values the runs agree on, that digested only the first run,
+// or that re-marshalled the decoded records instead of preserving their bytes would keep one of the
+// change arms equal, refuse one it must not, or accept one it must refuse -- and fail its check.
 func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) {
 	source := func(parent string) Conversation {
 		return Conversation{
@@ -923,6 +986,45 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 			t.Errorf("%s canonicalised as %s although two distinct first-run identifiers pair with one "+
 				"rerun identifier: the correspondence is not one-to-one and must be refused", name, digest)
 		}
+	}
+	// A Codex rollout shares one member name between a call's definition and its output's reference:
+	// the function_call record's `call_id` is the call the writer minted or carried, and the
+	// function_call_output record's `call_id` names it, selected by each record's own `payload.type`.
+	// Under a schema that reads the output as a second definition, a *dangling* output reference that
+	// differs between the two runs registers as a minted pair -- both spellings then canonicalise to
+	// one alias and a changed reference certifies as unchanged. The controls come first: an output
+	// naming each run's own minted call canonicalises, and an output naming the same recorded call in
+	// both runs does too, so the refusal below is about the difference and not about output references
+	// in general.
+	codexRecords := func(records ...string) []byte { return []byte(strings.Join(records, "\n") + "\n") }
+	codexCall := func(callID string) string {
+		return `{"timestamp":"2026-05-05T10:00:00Z","type":"response_item","payload":` +
+			`{"type":"function_call","name":"Bash","arguments":"{}","call_id":"` + callID + `"}}`
+	}
+	codexOutput := func(callID string) string {
+		return `{"timestamp":"2026-05-05T10:00:01Z","type":"response_item","payload":` +
+			`{"type":"function_call_output","call_id":"` + callID + `","output":"ok"}}`
+	}
+	codexForm := func(first, rerun []byte) (string, error) {
+		return keepAllCanonicalForm(TargetCodex, first, rerun)
+	}
+	if _, err := codexForm(
+		codexRecords(codexCall("call_ccc_a"), codexOutput("call_ccc_a")),
+		codexRecords(codexCall("call_ccc_b"), codexOutput("call_ccc_b")),
+	); err != nil {
+		t.Fatalf("canonicalising the Codex pair whose output references each run's own minted call: %v", err)
+	}
+	stableReference := codexRecords(codexCall("call_recorded"), codexOutput("call_recorded"))
+	if _, err := codexForm(stableReference, stableReference); err != nil {
+		t.Fatalf("canonicalising the Codex pair whose output references a recorded call both runs agree on: %v", err)
+	}
+	if digest, err := codexForm(
+		codexRecords(codexCall("call_recorded"), codexOutput("ghost-one")),
+		codexRecords(codexCall("call_recorded"), codexOutput("ghost-two")),
+	); err == nil {
+		t.Errorf("a Codex pair whose output references differ canonicalised as %s: a "+
+			"function_call_output's call_id references the call's own definition and must never mint an "+
+			"alias for its own value", digest)
 	}
 	// A recorded identifier the two runs of a pair agree on is a value the arms must keep verbatim:
 	// minting every definition slot unconditionally would map both recorded spellings to one alias and
@@ -1252,7 +1354,7 @@ func TestKeepAllSchemasCoverEveryMintedValueInTheProbe(t *testing.T) {
 			if index < len(again) {
 				mirror = again[index]
 			}
-			keepAllCollectDifferingPaths(value, mirror, nil, &uncovered, schema)
+			keepAllCollectDifferingPaths(value, mirror, nil, &uncovered, keepAllSchemaForRecord(schema, value))
 		}
 		if len(uncovered) > 0 {
 			sort.Strings(uncovered)

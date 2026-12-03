@@ -191,7 +191,7 @@ func piSourceLeafCheck(conversation Conversation, readFrom string, boundary Sour
 	if !piSourceLeafProvider(conversation.Source.Provider) {
 		return piSourceLeafAnswer{}, nil
 	}
-	if readFrom != "source" || boundary.State != SourceBoundaryTaken || strings.TrimSpace(boundary.Path) == "" {
+	if readFrom != transcriptRead || boundary.State != SourceBoundaryTaken || strings.TrimSpace(boundary.Path) == "" {
 		return piSourceLeafAnswer{Warning: fmt.Sprintf(
 			"the entry the source's own loader selects as the conversation's leaf was not established: %s, "+
 				"so the conversion writes the line of the read's own last record and no source file answers "+
@@ -220,7 +220,7 @@ func piSourceLeafCheck(conversation Conversation, readFrom string, boundary Sour
 // one (which is where "no file holds this conversation's bytes" and "the read reported no path" are
 // already stated), else a sentence for a conversation no boundary pass answered for.
 func sourceLeafNotMeasuredDetail(readFrom string, boundary SourceBoundary) string {
-	if readFrom != "source" {
+	if readFrom != transcriptRead {
 		return fmt.Sprintf("the conversion read from %s rather than from a source file of its own", readFrom)
 	}
 	if detail := strings.TrimSpace(boundary.Detail); detail != "" {

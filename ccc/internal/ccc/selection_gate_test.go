@@ -137,12 +137,13 @@ func TestTheEngineLeavesARunWithoutFlagsAlone(t *testing.T) {
 
 	var typedNil *SourceReader
 	result, err := Continue(context.Background(), ContinueOptions{
-		Ref:        Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
-		Target:     TargetCodex,
-		Reader:     typedNil,
-		Config:     fixtureConfig(t),
-		TargetHome: t.TempDir(),
-		DryRun:     true,
+		Ref:          Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
+		Target:       TargetCodex,
+		Reader:       typedNil,
+		Config:       fixtureConfig(t),
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		DryRun:       true,
 	})
 	if errors.Is(err, ErrSelectionUnsupported) {
 		t.Fatalf("a run with a typed-nil reader was refused by the selection gate: %v", err)

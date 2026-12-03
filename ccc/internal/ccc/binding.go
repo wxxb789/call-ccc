@@ -17,6 +17,10 @@ const claudeCodeProvider = string(parser.AgentClaude)
 // shown to be one, so neither establishes any fact here.
 const transcriptRead = "source"
 
+// archiveRead is the provenance an archive projection states (archive.go's Fidelity.ReadFrom): rows the
+// inherited projection stored, never the source's own bytes.
+const archiveRead = "archive"
+
 // claudeEnvelopeSubtypes are the source_subtype values the carried Claude reader gives the rows it
 // builds from an IDE-context envelope (agentsview/internal/parser/claude.go's classifyClaudeSystemMessage
 // and claudeIDEEnvelopeMessage, whose SourceUUID the reader derives from the entry's own): whether the
@@ -33,19 +37,25 @@ var claudeEnvelopeSubtypes = map[string]struct{}{
 // and answered only where the very token is the one this binding's own snapshot slot holds -- pointer
 // identity, never a field value -- so a consumer constructing a token for an occurrence it was not
 // handed, and a token minted by another read's pass, are both not the bound object: value-cloning is
-// unrepresentable by type rather than detectable by comparison. No process-global name exists to
-// reconstruct an accepted token; the only tokens are the ones keepAll allocates for its own snapshot.
+// unrepresentable by type rather than detectable by comparison. The slot a query reads is the handle's
+// own copied index, never anything behind the token: a consumer handed a handle can write through the
+// token's pointer -- the mutation value-cloning cannot express -- and every handle the snapshot minted
+// keeps answering, because nothing the binding stores is read through a pointer a consumer can reach.
+// No process-global name exists to reconstruct an accepted token; the only tokens are the ones keepAll
+// allocates for its own snapshot.
 type recordHandle struct {
 	occurrence *recordOccurrence
+	index      uint32
 }
 
 type resultHandle struct {
 	occurrence *resultOccurrence
+	index      uint32
 }
 
 // recordOccurrence and resultOccurrence are the minted tokens: keepAll allocates exactly one per
-// surfaced record and per surfaced result, and the token's own index names the snapshot slot the query
-// checks the token against.
+// surfaced record and per surfaced result, and the token records the snapshot slot it was minted for
+// (the handle carries the copy a query reads).
 type recordOccurrence struct {
 	index uint32
 }
@@ -136,14 +146,15 @@ func keepAll(conversation Conversation) sourceBinding {
 	}
 	binding.records = make([]boundRecord, 0, len(binding.document.Messages))
 	for index, message := range binding.document.Messages {
+		token := &recordOccurrence{index: uint32(index)}
 		record := boundRecord{
-			id:      recordHandle{occurrence: &recordOccurrence{index: uint32(index)}},
+			id:      recordHandle{occurrence: token, index: token.index},
 			message: message,
 		}
 		for range message.ToolResults {
-			occurrence := &resultOccurrence{index: uint32(len(binding.results))}
-			record.results = append(record.results, resultHandle{occurrence: occurrence})
-			binding.results = append(binding.results, boundResult{occurrence: occurrence})
+			resultToken := &resultOccurrence{index: uint32(len(binding.results))}
+			record.results = append(record.results, resultHandle{occurrence: resultToken, index: resultToken.index})
+			binding.results = append(binding.results, boundResult{occurrence: resultToken})
 		}
 		binding.records = append(binding.records, record)
 	}
@@ -195,7 +206,7 @@ func keepAll(conversation Conversation) sourceBinding {
 					answer.Call, answer.Linked = place, true
 				}
 			}
-			binding.results[binding.records[index].results[resultIndex].occurrence.index].facts = answer
+			binding.results[binding.records[index].results[resultIndex].index].facts = answer
 		}
 	}
 	return binding
@@ -259,14 +270,16 @@ func (b sourceBinding) snapshot() Conversation {
 // record answers the bound record occurrence one handle names, where this binding minted it: a token the
 // binding did not mint -- one constructed for an occurrence it was not handed, one from another read, an
 // index the snapshot does not hold and the zero handle -- answers not-held, checked by pointer identity
-// against the token the snapshot's own slot holds. The record is detached from the snapshot -- its
+// against the token the snapshot's own slot holds. The slot is the handle's own index and the identity
+// check compares token pointers only, so a write through a token a consumer was handed cannot move which
+// slot the handle names or what the check reads. The record is detached from the snapshot -- its
 // message's own slices and its result handles copied -- so no consumer can edit the snapshot through what
 // it was handed.
 func (b sourceBinding) record(id recordHandle) (boundRecord, bool) {
-	if id.occurrence == nil || int(id.occurrence.index) >= len(b.records) {
+	if id.occurrence == nil || int(id.index) >= len(b.records) {
 		return boundRecord{}, false
 	}
-	record := b.records[id.occurrence.index]
+	record := b.records[id.index]
 	if record.id.occurrence != id.occurrence {
 		return boundRecord{}, false
 	}
@@ -298,14 +311,15 @@ func (b sourceBinding) onSourceLine(id recordHandle) (bool, bool) {
 
 // result answers what the read established about the result occurrence one handle names, where this
 // binding minted it: a token the binding did not mint answers not-held, checked by pointer identity
-// against the token the snapshot's own result slot holds. The occurrence is the result the read held at
-// that slot: an equal value in another record, a value the record no longer carries, and a result the
-// read never held all answer unestablished rather than inheriting the read's answers.
+// against the token the snapshot's own result slot holds, with the slot read from the handle's own
+// index so a write through the token moves nothing. The occurrence is the result the read held at that
+// slot: an equal value in another record, a value the record no longer carries, and a result the read
+// never held all answer unestablished rather than inheriting the read's answers.
 func (b sourceBinding) result(id resultHandle) (resultFacts, bool) {
-	if id.occurrence == nil || int(id.occurrence.index) >= len(b.results) {
+	if id.occurrence == nil || int(id.index) >= len(b.results) {
 		return resultFacts{}, false
 	}
-	stored := b.results[id.occurrence.index]
+	stored := b.results[id.index]
 	if stored.occurrence != id.occurrence {
 		return resultFacts{}, false
 	}

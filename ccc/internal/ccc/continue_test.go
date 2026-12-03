@@ -998,6 +998,78 @@ func TestContinueFallsBackToTheArchiveWhenTheSourceCannotBeRead(t *testing.T) {
 	})
 }
 
+// fixedCoreReads answers one fixed conversation for every reference: the shape a caller-supplied reader
+// has when it adapts a store of its own (an adapter around Archive.Read answers the projection whose
+// fidelity states the archive).
+type fixedCoreReads struct{ conversation Conversation }
+
+func (r fixedCoreReads) Read(context.Context, Ref) (Conversation, error) {
+	return r.conversation, nil
+}
+
+// TestContinueReportsTheReadsOwnProvenance pins the read->report boundary against a caller-supplied
+// reader: what a conversion reports as its provenance is the document's own fidelity statement, never
+// the reader's success. A reader that answers an archive projection -- the shape an adapter around
+// Archive.Read has -- names a file the run never opened as the projection's own path; the report must
+// say "archive" in agreement with its fidelity block, and the boundary and the source comparison must
+// not measure, hash or compare that file. A document that states no provenance is refused by name
+// rather than presented as one of the two this build reports.
+func TestContinueReportsTheReadsOwnProvenance(t *testing.T) {
+	projection := readFixtureConversation(t, claudeFixtureRef)
+	projection.Fidelity.ReadFrom = archiveRead
+	planted := filepath.Join(t.TempDir(), "not-the-source.jsonl")
+	if err := os.WriteFile(planted, []byte("this file is not the conversation's transcript\n"), 0o600); err != nil {
+		t.Fatalf("planting the file the projection names: %v", err)
+	}
+	projection.Source.SourcePath = planted
+
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       fixtureConfig(t),
+		Reader:       fixedCoreReads{conversation: projection},
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		Verify:       VerifyNone,
+	})
+	if err != nil {
+		t.Fatalf("continuing from a reader that answered an archive projection: %v", err)
+	}
+	if result.Conversion.ReadFrom != archiveRead || result.Conversion.SourceFidelity.ReadFrom != archiveRead {
+		t.Errorf("the report's provenance = %q beside fidelity %q, want both to state the archive",
+			result.Conversion.ReadFrom, result.Conversion.SourceFidelity.ReadFrom)
+	}
+	if result.Source == nil || result.Source.Boundary == nil {
+		t.Fatalf("the report carries no source boundary block: %+v", result.Source)
+	}
+	if result.Source.Boundary.State != SourceBoundaryNotTaken {
+		t.Errorf("the boundary = %+v, want it not taken: no source file was open under this read",
+			result.Source.Boundary)
+	}
+	if result.Source.Boundary.Path != "" || result.Source.Boundary.SHA256 != "" || result.Source.Boundary.Bytes != 0 {
+		t.Errorf("the boundary measured a file the read never opened: %+v", result.Source.Boundary)
+	}
+	if result.Installation.SourceCheckState != SourceCheckNotVerified {
+		t.Errorf("installation = %+v, want a source comparison that did not run", result.Installation)
+	}
+
+	unstated := readFixtureConversation(t, claudeFixtureRef)
+	unstated.Fidelity.ReadFrom = ""
+	if _, err := Continue(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       fixtureConfig(t),
+		Reader:       fixedCoreReads{conversation: unstated},
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		Verify:       VerifyNone,
+	}); err == nil {
+		t.Fatalf("a document whose fidelity states no provenance converted")
+	} else if !strings.Contains(err.Error(), "provenance") {
+		t.Errorf("the refusal %q does not name the document's provenance as the reason", err)
+	}
+}
+
 // TestContinueReportsTheArchivesAmbiguityInsteadOfAbsence pins which failure a conversion reports when
 // the source side cannot answer the reference and the archive refuses it as well.
 //

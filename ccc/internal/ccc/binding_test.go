@@ -250,9 +250,9 @@ func TestBindingDoesNotCarryFactsAcrossReads(t *testing.T) {
 
 // TestBindingRefusesReconstructedOccurrenceTokens pins the handle types against reconstruction: a query
 // answers only the occurrence token this binding's own snapshot slot holds, so a same-package consumer
-// that constructs a token for the minted slot -- the shape an index-carrying handle made representable --
-// is answered not-held beside the minted token that answers, for records and results alike, and the zero
-// handles answer nothing.
+// that constructs the strongest reconstruction for the minted slot -- a fresh token carrying the minted
+// slot's own index, the shape a value-carrying handle made representable -- is answered not-held beside
+// the minted token that answers, for records and results alike, and the zero handles answer nothing.
 func TestBindingRefusesReconstructedOccurrenceTokens(t *testing.T) {
 	conversation := readFixtureConversation(t, claudeToolingFixtureRef)
 	binding := keepAll(conversation)
@@ -263,10 +263,13 @@ func TestBindingRefusesReconstructedOccurrenceTokens(t *testing.T) {
 	if facts, held := binding.result(minted); !held || !facts.Linked || !facts.Stated || facts.Status != "errored" {
 		t.Fatalf("the minted result handle does not answer before the reconstruction: %+v (held %v)", facts, held)
 	}
-	reconstructedRecord := recordHandle{occurrence: &recordOccurrence{index: carrier.id.occurrence.index}}
+	reconstructedRecord := recordHandle{
+		occurrence: &recordOccurrence{index: carrier.id.index},
+		index:      carrier.id.index,
+	}
 	if record, held := binding.record(reconstructedRecord); held {
 		t.Errorf("the binding answered a reconstructed record token for the minted slot %d: %+v",
-			reconstructedRecord.occurrence.index, record)
+			reconstructedRecord.index, record)
 	}
 	if id, established := binding.occurrenceIdentity(reconstructedRecord); established {
 		t.Errorf("a reconstructed record token established the identity %q", id)
@@ -274,10 +277,13 @@ func TestBindingRefusesReconstructedOccurrenceTokens(t *testing.T) {
 	if _, established := binding.onSourceLine(reconstructedRecord); established {
 		t.Errorf("a reconstructed record token established a membership")
 	}
-	reconstructedResult := resultHandle{occurrence: &resultOccurrence{index: minted.occurrence.index}}
+	reconstructedResult := resultHandle{
+		occurrence: &resultOccurrence{index: minted.index},
+		index:      minted.index,
+	}
 	if facts, held := binding.result(reconstructedResult); held {
 		t.Errorf("the binding answered a reconstructed result token for the minted slot %d: %+v",
-			reconstructedResult.occurrence.index, facts)
+			reconstructedResult.index, facts)
 	}
 	if _, held := binding.record(recordHandle{}); held {
 		t.Errorf("the binding answered the zero record handle")
@@ -761,8 +767,8 @@ func TestBindingWithholdsAnArchiveReadsFacts(t *testing.T) {
 // TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache is T9: facts are bound to the
 // occurrences the read established -- each under a handle minted over the frozen snapshot -- and never
 // to a position in a mutable document, so a document mutated, reordered or truncated after the read
-// cannot panic a query or a writer, cannot move an answered fact, and cannot mint a handle for a record
-// the read never surfaced.
+// cannot panic a query or a writer, cannot move an answered fact, cannot mint a handle for a record the
+// read never surfaced, and cannot be moved by a write through a token a consumer was handed.
 func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.T) {
 	conversation := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
 	binding := keepAll(conversation)
@@ -854,23 +860,29 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 		if !held {
 			t.Fatalf("the binding did not answer the carrier's own handle")
 		}
+		// A consumer handed a returned record holds its occurrence tokens by pointer; writing through one
+		// -- the mutation value-cloning cannot express -- must move nothing the binding reads, so every
+		// handle it minted keeps answering.
+		returned.id.occurrence.index++
+		returned.results[0].occurrence.index += 100
 		returned.message.ToolResults[0] = ToolResult{ToolUseID: "toolu_replaced", Status: "completed"}
 		returned.results[0] = resultHandle{}
 		again, held := toolBinding.record(carrier.id)
 		if !held {
-			t.Fatalf("the binding stopped answering the carrier's handle after a consumer edited what it returned")
+			t.Fatalf("the binding stopped answering the carrier's handle after a consumer wrote through the " +
+				"tokens it returned")
 		}
-		if !reflect.DeepEqual(again.message, tooled.Messages[carrier.id.occurrence.index]) {
+		if !reflect.DeepEqual(again.message, tooled.Messages[carrier.id.index]) {
 			t.Errorf("a consumer replacing a result on the record it was returned moved the snapshot's own "+
-				"record:\n%+v\nwant\n%+v", again.message, tooled.Messages[carrier.id.occurrence.index])
+				"record:\n%+v\nwant\n%+v", again.message, tooled.Messages[carrier.id.index])
 		}
-		if len(again.results) != 1 || again.results[0] != toolBinding.records[carrier.id.occurrence.index].results[0] {
+		if len(again.results) != 1 || again.results[0] != toolBinding.records[carrier.id.index].results[0] {
 			t.Errorf("a consumer replacing a result handle on the record it was returned moved the snapshot's "+
 				"own handles: %+v", again.results)
 		}
 		if facts, held := toolBinding.result(resultHandleOf); !held || !facts.Linked || facts.Status != "errored" {
-			t.Errorf("the read's result handle answers %+v (held %v) after a consumer edited a returned copy, "+
-				"want the read's own frozen answer", facts, held)
+			t.Errorf("the read's result handle answers %+v (held %v) after a consumer wrote through the "+
+				"tokens it was returned, want the read's own frozen answer", facts, held)
 		}
 	})
 }

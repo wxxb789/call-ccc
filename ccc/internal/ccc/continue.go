@@ -948,6 +948,13 @@ func resetReader(reader SourceReads) SourceReads {
 // whose file is gone, and it is reported: an archive read is a projection, and its fidelity block says
 // what it could not show.
 //
+// The provenance a successful read is reported under is the document's own fidelity statement, never
+// the reader's success: a caller-supplied reader's answer is classified by what it says it read (an
+// adapter around Archive.Read returns a document whose fidelity states the archive), so the report
+// cannot label an archive projection a native source read and the boundary pass cannot measure a file
+// the run never opened. A document that states neither provenance this build reports stops the run by
+// name rather than being presented as one of them.
+//
 // Which failure a caller sees is decided by the archive, not by the source: the source's own error is
 // answered only when the archive holds no match for the reference (the two sides then say the same
 // thing), while an archive that refuses the reference -- several candidate identities, a lookup it
@@ -958,7 +965,16 @@ func readForConversion(
 ) (Conversation, string, []string, error) {
 	conversation, err := reader.Read(ctx, ref)
 	if err == nil {
-		return conversation, "source", nil, nil
+		readFrom := strings.TrimSpace(conversation.Fidelity.ReadFrom)
+		switch readFrom {
+		case transcriptRead, archiveRead:
+			return conversation, readFrom, nil, nil
+		}
+		return Conversation{}, "", nil, fmt.Errorf(
+			"the read answered a conversation whose fidelity states its provenance is %q, which this "+
+				"build cannot report: a conversion reports %q (a read of the source's own bytes) or %q "+
+				"(an archive projection), and presents no other provenance as one of them",
+			conversation.Fidelity.ReadFrom, transcriptRead, archiveRead)
 	}
 	// The classifications that leave an archive in reach: the source side failed to answer a reference
 	// an archive can still hold. ErrProviderFailed covers both of the shapes it has -- a parse outcome
@@ -999,7 +1015,7 @@ func readForConversion(
 	warning := fmt.Sprintf(
 		"the source session was read from the archive at %s, not from its own file (%v); an archive read "+
 			"is a projection, and the reported fidelity says what it could not show", archivePath, err)
-	return archived, "archive", []string{warning}, nil
+	return archived, archiveRead, []string{warning}, nil
 }
 
 // sourceFile answers where one conversation's own bytes are: the file a read resolved (`path`), or why no
@@ -1051,7 +1067,7 @@ func sourceFileOf(conversation Conversation) sourceFile {
 // (sourceFileOf). Only a file that cannot be read stops the run, the way the pre-conversion digest already
 // did.
 func takeSourceBoundary(reader SourceReads, conversation Conversation, readFrom string) (SourceBoundary, error) {
-	if readFrom != "source" {
+	if readFrom != transcriptRead {
 		return SourceBoundary{
 			State:  SourceBoundaryNotTaken,
 			Detail: "the conversion read an archive row, so no source file was open at all",
@@ -1387,7 +1403,7 @@ func sourceFilePath(conversation Conversation) string {
 // A read whose identity is no file's name is the other answer: the turn that would have compared it was
 // never taken, and the state names the member identity instead (sourceFileOf).
 func sourceCheckAfter(conversation Conversation, readFrom, before string) (string, string, error) {
-	if readFrom != "source" {
+	if readFrom != transcriptRead {
 		return SourceCheckNotVerified, "the conversion read an archive row, so no source file was open at all", nil
 	}
 	file := sourceFileOf(conversation)
