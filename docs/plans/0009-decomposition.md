@@ -107,6 +107,12 @@ characterized source (the Claude Code transcript), the refusal surface for the f
 surfaces stating exactly what the build does, and route isolation — with the positional cache retired and the
 unflagged writer's line-walk named as a separate concept. What does **not** land anywhere in 0009: the
 per-dialect inferences (they are answered by the contract's `unestablished` state, and the dialects get their
-own goals in 0018–0021). Two harness items ride the increment rather than being applied by hand: the
-`AGENTS.md` review-bound clause is re-measured against the instrument, and the instrument gains the signal the
-whole-diff reading misses (**a fix round that retires no finding class while adding surface of its own**).
+own goals in 0018–0021). One harness item rides the increment rather than being applied by hand: the
+`AGENTS.md` review-bound clause is re-measured against the instrument, because **both of its raw readings fire
+on this series' own converged histories** — "findings fail to decrease strictly" would have blocked `pr9` at
+round 4 of 13 (counts `8 → 7 → 4 → 4 → …`), and a candidate mechanical replacement (a finding on a line the
+previous fix round added, with or without the count conjunction) was measured over all 124 recorded rounds and
+rejected: it fires on `pr7`, `pr8`, `pr9` and `pr12` too
+(`probes/self-excitation-probe.py` and its output). The class-level signal is semantic and stays with the
+operator, who decides it on a cross-family consult; what stops a stalled loop mechanically is `gdd`'s
+per-stage cap plus the instrument's churn, severity and oracle rules.

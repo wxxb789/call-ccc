@@ -58,9 +58,28 @@ invariant in the gate, or the claim is narrowed in the contract.
 
 `implement → gate → simplify → apply → gate → review → fix → gate → commit → push → PR → CI → machine review
 → merge`. The conductor blocks on a convergence signal (executable-surface churn; a rising P0/P1 count
-conjoined with executable churn; **a fix round that retires no finding class while adding surface of its
-own**; or the oracle lock — a round that moves a gate/checker script alongside production code) and on the
-absolute review budget; a trip is an **abstraction-boundary failure to report**, never a budget to raise.
+conjoined with executable churn; or the oracle lock — a round that moves a gate/checker script alongside
+production code) and on the absolute review budget; a trip is an **abstraction-boundary failure to report**,
+never a budget to raise.
+
+The clause's two raw readings were re-measured against this series' own recorded histories and **retired**:
+
+- "the reviewed diff grows more than 25 % in a fix round" fires on a round that only checks in the evidence a
+  reviewer asked for (0009b round 2 grew +78.0 % on whole-diff bytes while its production surface grew a few
+  KiB — the instrument measures the executable surface for exactly this reason).
+- "findings fail to decrease strictly" fires on histories that converged clean: `pr9`'s counts run
+  `8 → 7 → 4 → 4 → 2 → 2 → …` and it reached a clean round 13, so the clause read literally would have blocked
+  it at round 4, and `pr4`/`pr20` show the same shape.
+
+A candidate mechanical replacement — *a round N finding that names a line the immediately preceding fix round
+added* ("self-excitation"), optionally conjoined with "the finding count did not strictly decrease" — was
+measured over all 124 recorded rounds on disk (`~/claw/tasks/2026-11-14/call-ccc/probes/self-excitation-probe.py`,
+output beside it): **every variant fires on histories that converged** (production-only variant: `pr7`,
+`pr8`, `pr9`, `pr12`; with the count conjunction: `pr7`, `pr9`), so it is not added as a breaker. The
+class-level question — is the fix operator retiring *classes* or re-siting them? — is semantic, and it stays
+with the operator, decided on a cross-family consult (the two 0009b consults are the worked example) and
+executed as a re-cut. What stops a stalled loop mechanically is what stopped this one: `gdd`'s per-stage cap,
+which blocks and asks what would change the outcome, plus the instrument's churn, severity and oracle rules.
 
 ## Where the implementation departed from this plan
 

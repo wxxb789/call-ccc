@@ -79,9 +79,10 @@ its own route increment characterizes it.
    abstraction-boundary failure to report rather than a fix, and that the Claude Code transcript is the one
    source this increment characterizes;
 2. the **named-and-separate** status of the unflagged writer's line-walk;
-3. the **review-bound rule re-measured** (see the plan): the raw "25 % of the whole reviewed diff" reading is
-   retired in favour of the instrument's executable-surface measurement plus the signal the whole-diff
-   reading misses — **a fix round that retires no finding class while adding surface of its own**.
+3. the **review-bound rule re-measured** (see the plan): the raw readings it states — ">25 % of the whole
+   reviewed diff" and "findings fail to decrease strictly" — are retired, because they fire on this series'
+   own converged histories, and what is measured instead is the instrument's records; the class-level signal
+   that decides a stalled loop is semantic and stays with the operator.
 
 ## Non-scope
 
