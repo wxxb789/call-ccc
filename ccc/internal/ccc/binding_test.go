@@ -224,14 +224,15 @@ func TestBindingDoesNotCarryFactsAcrossReads(t *testing.T) {
 	}
 	dagFacts := keepAll(dag)
 	fallbackFacts := keepAll(fallback)
-	if dagFacts.binding == fallbackFacts.binding {
-		t.Fatalf("two reads share one binding identity (%d)", dagFacts.binding)
-	}
 	if len(fallbackFacts.records) != len(dagFacts.records) {
 		t.Fatalf("the two bindings hold %d and %d record(s)", len(dagFacts.records), len(fallbackFacts.records))
 	}
 	if onLine, established := dagFacts.onSourceLine(dagFacts.records[1].id); !established || !onLine {
 		t.Fatalf("the DAG arm's prompt is not established before the cross-read lookup: (%v, %v)", onLine, established)
+	}
+	if _, held := fallbackFacts.record(dagFacts.records[1].id); held {
+		t.Errorf("the fallback binding answers the DAG read's prompt handle: a handle names an occurrence " +
+			"of the read that minted it")
 	}
 	for index, record := range fallbackFacts.records {
 		if _, held := dagFacts.record(record.id); held {
@@ -244,6 +245,45 @@ func TestBindingDoesNotCarryFactsAcrossReads(t *testing.T) {
 	}
 	if id, established := dagFacts.occurrenceIdentity(fallbackFacts.records[1].id); established {
 		t.Errorf("the DAG binding answers the fallback prompt's identity as %q", id)
+	}
+}
+
+// TestBindingRefusesReconstructedOccurrenceTokens pins the handle types against reconstruction: a query
+// answers only the occurrence token this binding's own snapshot slot holds, so a same-package consumer
+// that constructs a token for the minted slot -- the shape an index-carrying handle made representable --
+// is answered not-held beside the minted token that answers, for records and results alike, and the zero
+// handles answer nothing.
+func TestBindingRefusesReconstructedOccurrenceTokens(t *testing.T) {
+	conversation := readFixtureConversation(t, claudeToolingFixtureRef)
+	binding := keepAll(conversation)
+	carrier, minted := boundResultByID(t, binding, "toolu_01Tooling00000000000000002")
+	if _, held := binding.record(carrier.id); !held {
+		t.Fatalf("the carrier's minted record handle does not answer before the reconstruction")
+	}
+	if facts, held := binding.result(minted); !held || !facts.Linked || !facts.Stated || facts.Status != "errored" {
+		t.Fatalf("the minted result handle does not answer before the reconstruction: %+v (held %v)", facts, held)
+	}
+	reconstructedRecord := recordHandle{occurrence: &recordOccurrence{index: carrier.id.occurrence.index}}
+	if record, held := binding.record(reconstructedRecord); held {
+		t.Errorf("the binding answered a reconstructed record token for the minted slot %d: %+v",
+			reconstructedRecord.occurrence.index, record)
+	}
+	if id, established := binding.occurrenceIdentity(reconstructedRecord); established {
+		t.Errorf("a reconstructed record token established the identity %q", id)
+	}
+	if _, established := binding.onSourceLine(reconstructedRecord); established {
+		t.Errorf("a reconstructed record token established a membership")
+	}
+	reconstructedResult := resultHandle{occurrence: &resultOccurrence{index: minted.occurrence.index}}
+	if facts, held := binding.result(reconstructedResult); held {
+		t.Errorf("the binding answered a reconstructed result token for the minted slot %d: %+v",
+			reconstructedResult.occurrence.index, facts)
+	}
+	if _, held := binding.record(recordHandle{}); held {
+		t.Errorf("the binding answered the zero record handle")
+	}
+	if _, held := binding.result(resultHandle{}); held {
+		t.Errorf("the binding answered the zero result handle")
 	}
 }
 
@@ -609,7 +649,13 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	if facts := linkOf(read(unstated)); facts.Stated {
 		t.Errorf("a result with no recorded status states %q, want unestablished", facts.Status)
 	}
-	otherDialect := keepAll(Conversation{Source: SourceIdentity{Provider: "pi"}, Messages: pair()})
+	otherDialect := keepAll(Conversation{
+		Source:   SourceIdentity{Provider: "pi"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: pair(),
+	})
+	// The provenance is this read's own, so only the provider guard can keep this dialect's facts
+	// unestablished: dropping the guard turns the assertions below red.
 	if len(otherDialect.records) != 2 {
 		t.Errorf("a provider dialect this increment does not characterize kept %d record(s), want the "+
 			"read's 2 (the pass keeps every record)", len(otherDialect.records))
@@ -814,11 +860,11 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 		if !held {
 			t.Fatalf("the binding stopped answering the carrier's handle after a consumer edited what it returned")
 		}
-		if !reflect.DeepEqual(again.message, tooled.Messages[carrier.id.index]) {
+		if !reflect.DeepEqual(again.message, tooled.Messages[carrier.id.occurrence.index]) {
 			t.Errorf("a consumer replacing a result on the record it was returned moved the snapshot's own "+
-				"record:\n%+v\nwant\n%+v", again.message, tooled.Messages[carrier.id.index])
+				"record:\n%+v\nwant\n%+v", again.message, tooled.Messages[carrier.id.occurrence.index])
 		}
-		if len(again.results) != 1 || again.results[0] != toolBinding.records[carrier.id.index].results[0] {
+		if len(again.results) != 1 || again.results[0] != toolBinding.records[carrier.id.occurrence.index].results[0] {
 			t.Errorf("a consumer replacing a result handle on the record it was returned moved the snapshot's "+
 				"own handles: %+v", again.results)
 		}

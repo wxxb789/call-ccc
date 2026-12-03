@@ -2533,18 +2533,13 @@ func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 	// Two conversions mint fresh identities, so equality is structural: both directions of the
 	// comparator pair the same slots and assign the same aliases, and equal forms mean the edited arm
 	// wrote the read's own record. A writer reading the caller's mutable document would carry the edit
-	// and turn them apart.
-	editedForm, err := keepAllCanonicalForm(TargetCodex, target.Data, control.Data)
-	if err != nil {
-		t.Fatalf("canonicalising the edited arm against the control: %v", err)
-	}
-	controlForm, err := keepAllCanonicalForm(TargetCodex, control.Data, target.Data)
-	if err != nil {
-		t.Fatalf("canonicalising the control against the edited arm: %v", err)
-	}
-	if editedForm != controlForm {
+	// and turn the forms apart -- or, the two runs' bytes then differing outside the minted identifiers,
+	// make the comparison refuse; either is the writer having moved.
+	editedForm, editedErr := keepAllCanonicalForm(TargetCodex, target.Data, control.Data)
+	controlForm, controlErr := keepAllCanonicalForm(TargetCodex, control.Data, target.Data)
+	if editedErr != nil || controlErr != nil || editedForm != controlForm {
 		t.Errorf("the writer's bytes moved with the read's own document after the pass: the writer did "+
-			"not lower from the keep-all snapshot (%s vs %s)", editedForm, controlForm)
+			"not lower from the keep-all snapshot (%s vs %s; %v; %v)", editedForm, controlForm, editedErr, controlErr)
 	}
 	if !handed.characterized {
 		t.Fatalf("the binding handed to the writer does not characterize the Claude read")

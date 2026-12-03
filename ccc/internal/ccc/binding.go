@@ -2,7 +2,6 @@ package ccc
 
 import (
 	"strings"
-	"sync/atomic"
 
 	"go.kenn.io/agentsview/internal/parser"
 )
@@ -30,18 +29,29 @@ var claudeEnvelopeSubtypes = map[string]struct{}{
 }
 
 // recordHandle and resultHandle are the bound snapshot's own unforgeable names for the record and result
-// occurrences it holds: opaque handles minted once per surfaced occurrence inside keepAll, answered only
-// by the binding that minted them. A caller-constructed copy of a record, a replaced record, a duplicated
-// equal-valued record, a reordered slice and a hash of any of them are not the bound object, so
-// value-cloning is unrepresentable by type rather than detectable by comparison.
+// occurrences it holds: an opaque occurrence token, minted once per surfaced occurrence inside keepAll
+// and answered only where the very token is the one this binding's own snapshot slot holds -- pointer
+// identity, never a field value -- so a consumer constructing a token for an occurrence it was not
+// handed, and a token minted by another read's pass, are both not the bound object: value-cloning is
+// unrepresentable by type rather than detectable by comparison. No process-global name exists to
+// reconstruct an accepted token; the only tokens are the ones keepAll allocates for its own snapshot.
 type recordHandle struct {
-	binding uint64
-	index   uint32
+	occurrence *recordOccurrence
 }
 
 type resultHandle struct {
-	binding uint64
-	index   uint32
+	occurrence *resultOccurrence
+}
+
+// recordOccurrence and resultOccurrence are the minted tokens: keepAll allocates exactly one per
+// surfaced record and per surfaced result, and the token's own index names the snapshot slot the query
+// checks the token against.
+type recordOccurrence struct {
+	index uint32
+}
+
+type resultOccurrence struct {
+	index uint32
 }
 
 // callOccurrence names one recorded call occurrence by the identity the read recorded for the message the
@@ -89,6 +99,13 @@ type boundRecord struct {
 	results []resultHandle
 }
 
+// boundResult is one result occurrence of the bound snapshot: the token keepAll minted for it, kept so
+// a query can tell this occurrence from a token it did not mint, and the read's answers for it.
+type boundResult struct {
+	occurrence *resultOccurrence
+	facts      resultFacts
+}
+
 // sourceBinding is the read->target seam's bound source representation: what the read itself established
 // about one document's cross-record facts, frozen by the keep-all pass (keepAll) as an immutable snapshot
 // of the records the read surfaced -- and the frozen document those records are, which is the whole input
@@ -99,16 +116,13 @@ type boundRecord struct {
 // inference may be added here (docs/goals/0009b-source-binding.md, the root AGENTS.md's established-only
 // rule).
 type sourceBinding struct {
-	binding       uint64
 	characterized bool
 	// document is the read's conversation as the read returned it, with every message frozen: what
 	// snapshot() answers from, and the record the bound records were minted over.
 	document Conversation
 	records  []boundRecord
-	results  []resultFacts
+	results  []boundResult
 }
-
-var bindingSerials atomic.Uint64
 
 // keepAll is the pass every conversion runs between the read and its target writer: it keeps every
 // record, freezes the document as the read returned it, and materialises the read's own answers under
@@ -116,7 +130,6 @@ var bindingSerials atomic.Uint64
 // the writer's line lowering (route_shared.go's unflaggedLoweredLine) is not consulted here.
 func keepAll(conversation Conversation) sourceBinding {
 	binding := sourceBinding{
-		binding:  bindingSerials.Add(1),
 		document: frozenConversation(conversation),
 		characterized: conversation.Fidelity.ReadFrom == transcriptRead &&
 			strings.EqualFold(strings.TrimSpace(conversation.Source.Provider), claudeCodeProvider),
@@ -124,15 +137,13 @@ func keepAll(conversation Conversation) sourceBinding {
 	binding.records = make([]boundRecord, 0, len(binding.document.Messages))
 	for index, message := range binding.document.Messages {
 		record := boundRecord{
-			id:      recordHandle{binding: binding.binding, index: uint32(index)},
+			id:      recordHandle{occurrence: &recordOccurrence{index: uint32(index)}},
 			message: message,
 		}
 		for range message.ToolResults {
-			record.results = append(record.results, resultHandle{
-				binding: binding.binding,
-				index:   uint32(len(binding.results)),
-			})
-			binding.results = append(binding.results, resultFacts{})
+			occurrence := &resultOccurrence{index: uint32(len(binding.results))}
+			record.results = append(record.results, resultHandle{occurrence: occurrence})
+			binding.results = append(binding.results, boundResult{occurrence: occurrence})
 		}
 		binding.records = append(binding.records, record)
 	}
@@ -184,7 +195,7 @@ func keepAll(conversation Conversation) sourceBinding {
 					answer.Call, answer.Linked = place, true
 				}
 			}
-			binding.results[binding.records[index].results[resultIndex].index] = answer
+			binding.results[binding.records[index].results[resultIndex].occurrence.index].facts = answer
 		}
 	}
 	return binding
@@ -245,15 +256,20 @@ func (b sourceBinding) snapshot() Conversation {
 	return frozenConversation(b.document)
 }
 
-// record answers the bound record occurrence one handle names, where this binding minted it: a handle
-// from another read, an index the snapshot does not hold, and the zero handle all answer not-held. The
-// record is detached from the snapshot -- its message's own slices and its result handles copied -- so no
-// consumer can edit the snapshot through what it was handed.
+// record answers the bound record occurrence one handle names, where this binding minted it: a token the
+// binding did not mint -- one constructed for an occurrence it was not handed, one from another read, an
+// index the snapshot does not hold and the zero handle -- answers not-held, checked by pointer identity
+// against the token the snapshot's own slot holds. The record is detached from the snapshot -- its
+// message's own slices and its result handles copied -- so no consumer can edit the snapshot through what
+// it was handed.
 func (b sourceBinding) record(id recordHandle) (boundRecord, bool) {
-	if id.binding != b.binding || int(id.index) >= len(b.records) {
+	if id.occurrence == nil || int(id.occurrence.index) >= len(b.records) {
 		return boundRecord{}, false
 	}
-	record := b.records[id.index]
+	record := b.records[id.occurrence.index]
+	if record.id.occurrence != id.occurrence {
+		return boundRecord{}, false
+	}
 	record.message = frozenRecord(record.message)
 	record.results = append([]resultHandle(nil), record.results...)
 	return record, true
@@ -281,12 +297,17 @@ func (b sourceBinding) onSourceLine(id recordHandle) (bool, bool) {
 }
 
 // result answers what the read established about the result occurrence one handle names, where this
-// binding minted it. The occurrence is the result the read held at this handle's position of the record
-// it held: an equal value in another record, a value the record no longer carries, and a result the read
-// never held all answer unestablished rather than inheriting the read's answers.
+// binding minted it: a token the binding did not mint answers not-held, checked by pointer identity
+// against the token the snapshot's own result slot holds. The occurrence is the result the read held at
+// that slot: an equal value in another record, a value the record no longer carries, and a result the
+// read never held all answer unestablished rather than inheriting the read's answers.
 func (b sourceBinding) result(id resultHandle) (resultFacts, bool) {
-	if id.binding != b.binding || int(id.index) >= len(b.results) {
+	if id.occurrence == nil || int(id.occurrence.index) >= len(b.results) {
 		return resultFacts{}, false
 	}
-	return b.results[id.index], true
+	stored := b.results[id.occurrence.index]
+	if stored.occurrence != id.occurrence {
+		return resultFacts{}, false
+	}
+	return stored.facts, true
 }

@@ -29,36 +29,36 @@ import (
 // running this file's probe on the base revision (docs/evidence/0009b-probe/);
 // TestKeepAllConversionsMatchTheBeforeArmReceipts re-derives each conversion here and compares.
 var keepAllBeforeArmReceipts = map[string]string{
-	"claude/fixture-claude":        "c46e7440309504ae39796064bc88c6f7fd805583d376e5ad57faac6ddf1bf2bd",
-	"claude/fixture-codex":         "babe56d4ff5e1e3644478b043c18137c9f18fbcce46740bba1e3ad3a7580bc40",
-	"claude/fixture-pi":            "15c588c241ff4354dd53bede4ba2b22bd8db5f3951bb22e864e57cda253174b9",
-	"claude/synthetic-branching":   "ff1a10b77a7cc95545b78e05e8240da2873e0d8fb7586b0c3806c5f8853e7fd6",
-	"claude/synthetic-linear":      "5d9cadf800ae83fc515e8ddf19796b2c4fe75bd721e85213fdd5c1c6ef40d1b3",
-	"claude/synthetic-projected":   "73ebce120d675d84a2bb411a45f5034a4c1492c8b338922b981105d3675f6fa4",
-	"codex/fixture-claude":         "ed9b5e278b1ac28e4715e0ea48222696b36cdaedc15f8f56e2f5253c6e26e8da",
-	"codex/fixture-codex":          "764d9f8eabecd9deeb4a05a5775066d552e4a9b02e0295cbf44415ab6c31159e",
-	"codex/fixture-pi":             "00a5f3bdf9107f073e8eeca2d5d830e6133c47a22247f04f772913908fbed2e1",
-	"codex/synthetic-branching":    "7b852dc6ea4430d137a7fab5b9c676963e8aebfb32ea185c41e770463d4d5c62",
-	"codex/synthetic-linear":       "0477f7c135551b882c765e2913e54405d6ded1e13a9bc74084cc086d06761d6d",
-	"codex/synthetic-projected":    "86514285ba12621568d54e02715aedbedf247b2b671eef81a98ccc4ae88ebb01",
-	"omp/fixture-claude":           "cca8b36050ff40a9b175e66abcc2a6dd9be1fb83724f0530ff9ae103fc96951a",
-	"omp/fixture-codex":            "beac609203c5f23a043bd9f001fda3822d3efe849e19ccc508164ea44cf0f651",
-	"omp/fixture-pi":               "155b88565e7f820b3675baf31715d9340c5c3dd0ff1db580f89ab9d7a28fac48",
-	"omp/synthetic-branching":      "a5ed1f0aa18ff00fef57d1dcf284c3728e3ae4754f7c991b17f1c112bb705468",
-	"omp/synthetic-linear":         "9c55fc24aef8b0f6c729e79d86bf3c9c841a2851836d4f13837dbc3b7962531a",
-	"omp/synthetic-projected":      "8f8833d6e2a05080196b119dc843bf13b89d80b9126267a6c5d29b0497847255",
-	"opencode/fixture-claude":      "42f4bd10d326225c3083c40b2c4f20821f62c46f547631ef4be170cf08d2688d",
-	"opencode/fixture-codex":       "805c6a248bf2613a6991c6ad959abf2786da69fba2ddb7bda28b3a3d539da77e",
-	"opencode/fixture-pi":          "f86d469c2fe226ecc995699a844f865a9f79737baaebec6d860f7e78eb9050e0",
-	"opencode/synthetic-branching": "a17663eb7e8d9cfb631ae2461c1b468b7c7060c8226b39e117bed601c14d3561",
-	"opencode/synthetic-linear":    "c3eaeea2fbd660251c2676aa6bb952daa7e95889ae8609366c6a8304e12d9716",
-	"opencode/synthetic-projected": "a47bfc8d86fc0d22604246401effbcde7e43431e7fc9efe3f63eeb7058e4e0a9",
-	"pi/fixture-claude":            "616ae5d27ebf83825aa8a28e0783cfeb0499efe0d6ed1d0bd14016ba98497c27",
-	"pi/fixture-codex":             "a8509b7fd4ea66922e50e23a4903363720e576607cb658ac1978e975c4c59262",
-	"pi/fixture-pi":                "1961ca91b4ab753b788415a4d7a0500a4461ee149e557bbb1ed500aca013ddb9",
-	"pi/synthetic-branching":       "265836d86fb7fce518531654cd97ca3e1b620db1f3c7b1502e55955660eedc11",
-	"pi/synthetic-linear":          "0c378b6d1cc4c4518d7410be38d76d53f2e48b82ad336c1222b70f788c5273d1",
-	"pi/synthetic-projected":       "b407008a6e14eb4891892a6c73e9a610a71b59a4f785613408bf140b5a76aeb3",
+	"claude/fixture-claude":        "e476bb6e0543243b249c2184ab11c7e3fdae92876ef333983f98cbd847ae3e08",
+	"claude/fixture-codex":         "b49e1c27a6aacca4ed48e3540f9910ee80c0beb88a0d755239806fffa23ac28a",
+	"claude/fixture-pi":            "3e70fd3fec3c61d381117d22865d75f09f35b48d058547b76d201caa37fa3506",
+	"claude/synthetic-branching":   "03f261731938ea635c16952ed0f5343bc39cd29559b50387ba9b2390ce3a1513",
+	"claude/synthetic-linear":      "71f12223b3bccac3d22881fc2821f7f77a5312170336e969ed66ac3cb1b88257",
+	"claude/synthetic-projected":   "9accf51b3f3d11b97bda034d35f85d44862a08d3e6261e24031ece3b6ba1ecb2",
+	"codex/fixture-claude":         "dded3fe0402b52609643f8f0c60ed8a42f2eb27e9029b0c7810cfbf4ae900a15",
+	"codex/fixture-codex":          "b4ce4357da671d5690512b2f1fcb34cc2e726a19ae8f05988b27a5e3f12e0d15",
+	"codex/fixture-pi":             "cceb7260365658b8b568c39142c5691abffa8dec3719d39ab7939657c8407fb2",
+	"codex/synthetic-branching":    "bc117d24478a71031f80beef1d030a8696f9201c08ae4ca7d04e9eb2490c5831",
+	"codex/synthetic-linear":       "3b7d9f4bfee1aad5a853fdf90350192fd2244a46ca70a765bffdafe13ec5cb90",
+	"codex/synthetic-projected":    "36c451ef522903c71811efc88c17fb7a822cff94b30a83f97a786e4654ca7c2b",
+	"omp/fixture-claude":           "3df5cd21f201dbb08c64cacc725243802f14accca1d510c31b299047252ea808",
+	"omp/fixture-codex":            "ac70e2cc531166902dfdbfb443448219f09a1b9645b1bb778a19b85b70855096",
+	"omp/fixture-pi":               "f89a34450704406b34275a7a37b3ad688cd7886114fbf9e0da6341bfa88d1525",
+	"omp/synthetic-branching":      "45af6e8306ddf3e5ff1a4667736102c303e41da19bbb25e1642052da9f7bdc38",
+	"omp/synthetic-linear":         "2f4a73b8e4dde7f603095b53817ee6ef59bd9b62afc22c86ce8ac8a4876b160c",
+	"omp/synthetic-projected":      "54da564a77891d7921c7defb7fcd32ad4fb00b505e6ba10ea87e7c835c4e83e5",
+	"opencode/fixture-claude":      "e3be6b6fc1208ebb92d141b8d3b6f8203fb65ce133bff05ad8f617cdeaa7f7be",
+	"opencode/fixture-codex":       "90d9d3e33802e5fdcdc6ecf79a83558b55f0b2f48a2f9ac99b177be573c744bb",
+	"opencode/fixture-pi":          "ab6a2866a3f79bb5c04b5616266c12b9c1f768cf1c76ae864b4dd9cae25bfee5",
+	"opencode/synthetic-branching": "9f99bc5c78ae2726eb52133c50df3c19d2c9708124876c455f050b6d3996c9d4",
+	"opencode/synthetic-linear":    "5e7ab30d4c0ec382553309dad1ad13a2a46d80ec992ab6f6cd5be8a8b40644da",
+	"opencode/synthetic-projected": "703b1ec4d039c43433ec172e57d525c2c1369267e192917e61c56c864ba74e43",
+	"pi/fixture-claude":            "5bd2b3c9c32d537a02e2501b3ca7d917106d0cde4435fbb6c11329384854cd78",
+	"pi/fixture-codex":             "e2e89977a0cc03d392ad2002de443b7a1047200aa500c13a0e279874c0a89ee3",
+	"pi/fixture-pi":                "4ffc05df54e2afdc840b759d7780431f5e330becada44e7814a4c540d6081904",
+	"pi/synthetic-branching":       "080673f19fd7631ac03889a93b381a172bea7aaa522b7c50cb8a9254c23bc842",
+	"pi/synthetic-linear":          "448a3a59054b29bf8283c9b8f204d076bf52e80bee73759693080472beb04500",
+	"pi/synthetic-projected":       "39535fb8ae2b4c1776b8ef497183c6bcb4e748f4aadaba24fdd2221fdd4cd37a",
 }
 
 // keepAllJSONStep is one step of a path through a decoded target value: an object member, or an array
@@ -297,11 +297,12 @@ func keepAllCollectStrings(value any, out map[string]struct{}) {
 // …) and is replaced, at every occurrence the schema names -- definition or reference -- by a positional
 // alias assigned in deterministic first-appearance order. Every value the two runs agree on -- the
 // probe's fixed provider/model names, the source's own recorded ids, a parent edge naming a stable
-// record -- stays verbatim, so changing one changes the form; a differing value in a reference slot
-// mints nothing and travels verbatim unless it names a minted definition, and a dangling reference that
-// differed between two runs is therefore a form difference rather than an alias. The comparison
-// normalises only writer-minted values, one-to-one, and only where the schema says an identifier may
-// stand: a value outside those paths is compared byte for byte.
+// record -- stays verbatim, so changing one changes the form. Every byte outside the replaced literals
+// is kept as the run wrote it: whitespace, member order and every value the schema does not name travel
+// verbatim, so a change there is a form difference too. Both runs are canonicalised under the same
+// one-to-one correspondence and must agree byte for byte: a reference that differs between the two runs
+// of one conversion is not a minted identity but a nondeterministic conversion, refused rather than
+// digested as the first run's alone.
 func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 	schema, known := keepAllSchemas()[route]
 	if !known {
@@ -321,12 +322,16 @@ func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 		return "", fmt.Errorf("canonicalising %s: %w", route, err)
 	}
 	keepAllAssignAliases(values, again, aliases)
-	for index, value := range values {
-		values[index] = keepAllRewriteIdentifiers(value, nil, schema, aliases)
-	}
-	canonical, err := json.Marshal(values)
+	canonical, err := keepAllRewriteIdentifierBytes(data, schema, aliases, false)
 	if err != nil {
 		return "", fmt.Errorf("canonicalising %s: %w", route, err)
+	}
+	rerunCanonical, err := keepAllRewriteIdentifierBytes(rerun, schema, aliases, true)
+	if err != nil {
+		return "", fmt.Errorf("canonicalising %s: the rerun: %w", route, err)
+	}
+	if !bytes.Equal(canonical, rerunCanonical) {
+		return "", fmt.Errorf("canonicalising %s: the two runs' bytes differ outside the minted identifiers", route)
 	}
 	sum := sha256.Sum256(canonical)
 	return hex.EncodeToString(sum[:]), nil
@@ -378,40 +383,132 @@ func keepAllCollectMintedValue(value, counterpart any, path []keepAllJSONStep, s
 	}
 }
 
-// keepAllRewriteIdentifiers answers one run's canonicalised value: at a slot the route schema names --
-// definition or reference -- a string the alias table minted is replaced by its alias, and every value
-// outside those slots, and every unminted value inside them, travels verbatim.
-func keepAllRewriteIdentifiers(value any, path []keepAllJSONStep, schema keepAllSchema, aliases *keepAllAliases) any {
-	switch typed := value.(type) {
-	case []any:
-		for index, member := range typed {
-			typed[index] = keepAllRewriteIdentifiers(member, keepAllChild(path, keepAllElement), schema, aliases)
+// keepAllReplacement is one identifier literal's byte span and the alias that replaces it.
+type keepAllReplacement struct {
+	start int
+	end   int
+	alias string
+}
+
+// keepAllRewriteIdentifierBytes answers one run's bytes with every schema-slot string literal whose
+// decoded value the correspondence minted for this run's side replaced by that identifier's alias, and
+// every other byte preserved: the byte-preserving half of the canonical form, so whitespace, member
+// order and the complement of the schema's spans travel into the receipt verbatim. `rerun` selects the
+// side of the correspondence (the target run's own minted values or the rerun's); the framing and the
+// values were validated by keepAllTargetValues before this walk, which only locates literals.
+func keepAllRewriteIdentifierBytes(data []byte, schema keepAllSchema, aliases *keepAllAliases, rerun bool) ([]byte, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var spans []keepAllReplacement
+	for {
+		before := decoder.InputOffset()
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
 		}
-		return typed
-	case map[string]any:
-		for key, member := range typed {
-			child := keepAllChild(path, keepAllMember(key))
-			if alias, aliased := keepAllAliasedValue(member, child, schema, aliases); aliased {
-				typed[key] = alias
-				continue
+		if err != nil {
+			return nil, err
+		}
+		if err := keepAllWalkValue(decoder, data, before, token, nil, schema, aliases, rerun, &spans); err != nil {
+			return nil, err
+		}
+	}
+	return keepAllSpliceAliases(data, spans), nil
+}
+
+// keepAllWalkValue walks one JSON value -- `token` is its first token, read at `before` -- recording
+// every string literal standing at a schema slot the correspondence minted for this run.
+func keepAllWalkValue(decoder *json.Decoder, data []byte, before int64, token json.Token, path []keepAllJSONStep, schema keepAllSchema, aliases *keepAllAliases, rerun bool, spans *[]keepAllReplacement) error {
+	switch typed := token.(type) {
+	case json.Delim:
+		switch typed {
+		case '{':
+			for decoder.More() {
+				key, err := decoder.Token()
+				if err != nil {
+					return err
+				}
+				name, ok := key.(string)
+				if !ok {
+					return fmt.Errorf("an object key is not a string")
+				}
+				member := keepAllChild(path, keepAllMember(name))
+				valueStart := decoder.InputOffset()
+				value, err := decoder.Token()
+				if err != nil {
+					return err
+				}
+				if err := keepAllWalkValue(decoder, data, valueStart, value, member, schema, aliases, rerun, spans); err != nil {
+					return err
+				}
 			}
-			typed[key] = keepAllRewriteIdentifiers(member, child, schema, aliases)
+			_, err := decoder.Token()
+			return err
+		case '[':
+			for decoder.More() {
+				valueStart := decoder.InputOffset()
+				value, err := decoder.Token()
+				if err != nil {
+					return err
+				}
+				if err := keepAllWalkValue(decoder, data, valueStart, value, keepAllChild(path, keepAllElement), schema, aliases, rerun, spans); err != nil {
+					return err
+				}
+			}
+			_, err := decoder.Token()
+			return err
+		default:
+			return fmt.Errorf("unexpected delimiter %q", typed)
 		}
-		return typed
+	case string:
+		alias, aliased := keepAllAliasedValue(typed, path, schema, aliases, rerun)
+		if !aliased {
+			return nil
+		}
+		after := decoder.InputOffset()
+		offset := bytes.IndexByte(data[before:after], '"')
+		if offset < 0 {
+			return fmt.Errorf("the string token %q has no opening quote in its own bytes", typed)
+		}
+		*spans = append(*spans, keepAllReplacement{start: int(before) + offset, end: int(after), alias: alias})
+		return nil
 	default:
-		return value
+		return nil
 	}
 }
 
-func keepAllAliasedValue(member any, path []keepAllJSONStep, schema keepAllSchema, aliases *keepAllAliases) (string, bool) {
-	text, ok := member.(string)
-	if !ok || text == "" {
+// keepAllSpliceAliases answers data with every recorded literal span replaced by its alias, every other
+// byte kept as the run wrote it.
+func keepAllSpliceAliases(data []byte, spans []keepAllReplacement) []byte {
+	output := make([]byte, 0, len(data))
+	cursor := 0
+	for _, span := range spans {
+		output = append(output, data[cursor:span.start]...)
+		output = append(output, '"')
+		output = append(output, span.alias...)
+		output = append(output, '"')
+		cursor = span.end
+	}
+	return append(output, data[cursor:]...)
+}
+
+// keepAllAliasedValue answers the alias one decoded string value's literal is replaced by, where the
+// route schema names the string's slot and the value is one the correspondence minted for this run's
+// side: `rerun` selects the rerun's own minted values, so each run's references to its own minted
+// identities are rewritten under the one correspondence, and a slot holding a value neither run minted
+// travels verbatim.
+func keepAllAliasedValue(text string, path []keepAllJSONStep, schema keepAllSchema, aliases *keepAllAliases, rerun bool) (string, bool) {
+	if text == "" {
 		return "", false
 	}
 	if !keepAllMatchesAny(path, schema.definitions) && !keepAllMatchesAny(path, schema.references) {
 		return "", false
 	}
-	index, minted := aliases.first[text]
+	indexed := aliases.first
+	if rerun {
+		indexed = aliases.second
+	}
+	index, minted := indexed[text]
 	if !minted {
 		return "", false
 	}
@@ -426,9 +523,9 @@ func keepAllAliasedValue(member any, path []keepAllJSONStep, schema keepAllSchem
 // create a blank line, or dropping the last one, is a framing difference rather than the same digest.
 // The document, and every record, must decode as one non-null JSON object; a second value after it is
 // refused rather than canonicalised as if only the first value were there. Numbers are decoded as their
-// own literals (json.Decoder.UseNumber): decoding into float64 would round two distinct large integers of
-// equal byte length onto one value, and a changed raw tool argument would then canonicalise -- and
-// digest -- as unchanged.
+// own literals (json.Decoder.UseNumber) because the record may carry a literal outside float64's range --
+// a legitimate tool argument the byte pass preserves verbatim -- and refusing it as malformed framing
+// would refuse a record the writer wrote.
 func keepAllTargetValues(route string, data []byte) ([]any, error) {
 	if route == TargetOpenCode {
 		document, err := keepAllDecodeObject(data)
@@ -675,12 +772,13 @@ func TestKeepAllConversionsMatchTheBeforeArmReceipts(t *testing.T) {
 // on: a changed parent edge, a changed dangling reference (stable within a pair of runs and differing
 // between them), a reference that differs between the two runs of one conversion, a changed recorded
 // identifier both runs agree on, a changed value in an identifier-looking member outside the route's
-// schema, and a one-digit change in a large integer tool argument each turn the canonical form
-// different, while two conversions of one unchanged document, fresh minted identities in each,
-// canonicalise alike. A comparator that aliased every identifier-looking member regardless of the
-// schema, that minted aliases from references as if they were definitions, that minted values the runs
-// agree on, or that decoded numbers as float64 would keep one of the change arms equal and fail its
-// check.
+// schema, a one-digit change in a large integer tool argument, and a literal outside float64's range
+// each turn the canonical form different or refuse it, while two conversions of one unchanged document,
+// fresh minted identities in each, canonicalise alike. A comparator that aliased every
+// identifier-looking member regardless of the schema, that minted aliases from references as if they
+// were definitions, that minted values the runs agree on, that digested only the first run, or that
+// re-marshalled the decoded records instead of preserving their bytes would keep one of the change arms
+// equal, refuse one it must not, or accept one it must refuse -- and fail its check.
 func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) {
 	source := func(parent string) Conversation {
 		return Conversation{
@@ -758,26 +856,53 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 		t.Errorf("the canonical form is identical across a changed dangling reference (%s): a value no "+
 			"definition backs must stay verbatim", viaFirstGhost)
 	}
-	// A parent reference that differs between the two runs of one conversion is a form difference too:
-	// it must not mint an alias of its own, or two conversions that each wrote a different dangling
-	// parent -- and two that assigned a minted edge to a fresh value -- would canonicalise alike and
-	// the comparison would certify a changed edge as unchanged.
-	firstDifferingGhost, err := claudeRecordForm(
-		`{"type":"message","uuid":"mint-a","parentUuid":"ghost-one"}`,
-		`{"type":"message","uuid":"mint-b","parentUuid":"ghost-one-rerun"}`)
-	if err != nil {
-		t.Fatalf("canonicalising the first differing dangling reference: %v", err)
+	// A parent reference that differs between the two runs of one conversion must not mint an alias of
+	// its own: the two runs' bytes then disagree outside the minted identifiers and the comparison
+	// refuses, rather than certifying a changed edge as unchanged. (Under that aliasing both runs would
+	// agree and a receipt would be emitted -- the mutation this arm catches.)
+	for name, pair := range map[string][2]string{
+		"a differing dangling parent": {
+			`{"type":"message","uuid":"mint-a","parentUuid":"ghost-one"}`,
+			`{"type":"message","uuid":"mint-b","parentUuid":"ghost-one-rerun"}`,
+		},
+		"a differing dangling parent on the other spelling": {
+			`{"type":"message","uuid":"mint-a","parentUuid":"ghost-two"}`,
+			`{"type":"message","uuid":"mint-b","parentUuid":"ghost-two-rerun"}`,
+		},
+	} {
+		if digest, err := claudeRecordForm(pair[0], pair[1]); err == nil {
+			t.Errorf("%s canonicalised as %s although the runs' parent references differ: a reference "+
+				"the correspondence did not mint must not be aliased as if minted", name, digest)
+		}
 	}
-	secondDifferingGhost, err := claudeRecordForm(
-		`{"type":"message","uuid":"mint-a","parentUuid":"ghost-two"}`,
-		`{"type":"message","uuid":"mint-b","parentUuid":"ghost-two-rerun"}`)
-	if err != nil {
-		t.Fatalf("canonicalising the second differing dangling reference: %v", err)
+	// Both runs' references participate: the rerun supplies the minted correspondence and is
+	// canonicalised under it too, so a rerun whose child hangs off a different minted parent than the
+	// target's is refused instead of digested as the target's own form. The corresponding pair is the
+	// control the wrong pairs are read against.
+	targetLines := `{"type":"message","uuid":"mint-a","parentUuid":""}` + "\n" +
+		`{"type":"message","uuid":"mint-b","parentUuid":""}` + "\n" +
+		`{"type":"message","uuid":"mint-child","parentUuid":"mint-a"}`
+	correspondingRerun := `{"type":"message","uuid":"rerun-a","parentUuid":""}` + "\n" +
+		`{"type":"message","uuid":"rerun-b","parentUuid":""}` + "\n" +
+		`{"type":"message","uuid":"rerun-child","parentUuid":"rerun-a"}`
+	if _, err := claudeRecordForm(targetLines, correspondingRerun); err != nil {
+		t.Fatalf("canonicalising the pair whose minted parent edges correspond: %v", err)
 	}
-	if firstDifferingGhost == secondDifferingGhost {
-		t.Errorf("the canonical form is identical across two conversions that each wrote a different "+
-			"dangling parent (%s): a parent reference differs and must not be aliased as if minted",
-			firstDifferingGhost)
+	for name, pair := range map[string][2]string{
+		"the rerun's child hangs off the other minted parent": {targetLines,
+			`{"type":"message","uuid":"rerun-a","parentUuid":""}` + "\n" +
+				`{"type":"message","uuid":"rerun-b","parentUuid":""}` + "\n" +
+				`{"type":"message","uuid":"rerun-child","parentUuid":"rerun-b"}`},
+		"the target's child hangs off the other minted parent": {
+			`{"type":"message","uuid":"mint-a","parentUuid":""}` + "\n" +
+				`{"type":"message","uuid":"mint-b","parentUuid":""}` + "\n" +
+				`{"type":"message","uuid":"mint-child","parentUuid":"mint-b"}`,
+			correspondingRerun},
+	} {
+		if digest, err := claudeRecordForm(pair[0], pair[1]); err == nil {
+			t.Errorf("%s canonicalised as %s although the runs' minted parent edges differ: the rerun's "+
+				"reference must not be dropped from the comparison", name, digest)
+		}
 	}
 	// A correspondence must be one-to-one on both sides: if the first run's mint-a and mint-b both pair
 	// with the same rerun value, collapsing the two onto one alias maps a child hanging off mint-a and
@@ -820,18 +945,18 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 			"identifiers (%s): only values the two runs disagree on are minted", firstRecorded)
 	}
 	// A value that merely looks like an identifier -- an `…ID` member standing outside the route's
-	// schema -- is compared byte for byte, exactly like any other stable value: even a differing value
-	// in such a member mints nothing, so two conversions whose unlisted member differs stay different.
-	unlistedForm := func(first, rerun string) (string, error) {
-		return claudeRecordForm(
-			`{"type":"message","providerID":"`+first+`"}`,
-			`{"type":"message","providerID":"`+rerun+`"}`)
-	}
-	firstUnlisted, err := unlistedForm("probe-provider", "probe-provider-rerun")
+	// schema -- mints nothing, exactly like any other unlisted value: two conversions whose unlisted
+	// member differs stay different and two runs whose unlisted member differs are refused, never
+	// canonicalised onto one alias.
+	firstUnlisted, err := claudeRecordForm(
+		`{"type":"message","providerID":"probe-provider"}`,
+		`{"type":"message","providerID":"probe-provider"}`)
 	if err != nil {
 		t.Fatalf("canonicalising the first unlisted identifier-looking value: %v", err)
 	}
-	secondUnlisted, err := unlistedForm("other-provider", "other-provider-rerun")
+	secondUnlisted, err := claudeRecordForm(
+		`{"type":"message","providerID":"other-provider"}`,
+		`{"type":"message","providerID":"other-provider"}`)
 	if err != nil {
 		t.Fatalf("canonicalising the second unlisted identifier-looking value: %v", err)
 	}
@@ -839,9 +964,19 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 		t.Errorf("the canonical form is identical across two unlisted identifier-looking values (%s): "+
 			"a value outside the route's schema must stay verbatim", firstUnlisted)
 	}
-	// A raw tool argument's large integer is a value like any other: decoded as a float64,
-	// 9007199254740992 and 9007199254740993 round to one value and a one-digit change in the argument
-	// would preserve the digest.
+	if digest, err := claudeRecordForm(
+		`{"type":"message","providerID":"probe-provider"}`,
+		`{"type":"message","providerID":"probe-provider-rerun"}`); err == nil {
+		t.Errorf("an unlisted identifier-looking member whose two runs differ canonicalised as %s: a "+
+			"value outside the route's schema must never be aliased as if minted", digest)
+	}
+	// The bytes outside the schema's identifier spans travel verbatim: a raw tool argument's number, a
+	// record's whitespace, its member order, and a fixed-width title slot's trailing bytes each stay
+	// what the writer wrote, so two conversions differing only there stay different -- a form that
+	// re-marshalled the decoded records would round the large integer, erase the whitespace and the
+	// padding, and sort the members onto one digest. A literal outside float64's range is a legitimate
+	// tool argument too: the decoded pass must accept it (UseNumber) rather than refuse the record the
+	// writer wrote.
 	offsetForm := func(literal string) (string, error) {
 		return keepAllCanonicalForm(TargetClaude,
 			[]byte(`{"type":"message","tool_input":{"offset":`+literal+`}}`+"\n"),
@@ -857,7 +992,68 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 	}
 	if firstOffset == secondOffset {
 		t.Errorf("the canonical form is identical across two distinct large integer arguments (%s): "+
-			"numbers must stay their own literals, not float64", firstOffset)
+			"a number literal must stay the writer's own bytes, never a float64", firstOffset)
+	}
+	firstHuge, err := offsetForm("1e999")
+	if err != nil {
+		t.Fatalf("canonicalising an out-of-float64-range number literal: %v", err)
+	}
+	secondHuge, err := offsetForm("1e998")
+	if err != nil {
+		t.Fatalf("canonicalising the second out-of-range literal: %v", err)
+	}
+	if firstHuge == secondHuge {
+		t.Errorf("the canonical form is identical across two distinct out-of-range number literals (%s): "+
+			"a literal outside float64's range must stay verbatim", firstHuge)
+	}
+	spaced, err := claudeRecordForm(
+		`{"type": "message", "uuid": "stable"}`,
+		`{"type": "message", "uuid": "stable"}`)
+	if err != nil {
+		t.Fatalf("canonicalising the spaced record: %v", err)
+	}
+	compact, err := claudeRecordForm(
+		`{"type":"message","uuid":"stable"}`,
+		`{"type":"message","uuid":"stable"}`)
+	if err != nil {
+		t.Fatalf("canonicalising the compact record: %v", err)
+	}
+	if spaced == compact {
+		t.Errorf("the canonical form is identical across two records differing in whitespace (%s): the "+
+			"writer's own bytes outside the identifier spans must be preserved", spaced)
+	}
+	ordered, err := claudeRecordForm(
+		`{"type":"message","uuid":"stable","extra":"one"}`,
+		`{"type":"message","uuid":"stable","extra":"one"}`)
+	if err != nil {
+		t.Fatalf("canonicalising the ordered record: %v", err)
+	}
+	swapped, err := claudeRecordForm(
+		`{"type":"message","extra":"one","uuid":"stable"}`,
+		`{"type":"message","extra":"one","uuid":"stable"}`)
+	if err != nil {
+		t.Fatalf("canonicalising the member-swapped record: %v", err)
+	}
+	if ordered == swapped {
+		t.Errorf("the canonical form is identical across two records differing in member order (%s): "+
+			"the writer's own bytes outside the identifier spans must be preserved", ordered)
+	}
+	ompRecordForm := func(record string) (string, error) {
+		return keepAllCanonicalForm(TargetOMP, []byte(record+"\n"), []byte(record+"\n"))
+	}
+	titleRecord := `{"type":"title","v":1,"title":"","updatedAt":"2026-05-05T10:00:00.000Z","pad":""}`
+	padded, err := ompRecordForm(titleRecord)
+	if err != nil {
+		t.Fatalf("canonicalising the OMP title record: %v", err)
+	}
+	repadded, err := ompRecordForm(titleRecord + " ")
+	if err != nil {
+		t.Fatalf("canonicalising the OMP title record with a byte added to the slot: %v", err)
+	}
+	if padded == repadded {
+		t.Errorf("the canonical form is identical across two OMP title records whose fixed-width slots "+
+			"differ by one byte (%s): the slot's bytes outside the identifier spans must be preserved",
+			padded)
 	}
 	// A preserved value spelled like the alias namespace must stay verbatim too: an alias that overlaps
 	// it rewrites it, and a dangling reference to "#1" then canonicalises exactly like a reference to
@@ -908,9 +1104,9 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 // non-null JSON object per line -- or, for the OpenCode import document, one non-null object in the whole
 // document -- with nothing but whitespace after it, every record line terminated by a line feed and no
 // blank line standing in for a missing record. A single Decode would accept the first value and leave a
-// second unread, a skipped blank line or an unterminated final record would leave the digest of the
-// clean transcript unchanged, and decoding `null` into a map succeeds with a nil map: each is a framing
-// difference the comparison must see.
+// second unread, a skipped blank line or an unterminated final record would be canonicalised rather than
+// refused, and decoding `null` into a map succeeds with a nil map: each is a framing difference the
+// comparison must refuse or see.
 func TestKeepAllCanonicalisationRefusesMalformedFraming(t *testing.T) {
 	record := []byte(`{"type":"message","id":"a","parentId":""}` + "\n")
 	malformed := []struct {
@@ -964,6 +1160,19 @@ func TestKeepAllCanonicalisationRefusesMalformedFraming(t *testing.T) {
 			if err == nil && digest == cleanDigest {
 				t.Errorf("%s: %s left the canonical digest of the clean transcript unchanged (%s)",
 					route, name, digest)
+			}
+		}
+		// A blank line standing where a record belongs, and a final record no line feed terminates, are
+		// malformed framing the comparison refuses *as such*: the digest would see the extra or missing
+		// bytes anyway, so only a missing refusal turns these red.
+		for name, data := range map[string][]byte{
+			"a blank line between two terminated records": []byte(`{"type":"message","id":"a","parentId":""}` +
+				"\n\n" + `{"type":"message","id":"b","parentId":"a"}` + "\n"),
+			"a final record no line feed terminates": []byte(`{"type":"message","id":"a","parentId":""}` +
+				"\n" + `{"type":"message","id":"b","parentId":"a"}` + " "),
+		} {
+			if digest, err := keepAllCanonicalForm(route, data, data); err == nil {
+				t.Errorf("%s: %s canonicalised as %s, want a refusal", route, name, digest)
 			}
 		}
 	}

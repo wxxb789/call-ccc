@@ -13,18 +13,22 @@ below are the host's, not the tree's.
 
 ## 1. What the increment changed
 
-- **`ccc/internal/ccc/binding.go` (new, 292 lines)** — the seam's bound source representation:
+- **`ccc/internal/ccc/binding.go` (new, 313 lines)** — the seam's bound source representation:
   `claudeCodeProvider` (the one characterized label, taken from the inherited registry) and
   `transcriptRead` (the provenance a carried reader's own read states, `Fidelity.ReadFrom` "source": an
   archive projection or a document stating none establishes nothing);
   `claudeEnvelopeSubtypes` (the carried reader's own `source_subtype` values for the rows it repackages
-  from an IDE-context envelope); the handles `recordHandle`/`resultHandle` (opaque, minted inside the
-  pass under a monotonic binding serial); `callOccurrence{MessageID, Call}`; `resultFacts{Call, Linked,
-  Status, Stated}`; `recordFacts{Identity, Attributed, OnLine, OnLineKnown}`; `boundRecord{id, message,
-  facts, results}`; `sourceBinding{binding, characterized, document, records, results}`; and the pass
+  from an IDE-context envelope); the handles `recordHandle`/`resultHandle` (opaque occurrences: each is
+  the token `keepAll` allocated for exactly one surfaced record or result, and a query answers only where
+  the very token is the one the binding's own snapshot slot holds — pointer identity, never a field
+  value, so a token a consumer constructs for an occurrence it was not handed is answered not-held, and
+  no process-global name exists to reconstruct an accepted one); `callOccurrence{MessageID, Call}`;
+  `resultFacts{Call, Linked, Status, Stated}`; `recordFacts{Identity, Attributed, OnLine, OnLineKnown}`;
+  `boundRecord{id, message, facts, results}`; `boundResult{occurrence, facts}`;
+  `sourceBinding{characterized, document, records, results}`; and the pass
   `keepAll(conversation) sourceBinding`, which freezes an immutable snapshot of the document the read
   returned — every message's own slices copied (`frozenConversation`/`frozenRecord`), the branch verdict
-  copied by value — mints one handle per record and per result for **every** source, and (for the
+  copied by value — mints one occurrence per record and per result for **every** source, and (for the
   characterized read only) materialises the read's own answers once: the identity the read attributed to
   each record occurrence (a recorded uuid that exactly one record the read surfaced names, not a
   repackaged envelope row), whether the read selected that record on the source's own line (never a
@@ -72,16 +76,19 @@ below are the host's, not the tree's.
 - **`ccc/cmd/ccc/main.go`** — `--select`/`--strict-selection` registered and presence-tracked through
   `flags.Visit`, `CheckSelectionRequest` asked **before** `readConfiguration`, the `newContinueReader` seam,
   `takesValue`, and the usage text of both surfaces.
-- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (891 lines; T2–T6, T9, T10, T2c, T5b, the archive
-  provenance pin, the compile-time handle assertion, and the declared-limit boundary pair), `ccc/internal/ccc/selection_gate_test.go`
+- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (937 lines; T2–T6, T9, T10, T2c, T5b, the archive
+  provenance pin, the compile-time handle assertion, the reconstructed-token pin
+  (`TestBindingRefusesReconstructedOccurrenceTokens`), and the declared-limit boundary pair), `ccc/internal/ccc/selection_gate_test.go`
   (157 lines; the core refusal and its no-flag control, the typed-nil reader arm and the route-table
-  reference-pair pin), `ccc/internal/ccc/keepall_compare_test.go` (1085 lines; the explicit per-route
-  schemas, the two-run comparator with its one-to-one correspondence rule, its sensitivity case T1a, the
+  reference-pair pin), `ccc/internal/ccc/keepall_compare_test.go` (1294 lines; the explicit per-route
+  schemas, the byte-preserving comparator that canonicalises both runs under one correspondence and
+  refuses their disagreement, its sensitivity case T1a, the
   framing case T1c, the schema-coverage case
   T1d and the receipts case T1b, and the skipped-by-default probe),
   `ccc/internal/ccc/continue_test.go`'s `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` (the
   production boundary's observation seam, now editing the read's document after the pass and requiring
-  the writer's bytes unmoved), `ccc/cmd/ccc/selection_route_test.go` (231 lines; T7a/T7b, T8).
+  the writer's bytes unmoved -- a leak turns the comparison red or makes it refuse, and both are the
+  writer having moved), `ccc/cmd/ccc/selection_route_test.go` (231 lines; T7a/T7b, T8).
 - **Documents** — the goal file replaced by the re-cut text; the plan, `docs/plans/0009-decomposition.md` and
   `docs/decisions/OPEN-QUESTIONS.md` (`Q-0009b-01`, `Q-0009b-02`) landed from the accepted prep branch;
   `docs/goals/README.md`'s 0009b row and the 0009a archive move the fix lane carried
@@ -255,6 +262,34 @@ now stands at the settled file's line 583), both arms re-run (90 `PROBE-` lines 
 the retained outputs' `PROBE-` lines unchanged); §2.1's comparator text and mutation receipts; §3's
 table; §5's numstat; §6's re-run; and §7's disclosure.
 
+**Fix-stage refresh (2026-12-03, review round 6).** The fix stage applied the review round's four
+accepted findings against head `ed311a81c08fac8cff0d8f9a1500c2fbeb1dc8e0`. The handle types became
+**opaque occurrence tokens**: `recordHandle`/`resultHandle` carry the `*recordOccurrence`/
+`*resultOccurrence` node `keepAll` allocated (`boundResult{occurrence, facts}` holds each result slot's
+token), a query answers only where the token is the very one its slot holds — pointer identity, checked
+against the snapshot's own slot — and the process-global binding serial is deleted, so a token a
+consumer constructs for an occurrence it was not handed is answered not-held
+(`TestBindingRefusesReconstructedOccurrenceTokens`, whose mutation — the minted-token check dropped —
+turns it and the cross-read pin red; §3's T10 rows). The D1 comparator now **canonicalises both runs
+under the one correspondence and requires them to agree byte for byte before a receipt is emitted**, and
+the canonical form is **the run's own bytes with exactly the minted identifier literals replaced**:
+`keepAllRewriteIdentifierBytes` locates each schema-slot literal from the decoder's own offsets, decoded
+maps survive only for framing validation, identifier collection and the coverage case, and whitespace,
+member order, number literals and the OMP title slot's width travel into the receipt verbatim (§2.1) —
+the receipt can no longer accept a byte change outside the identifier spans, nor a rerun whose parent
+edges disagree with the target's. The non-Claude arm of T6 now states the reader's own provenance, so
+only the provider guard leaves that dialect uncharacterized — dropping the guard turns the arm red, the
+round's third finding — and the byte preservation, both-run agreement and `UseNumber` rules each have
+their executed mutation (§2.1, §3). The framing case gained two refusal-requiring arms (a blank line
+between terminated records, a final record no line feed terminates) because byte preservation alone
+would let a skip-through or drop-the-check mutation pass the digest arms; the comparator's mutation sweep
+was re-run in full on the settled tree, including a mutation that drops every parent reference from the
+form to prove the changed-parent-edge arm can fail (§2.1). Every number these edits move is re-derived
+here: §1's per-file sizes; §2's procedure (the substitution now stands at the settled file's line 680),
+both arms re-run (90 `PROBE-` lines each, all diffs rc=0, receipts re-derived under the fresh
+comparator); §2.1's comparator text and mutation receipts; §3's table; §5's numstat; §6's re-run; and
+§7's disclosure.
+
 ## 2. D1 — the keep-all conversion is byte-identical on every route
 
 The probe is `ccc/internal/ccc/keepall_compare_test.go`'s `TestZZProbe0009b` (run only when
@@ -266,7 +301,7 @@ revision (`/tmp/ccc-0009b-before`, `20ff43f`) carrying the **same file one line 
 
 ```
 $ diff /tmp/ccc-0009b-before/ccc/internal/ccc/keepall_compare_test.go ccc/internal/ccc/keepall_compare_test.go
-583c583
+680c680
 < 	return route.Convert(conversation, targetConvertInput{
 ---
 > 	return convertWithBinding(route, conversation, targetConvertInput{
@@ -279,11 +314,11 @@ $ cd <tree>/ccc && CCC_0009B_PROBE=1 go test -count=1 -tags fts5 -run '^TestZZPr
 ```
 
 with the outputs retained beside this record: [`0009b-probe/before-20ff43f.txt`](0009b-probe/before-20ff43f.txt)
-(sha256 `2fbbc641ace71331a1aad2f80511517db143c28f3c0278fd904ff9ada25c589e`),
+(sha256 `8413c09b5d3b85764d20e62a0f99a6acd47b4bff8011957cabf4b04b7fa4c770`),
 [`0009b-probe/after-tree.txt`](0009b-probe/after-tree.txt) (sha256
-`180160884da6635a30aa153df4038d7602a59508a88117c47cd9da0689568d8c`) and
+`5ed99a364f956f98156f6400641b589c7e9bcaf0a5800ef4032cde98d56ff808`) and
 [`0009b-probe/after-tree-rerun.txt`](0009b-probe/after-tree-rerun.txt) (sha256
-`da522d93a00907ffbb99bb5e86d3b609b4ded5d456191ea942fdeec0ce551c50`). Each output holds 30 receipts
+`a8c3e9efae9e318788fc4bff185cb64c2d39e21264ee9fcad8d6b8cd1a924897`). Each output holds 30 receipts
 (5 target routes × 3 committed fixtures + 3 synthetic documents) plus 30 carried-record lines and 30
 loss lines — 90 `PROBE-` lines; the verdict is the receipts:
 
@@ -314,6 +349,17 @@ so the round's comparator edits leave every receipt (and the retained outputs) e
 the settled comparator refuses none of the writers' own bytes, accepts every definition/reference
 correspondence as one-to-one, and digests the same forms.
 
+**Re-derived at the round-6 fix stage.** The comparator's canonical form changed (byte-preserving, both
+runs under one correspondence; §2.1), so every receipt moved: the before arm was re-run on the same
+worktree carrying the settled file's one-line substitution (now standing at line 680, the diff above),
+the constants in `keepAllBeforeArmReceipts` are exactly that run's `PROBE-CANON` digests, and this tree's
+arm plus its rerun were re-run after the last edit to the file — all three outputs held beside this
+record are those runs, with 90 `PROBE-` lines each and both diffs `rc=0` (the commands above; the
+`after-tree.txt` outputs are byte-identical in their 90 `PROBE-` lines, the two duration lines apart).
+The settled comparator still refuses none of the writers' own bytes and finds every minted
+correspondence one-to-one; the fresh digests differ from the round-5 ones only because the form they
+canonicalise is the writer's own bytes now.
+
 ### 2.1 the comparison is structural, and normalises only what the writer mints
 
 Each route's target bytes decode to records (a JSONL transcript line by line; the OpenCode import document
@@ -324,34 +370,43 @@ without an error, so both are refused and a receipt cannot certify the first val
 two. The framing is validated before anything else: every record line must be terminated by a line feed
 (the transcript ends at one, and no line may be blank), so moving the final line feed into a blank line
 between records, replacing it with a space, or dropping it altogether is a framing difference rather than
-a digest of the clean transcript. Numbers are kept as their own literals (`json.Decoder.UseNumber`):
-decoding into
-float64 would round two distinct large integers of equal byte length onto one value, and a changed raw tool
-argument would then canonicalise as unchanged. The canonical form is decided against a **second conversion
-of the same input** (`keepAllCanonicalForm` takes both runs) and against each route's **explicit
+a digest of the clean transcript. Numbers are kept as their own literals (`json.Decoder.UseNumber`) so a
+literal outside float64's range — a legitimate tool argument the byte form carries verbatim — is accepted
+rather than refused as malformed framing. The canonical form is decided against a **second conversion of
+the same input** (`keepAllCanonicalForm` takes both runs) and against each route's **explicit
 `(definition, reference)` schema** for the five targets (`keepAllSchemas`): a non-empty string standing in
 a definition slot (a Claude `sessionId`/`uuid`/`message.id`/tool-use block `id`; a Codex
 `payload.id`/`turn_id`/`call_id`; a Pi/OMP entry `id` or block `id`; an OpenCode `info.id` or
-message/part `id`) that differs between the two runs is an identifier the writer minted fresh and is
-replaced, at every slot the schema names — definition or reference — by a positional alias assigned in
-deterministic first-appearance order; a reference slot (a Claude `parentUuid`/`tool_use_id`; a Pi/OMP
-`parentId`/`firstKeptEntryId`/`toolCallId`) is rewritten only where its value names a minted definition and
-never mints itself, so a changed or dangling edge stays a form difference. Every value the two runs agree
-on stays verbatim, and every value outside the schema's slots is compared byte for byte — a member whose
-name merely looks like an identifier mints nothing. The correspondence between the two runs' minted values
-must be **one-to-one** (`keepAllAliases.register`): a second first-run value paired with an already-paired
-rerun value, or the reverse, is recorded as a conflict and `keepAllCanonicalForm` returns the refusal
-instead of mapping two distinct identities onto one alias — a collapse under which a child hanging off
-either of two distinct parents would canonicalise to the same bytes. An alias is reserved out of the
-preserved values'
+message/part `id`) that differs between the two runs is an identifier the writer minted fresh; a reference
+slot (a Claude `parentUuid`/`tool_use_id`; a Pi/OMP `parentId`/`firstKeptEntryId`/`toolCallId`) names a
+minted definition and never mints itself. The form itself is **the run's own bytes with exactly those
+minted literals replaced**: `keepAllRewriteIdentifierBytes` walks the decoder's tokens, locates each
+schema-slot string literal's raw span from the decoder's own offsets (an object key is not a value), and
+substitutes whichever value the correspondence minted for *that run's side* — its positional alias,
+assigned in deterministic first-appearance order — splicing every other byte through untouched.
+Whitespace, member order, framing, number literals and the complement of the schema's spans therefore
+travel into the receipt verbatim, so a change there is a form difference; the decoded trees survive only
+for framing validation, identifier collection and the coverage case. A value the two runs agree on stays
+verbatim, and a member whose name merely looks like an identifier mints nothing and stays verbatim. Both
+runs are canonicalised under the one correspondence and **must agree byte for byte before a receipt is
+emitted**: a parent reference that differs between the two runs of one conversion is not a minted identity
+but a nondeterministic conversion, refused rather than digested as the first run's alone — so a rerun whose
+child hangs off a different minted parent than the target's cannot hide behind the first artifact's digest.
+The correspondence must be **one-to-one** (`keepAllAliases.register`): a second first-run value paired
+with an already-paired rerun value, or the reverse, is recorded as a conflict and `keepAllCanonicalForm`
+returns the refusal instead of mapping two distinct identities onto one alias — a collapse under which a
+child hanging off either of two distinct parents would canonicalise to the same bytes. An alias is
+reserved out of the preserved values'
 namespace before it is used (`keepAllAssignAliases`): a preserved string that merely spells the alias is
 never rewritten into one, so a dangling reference spelled `#1` and a reference to each run's own minted
 root stay different. Two conversions of one input therefore canonicalise alike although their fresh
-identities differ, while a changed parent edge, a changed dangling reference (stable within a pair of runs
-or differing between them — no definition backs it, so it stays verbatim), a changed recorded identifier
-both runs agree on, a changed identifier-looking value outside the schema, a changed large integer tool
-argument, a dangling reference spelled like an alias, and a non-one-to-one correspondence each change or
-refuse the form — the change arms — and
+identities differ, while a changed parent edge (between the two runs of a pair, between two documents, or
+dropped from the form entirely), a changed dangling reference (stable within a pair of runs or differing
+between them — no definition backs it, so it stays verbatim), a changed recorded identifier both runs
+agree on, a changed identifier-looking value outside the schema, a changed large integer or out-of-range
+number literal, a changed whitespace byte, a changed member order, a changed OMP title-slot byte, a
+dangling reference spelled like an alias, and a non-one-to-one correspondence each change or refuse the
+form — the change arms — and
 this file's `keepAllBeforeArmReceipts` is the same canonicalisation of each before-run conversion, pinned
 per route and document. `TestKeepAllSchemasCoverEveryMintedValueInTheProbe` (T1d) guards the tables from
 the other side: every leaf that differs between two conversions of one probe input must stand in a slot the
@@ -360,103 +415,146 @@ route's schema names, so a writer that starts minting in a new place fails until
 The **comparator is committed and gate-run**: the T1a sensitivity case drives every change arm through the
 very function the receipts use, the T1c framing case refuses malformed output on every route, the T1d
 coverage case holds the schema tables to the probe's own conversions, and the T1b receipts case re-derives
-every conversion. Mutations, each applied by patch and reverted (`/tmp/mut/`, `git apply --recount` and
-`git apply -R --recount`; the whole sweep was re-run on the settled round-5 tree and every quoted receipt
-below is the re-run's, re-located to the settled files; after the sweep every patch was reverted and the
-tree's own diff digest was unchanged, so the restored files are the ones measured):
+every conversion. Mutations, each applied and reverted on the settled round-6 tree (the captured mutation
+diff reversed through `git apply -R`, the file's digest matched against its pre-sweep one afterwards, so
+the settled files are the ones measured; every quoted receipt below is that sweep's, with the failing
+line's current number):
 
 - Collecting minted values from reference slots too turns the differing-dangling-reference arm red:
 
 ```
-== m11-refs-mint (test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
+== m11-refs-mint (re-run; test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
 --- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
-    keepall_compare_test.go:778: the canonical form is identical across two conversions that each wrote a different dangling parent (8968b9ab71f169cd608de1b19c33d8010df98b6f87e96f3fb586b788e776adcb): a parent reference differs and must not be aliased as if minted
+    keepall_compare_test.go:874: a differing dangling parent canonicalised as c1141b4f9b49a5c8ca646486e0ca648cf8705eab0ea18a68da99972126ad0e84 although the runs' parent references differ: a reference the correspondence did not mint must not be aliased as if minted
+    keepall_compare_test.go:874: a differing dangling parent on the other spelling canonicalised as c1141b4f9b49a5c8ca646486e0ca648cf8705eab0ea18a68da99972126ad0e84 although the runs' parent references differ: a reference the correspondence did not mint must not be aliased as if minted
 ```
 
 - Minting every definition value regardless of whether the runs agree turns the recorded-identifier arm red:
 
 ```
-== m12-mint-all (test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
+== m12-mint-all (re-run; test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
 --- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
-    keepall_compare_test.go:817: the canonical form is identical across two unchanged-but-different recorded identifiers (03a8170d416620d65152d84c05e2b702aae02308703541bedb4fb2c031356519): only values the two runs disagree on are minted
+    keepall_compare_test.go:942: the canonical form is identical across two unchanged-but-different recorded identifiers (1c0dceafe914f20f2202d418b185559c93d774480488f1918b137d92889088a8): only values the two runs disagree on are minted
 ```
 
 - Treating every path as a schema slot (the old key-name heuristic's effect) turns the differing-dangling
   arm and the unlisted-identifier arm red:
 
 ```
-== m13-match-all (test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
+== m13-match-all (re-run; test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
 --- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
-    keepall_compare_test.go:773: the canonical form is identical across two conversions that each wrote a different dangling parent (8968b9ab71f169cd608de1b19c33d8010df98b6f87e96f3fb586b788e776adcb): a parent reference differs and must not be aliased as if minted
-    keepall_compare_test.go:834: the canonical form is identical across two unlisted identifier-looking values (4b8e08a1ef0c0b8f12c51572bd964c5a0c27109e744e3763577ae50042e3c056): a value outside the route's schema must stay verbatim
+    keepall_compare_test.go:869: a differing dangling parent canonicalised as c1141b4f9b49a5c8ca646486e0ca648cf8705eab0ea18a68da99972126ad0e84 although the runs' parent references differ: a reference the correspondence did not mint must not be aliased as if minted
+    keepall_compare_test.go:869: a differing dangling parent on the other spelling canonicalised as c1141b4f9b49a5c8ca646486e0ca648cf8705eab0ea18a68da99972126ad0e84 although the runs' parent references differ: a reference the correspondence did not mint must not be aliased as if minted
+    keepall_compare_test.go:965: an unlisted identifier-looking member whose two runs differ canonicalised as e769939dbb03f66fd4962aef6d7c86c9c88cb71a6bce5ad84c833cc0beb279a6: a value outside the route's schema must never be aliased as if minted
 ```
 
 - Dropping the alias reservation turns the dangling-reference-vs-real-edge arm red:
 
 ```
-== m14-reservation (test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
+== m14-reservation (re-run; test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
 --- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
-    keepall_compare_test.go:881: the canonical form is identical across a dangling reference and a real parent edge (c5e4b4ea2551cf28e6877fd07adbeaf30920b668fb44087a9df7ca157c7486a9): an alias must not collide with a preserved value
+    keepall_compare_test.go:1074: the canonical form is identical across a dangling reference and a real parent edge (91f562f50de132fc088fe807bbb11f4d0626d6108c47da641af1ff5d0651982f): an alias must not collide with a preserved value
 ```
 
-- Decoding numbers as float64 (`UseNumber` dropped) turns the large-integer arm red:
+- Decoding numbers without their own literals (`UseNumber` dropped) turns the out-of-range-literal arm red:
 
 ```
-== m15-usenumber (test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
+== m15-usenumber (re-run; test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
 --- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
-    keepall_compare_test.go:858: the canonical form is identical across two distinct large integer arguments (264f65d3d90160e979a112b8f5310b28832ddd82c8431cd5323517f915701891): numbers must stay their own literals, not float64
+    keepall_compare_test.go:998: canonicalising an out-of-float64-range number literal: line 1 is not one JSON object: json: cannot unmarshal number 1e999 into Go struct field .tool_input.offset of type float64
+```
+
+- Canonicalising only the first artifact (the one-sided digest the round-5 comparator emitted) turns the
+  rerun-edged and the refusal arms red — the rerun's references must participate:
+
+```
+== m-new-one-sided (test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
+--- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
+    keepall_compare_test.go:867: a differing dangling parent canonicalised as 5ac951a545997872cf598b5225dab0237f6bf3d95b7764b3b177a3f798b5ddf7 although the runs' parent references differ: a reference the correspondence did not mint must not be aliased as if minted
+    keepall_compare_test.go:867: a differing dangling parent on the other spelling canonicalised as 5e640cd0d4ddab9ebef1581d493b4a293cab542d78818c70476fee6027ed969a although the runs' parent references differ: a reference the correspondence did not mint must not be aliased as if minted
+    keepall_compare_test.go:896: the rerun's child hangs off the other minted parent canonicalised as b19f0b6537711bdea53fdb65da9c9af69e7d051b370a6375bc0c198fb129e52c although the runs' minted parent edges differ: the rerun's reference must not be dropped from the comparison
+    keepall_compare_test.go:896: the target's child hangs off the other minted parent canonicalised as 144566ee922d61028467ee2036cc374d1b73ed164966f6c28e72a85a77ea68bb although the runs' minted parent edges differ: the rerun's reference must not be dropped from the comparison
+    keepall_compare_test.go:963: an unlisted identifier-looking member whose two runs differ canonicalised as 1f364f56e8753523d8bb6f534693499507299cd75d8ff0fcfb3b9d39d0b7a964: a value outside the route's schema must never be aliased as if minted
+```
+
+- Re-marshalling the decoded records instead of preserving their bytes turns the byte-preservation arms red
+  — the large integer, the whitespace, the member order and the OMP title slot:
+
+```
+== m-new-remarshal (test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
+--- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
+    keepall_compare_test.go:1012: the canonical form is identical across two distinct large integer arguments (3fcc682b5d273936549b2b7e176bba9dcdc7db6ae21b0c0dd6b7d6385e1dadb8): a number literal must stay the writer's own bytes, never a float64
+    keepall_compare_test.go:1040: the canonical form is identical across two records differing in whitespace (98e045529ef376dd41ac04adb7b011f1b1f58955e6cd667fb40b1ce3dca08d35): the writer's own bytes outside the identifier spans must be preserved
+    keepall_compare_test.go:1056: the canonical form is identical across two records differing in member order (d6418016d956a6a2eae14cb393e6e603fbe4f3c48e45d9b24cecdbbeedf2056d): the writer's own bytes outside the identifier spans must be preserved
+    keepall_compare_test.go:1072: the canonical form is identical across two OMP title records whose fixed-width slots differ by one byte (2317231fa12aebe9125b2ae055649c4452652296da948f86ec5cccb14eaa63f7): the slot's bytes outside the identifier spans must be preserved
+```
+
+- Dropping every parent reference from the form (the "two different parent edges map to the same bytes"
+  normalisation this clause forbids) turns the changed-parent-edge arm and the reference arms red:
+
+```
+== m-new-drop-references (test TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities): rc=1
+--- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
+    keepall_compare_test.go:846: the canonical form is identical across a changed parent edge (39f120ad637c22e73da2b9e033c2a049e12a411fc478de84f1cf95a22cdbebe0): it cannot detect one
+    keepall_compare_test.go:865: the canonical form is identical across a changed dangling reference (40bae9ed509ed7aa7939452406176834a302acaca8f1fc9e36f4334c0c2f41e0): a value no definition backs must stay verbatim
+    keepall_compare_test.go:883: a differing dangling parent canonicalised as 40bae9ed509ed7aa7939452406176834a302acaca8f1fc9e36f4334c0c2f41e0 although the runs' parent references differ: a reference the correspondence did not mint must not be aliased as if minted
+    keepall_compare_test.go:883: a differing dangling parent on the other spelling canonicalised as 40bae9ed509ed7aa7939452406176834a302acaca8f1fc9e36f4334c0c2f41e0 although the runs' parent references differ: a reference the correspondence did not mint must not be aliased as if minted
+    keepall_compare_test.go:912: the rerun's child hangs off the other minted parent canonicalised as 1772f74b43fb2a6fd7d00901bb69593848f6fef6d1bbb9224446afe9e14baf59 although the runs' minted parent edges differ: the rerun's reference must not be dropped from the comparison
+    keepall_compare_test.go:912: the target's child hangs off the other minted parent canonicalised as 1772f74b43fb2a6fd7d00901bb69593848f6fef6d1bbb9224446afe9e14baf59 although the runs' minted parent edges differ: the rerun's reference must not be dropped from the comparison
 ```
 
 - Accepting a second JSON value after the first (the trailing check dropped) turns the framing case red on
-  every route, and the legacy Pi-record arm red too:
+  every route:
 
 ```
-== m10-trailing (test TestKeepAllCanonicalisationRefusesMalformedFraming): rc=1
+== m10-trailing (re-run; test TestKeepAllCanonicalisationRefusesMalformedFraming): rc=1
 --- FAIL: TestKeepAllCanonicalisationRefusesMalformedFraming (0.00s)
-    keepall_compare_test.go:928: codex: a second object follows the record on its line canonicalised as 1181bbfdae7d773a51df711e17075dfa76df6884940ca257c27b24e335d551ef, want a refusal
-    keepall_compare_test.go:928: claude: a second object follows the record on its line canonicalised as 1181bbfdae7d773a51df711e17075dfa76df6884940ca257c27b24e335d551ef, want a refusal
-    keepall_compare_test.go:928: pi: a second object follows the record on its line canonicalised as 1181bbfdae7d773a51df711e17075dfa76df6884940ca257c27b24e335d551ef, want a refusal
-    keepall_compare_test.go:938: appending an object to a Pi record left its canonical digest unchanged (1181bbfdae7d773a51df711e17075dfa76df6884940ca257c27b24e335d551ef)
+    keepall_compare_test.go:1116: codex: a second object follows the record on its line canonicalised as ace2a9058e3073c5951d3d052834f1cd25c12ece66c8e22d7466d9eea5fdaf8e, want a refusal
+    keepall_compare_test.go:1116: claude: a second object follows the record on its line canonicalised as ace2a9058e3073c5951d3d052834f1cd25c12ece66c8e22d7466d9eea5fdaf8e, want a refusal
+    keepall_compare_test.go:1116: pi: a second object follows the record on its line canonicalised as ace2a9058e3073c5951d3d052834f1cd25c12ece66c8e22d7466d9eea5fdaf8e, want a refusal
+    keepall_compare_test.go:1116: omp: a second object follows the record on its line canonicalised as ace2a9058e3073c5951d3d052834f1cd25c12ece66c8e22d7466d9eea5fdaf8e, want a refusal
+    keepall_compare_test.go:1116: opencode: a second object follows the record on its line canonicalised as ace2a9058e3073c5951d3d052834f1cd25c12ece66c8e22d7466d9eea5fdaf8e, want a refusal
 ```
 
-- The round-5 rules each have their own mutation, applied and reverted on the settled tree:
+- The remaining rules each have their own mutation, applied and reverted on the settled tree:
 
 ```
-== m29-register (the conflict branch dropped in keepAllAliases.register): rc=1
+== m29-register (the one-to-one refusal replaced by re-binding the collapsed correspondence): rc=1
 --- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
-    keepall_compare_test.go:794: a child hanging off mint-a canonicalised as 25b030bbd48cb0a8cbc7837c0eb954fa36b50c00674a9ffe8c393013b3207be9 although two distinct first-run identifiers pair with one rerun identifier: the correspondence is not one-to-one and must be refused
-    keepall_compare_test.go:794: a child hanging off mint-b canonicalised as 25b030bbd48cb0a8cbc7837c0eb954fa36b50c00674a9ffe8c393013b3207be9 although two distinct first-run identifiers pair with one rerun identifier: the correspondence is not one-to-one and must be refused
-== m30a-blank-line (the blank-line refusal dropped): rc=1
+    keepall_compare_test.go:915: a child hanging off mint-b canonicalised as c11a2ba0c3d67e42afc2f324b998419f92fe2e63507b1f6bf13a8a03567c7d7b although two distinct first-run identifiers pair with one rerun identifier: the correspondence is not one-to-one and must be refused
+    keepall_compare_test.go:915: a child hanging off mint-a canonicalised as c11a2ba0c3d67e42afc2f324b998419f92fe2e63507b1f6bf13a8a03567c7d7b although two distinct first-run identifiers pair with one rerun identifier: the correspondence is not one-to-one and must be refused
+== m30a-blank-line (the blank-line refusal replaced by a skip): rc=1
 --- FAIL: TestKeepAllCanonicalisationRefusesMalformedFraming (0.00s)
-    keepall_compare_test.go:965: claude: a trailing blank line after the last record left the canonical digest of the clean transcript unchanged (d903c593ca9213fbff15b95f2cb286babb78a79fb4178b0f82d342ed562102f5)
-    keepall_compare_test.go:965: codex: a trailing blank line after the last record left the canonical digest of the clean transcript unchanged (d903c593ca9213fbff15b95f2cb286babb78a79fb4178b0f82d342ed562102f5)
-    keepall_compare_test.go:965: pi: a trailing blank line after the last record left the canonical digest of the clean transcript unchanged (d903c593ca9213fbff15b95f2cb286babb78a79fb4178b0f82d342ed562102f5)
-    keepall_compare_test.go:965: omp: a trailing blank line after the last record left the canonical digest of the clean transcript unchanged (d903c593ca9213fbff15b95f2cb286babb78a79fb4178b0f82d342ed562102f5)
-== m30b-final-lf (the final-line-feed refusal dropped; the list is the space-reframed case — the
-   moved-feed and dropped-feed cases are still refused by the blank-line rule, which is why this case was
-   added): rc=1
+    keepall_compare_test.go:1175: claude: a blank line between two terminated records canonicalised as 90ed2d482f2f32a33e956efc84c277b69078266789e3a0d9c35639129a539022, want a refusal
+    keepall_compare_test.go:1175: codex: a blank line between two terminated records canonicalised as 90ed2d482f2f32a33e956efc84c277b69078266789e3a0d9c35639129a539022, want a refusal
+    keepall_compare_test.go:1175: pi: a blank line between two terminated records canonicalised as 90ed2d482f2f32a33e956efc84c277b69078266789e3a0d9c35639129a539022, want a refusal
+    keepall_compare_test.go:1175: omp: a blank line between two terminated records canonicalised as 90ed2d482f2f32a33e956efc84c277b69078266789e3a0d9c35639129a539022, want a refusal
+== m30b-final-lf (the final-line-feed refusal dropped): rc=1
 --- FAIL: TestKeepAllCanonicalisationRefusesMalformedFraming (0.00s)
-    keepall_compare_test.go:962: claude: the final line feed replaced by a space left the canonical digest of the clean transcript unchanged (d903c593ca9213fbff15b95f2cb286babb78a79fb4178b0f82d342ed562102f5)
-    keepall_compare_test.go:962: codex: the final line feed replaced by a space left the canonical digest of the clean transcript unchanged (d903c593ca9213fbff15b95f2cb286babb78a79fb4178b0f82d342ed562102f5)
-    keepall_compare_test.go:962: pi: the final line feed replaced by a space left the canonical digest of the clean transcript unchanged (d903c593ca9213fbff15b95f2cb286babb78a79fb4178b0f82d342ed562102f5)
-    keepall_compare_test.go:962: omp: the final line feed replaced by a space left the canonical digest of the clean transcript unchanged (d903c593ca9213fbff15b95f2cb286babb78a79fb4178b0f82d342ed562102f5)
+    keepall_compare_test.go:1172: claude: a final record no line feed terminates canonicalised as 5e573107b83dad3611bc9d51ad67986bc4b1cfc9af9869db4fd3dcb0dcc10726, want a refusal
+    keepall_compare_test.go:1172: codex: a final record no line feed terminates canonicalised as 5e573107b83dad3611bc9d51ad67986bc4b1cfc9af9869db4fd3dcb0dcc10726, want a refusal
+    keepall_compare_test.go:1172: pi: a final record no line feed terminates canonicalised as 5e573107b83dad3611bc9d51ad67986bc4b1cfc9af9869db4fd3dcb0dcc10726, want a refusal
+    keepall_compare_test.go:1172: omp: a final record no line feed terminates canonicalised as 5e573107b83dad3611bc9d51ad67986bc4b1cfc9af9869db4fd3dcb0dcc10726, want a refusal
 == m31-null (the nil-map refusal dropped): rc=1
 --- FAIL: TestKeepAllCanonicalisationRefusesMalformedFraming (0.00s)
-    keepall_compare_test.go:925: codex: a record spelled null canonicalised as 1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd, want a refusal
-    keepall_compare_test.go:925: claude: a record spelled null canonicalised as 1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd, want a refusal
-    keepall_compare_test.go:925: pi: a record spelled null canonicalised as 1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd, want a refusal
-    keepall_compare_test.go:925: omp: a record spelled null canonicalised as 1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd, want a refusal
-    keepall_compare_test.go:925: opencode: a record spelled null canonicalised as 1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd, want a refusal
+    keepall_compare_test.go:1121: codex: a record spelled null canonicalised as 38e0b9de817f645c4bec37c0d4a3e58baecccb040f5718dc069a72c7385a0bed, want a refusal
+    keepall_compare_test.go:1121: claude: a record spelled null canonicalised as 38e0b9de817f645c4bec37c0d4a3e58baecccb040f5718dc069a72c7385a0bed, want a refusal
+    keepall_compare_test.go:1121: pi: a record spelled null canonicalised as 38e0b9de817f645c4bec37c0d4a3e58baecccb040f5718dc069a72c7385a0bed, want a refusal
+    keepall_compare_test.go:1121: omp: a record spelled null canonicalised as 38e0b9de817f645c4bec37c0d4a3e58baecccb040f5718dc069a72c7385a0bed, want a refusal
+    keepall_compare_test.go:1121: opencode: a record spelled null canonicalised as 38e0b9de817f645c4bec37c0d4a3e58baecccb040f5718dc069a72c7385a0bed, want a refusal
 ```
 
 - Dropping one schema slot (Codex's `payload.turn_id`) turns the coverage case red on every Codex document:
 
 ```
-== m18-schema-drop (test TestKeepAllSchemasCoverEveryMintedValueInTheProbe): rc=1
+== m18-schema-drop (re-run; test TestKeepAllSchemasCoverEveryMintedValueInTheProbe): rc=1
 --- FAIL: TestKeepAllSchemasCoverEveryMintedValueInTheProbe (0.01s)
-    keepall_compare_test.go:1049: codex/synthetic-linear: 1 differing path(s) stand outside the route's schema: .payload.turn_id (01a23c87-6cfc-769a-bd2e-dbe6633aaa09)
-    keepall_compare_test.go:1049: codex/synthetic-projected: 1 differing path(s) stand outside the route's schema: .payload.turn_id (01a23c87-6cfd-709e-b294-60b08ca22bf2)
-    keepall_compare_test.go:1049: codex/fixture-claude: 2 differing path(s) stand outside the route's schema: .payload.turn_id (01a23c87-6cf8-785b-a529-b3764139cc3e), .payload.turn_id (01a23c87-6cf8-7944-98b8-a17fe02be111)
+    keepall_compare_test.go:1258: codex/fixture-claude: 2 differing path(s) stand outside the route's schema: .payload.turn_id (01a23caa-4962-78b6-ba59-0e82b0a7e0eb), .payload.turn_id (01a23caa-4962-79d3-a0b3-b636241e1a23)
+    keepall_compare_test.go:1258: codex/fixture-codex: 2 differing path(s) stand outside the route's schema: .payload.turn_id (01a23caa-4963-78c8-acd1-4dbe875717ee), .payload.turn_id (01a23caa-4963-7925-bacc-57a5111da10e)
+    keepall_compare_test.go:1258: codex/fixture-pi: 1 differing path(s) stand outside the route's schema: .payload.turn_id (01a23caa-4964-74de-935b-5eca56bdb144)
+    keepall_compare_test.go:1258: codex/synthetic-branching: 1 differing path(s) stand outside the route's schema: .payload.turn_id (01a23caa-4965-7d07-9a20-869ce9b4ce5a)
+    keepall_compare_test.go:1258: codex/synthetic-linear: 1 differing path(s) stand outside the route's schema: .payload.turn_id (01a23caa-4966-7599-afea-f05dfa96df56)
+    keepall_compare_test.go:1258: codex/synthetic-projected: 1 differing path(s) stand outside the route's schema: .payload.turn_id (01a23caa-4967-71b0-ac5c-9480598f7e32)
 ```
 
 - The receipts themselves are re-derived on every run of the gate's `test` step by
@@ -464,11 +562,14 @@ tree's own diff digest was unchanged, so the restored files are the ones measure
 writer's originator literal (`"ccc"` → `"ccd"`) — turns every Codex receipt red:
 
 ```
-== m17-originator (test TestKeepAllConversionsMatchTheBeforeArmReceipts): rc=1
+== m17-originator (re-run; test TestKeepAllConversionsMatchTheBeforeArmReceipts): rc=1
 --- FAIL: TestKeepAllConversionsMatchTheBeforeArmReceipts (0.01s)
-    keepall_compare_test.go:664: codex/synthetic-projected: canonical sha256 f7f33713463a26845bbe9d88725e947caed1c1d92a276452ccfc58b766e01cff, the before arm's receipt says 86514285ba12621568d54e02715aedbedf247b2b671eef81a98ccc4ae88ebb01
-    keepall_compare_test.go:664: codex/fixture-claude: canonical sha256 2131382cfeaeb22881330746f538d6ce782b67294a868c259adccd6e5b6f2933, the before arm's receipt says ed9b5e278b1ac28e4715e0ea48222696b36cdaedc15f8f56e2f5253c6e26e8da
-    keepall_compare_test.go:664: codex/fixture-pi: canonical sha256 7a623e82a02d94a37420ec49c5b2fad58961c63c72a1b09e94aa8a15273b5176, the before arm's receipt says 00a5f3bdf9107f073e8eeca2d5d830e6133c47a22247f04f772913908fbed2e1
+    keepall_compare_test.go:761: codex/fixture-claude: canonical sha256 08a3612330e50ebc2b8c5724a32c0c2b2c61121f4ea4f3eecdedba465e733a0f, the before arm's receipt says dded3fe0402b52609643f8f0c60ed8a42f2eb27e9029b0c7810cfbf4ae900a15
+    keepall_compare_test.go:761: codex/fixture-codex: canonical sha256 3bd03ceaef35051003677cd9d66662430e74f1bf4a4e7762ca205941ef1a1ab0, the before arm's receipt says b4ce4357da671d5690512b2f1fcb34cc2e726a19ae8f05988b27a5e3f12e0d15
+    keepall_compare_test.go:761: codex/fixture-pi: canonical sha256 8035f32da3c921691862585c82d6f9755bfc69c455fe2177655b3a45a02e749e, the before arm's receipt says cceb7260365658b8b568c39142c5691abffa8dec3719d39ab7939657c8407fb2
+    keepall_compare_test.go:761: codex/synthetic-branching: canonical sha256 39a56e6b7f4a40e283f423e50bf94248876d25d5ffd90470170732df68cfae8f, the before arm's receipt says bc117d24478a71031f80beef1d030a8696f9201c08ae4ca7d04e9eb2490c5831
+    keepall_compare_test.go:761: codex/synthetic-linear: canonical sha256 aba856f968c8143f17bd580c42cd42ee1402bd9a47cfc168df253cd03d3b46f6, the before arm's receipt says 3b7d9f4bfee1aad5a853fdf90350192fd2244a46ca70a765bffdafe13ec5cb90
+    keepall_compare_test.go:761: codex/synthetic-projected: canonical sha256 daaf206ff107e589a74650602ac07d76d9dff54bd8a2459e8950a3b753e3c6a2, the before arm's receipt says 36c451ef522903c71811efc88c17fb7a822cff94b30a83f97a786e4654ca7c2b
 ```
 
 - The same sweep covers the production route boundary and the binding's own rules (§3's table): putting an
@@ -484,24 +585,26 @@ membership as the read's own branch verdict states it. Everything the read does 
 | obligation | test (gate-run) | mutation applied | observed |
 |---|---|---|---|
 | T2 resolvable DAG | `TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished` | the envelope exclusion dropped (`attributedIdentity` attributing every recorded uuid) | `binding_test.go:163: the synthesized row's identity is established as "uuuuuuuu-0000-4000-8000-000000000001:ide-context", want unestablished` and `:166: the synthesized row's membership is established, want unestablished` |
-| T2b recorded compaction boundary | `TestBindingEstablishesARecordedCompactionBoundary` | a blanket rejection of every system row (`!message.IsSystem` added in place of the subtype exclusion) | `binding_test.go:487: the boundary's identity = ("", false), want "u2" established` and `:490: the boundary's membership = (false, false), want established on the selected line` |
-| T2c deferred attachment | `TestBindingLeavesADeferredAttachmentsMembershipUnestablished` | the deferred-attachment exclusion dropped (`claudeDeferredAttachment` answering `false`) | `binding_test.go:281: the hook row's membership is established, want unestablished (the reader spliced the row in by timestamp after its branch walk and routed its unresolved parent to the main result by default)` |
+| T2b recorded compaction boundary | `TestBindingEstablishesARecordedCompactionBoundary` | a blanket rejection of every system row (`!message.IsSystem` added in place of the subtype exclusion) | `binding_test.go:527: the boundary's identity = ("", false), want "u2" established` and `:530: the boundary's membership = (false, false), want established on the selected line` (re-located; the rule's code is unchanged this round) |
+| T2c deferred attachment | `TestBindingLeavesADeferredAttachmentsMembershipUnestablished` | the deferred-attachment exclusion dropped (`claudeDeferredAttachment` answering `false`) | `binding_test.go:321: the hook row's membership is established, want unestablished (the reader spliced the row in by timestamp after its branch walk and routed its unresolved parent to the main result by default)` |
 | T3 fallback arm | `TestBindingLeavesAFallbackReadsMembershipUnestablished` | the `Resolved` requirement dropped in `keepAll` | `binding_test.go:202: record 1 of a fallback read has an established membership, want unestablished` (×2) |
-| T4 joined read | `TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts` | the `Joined` requirement dropped in `keepAll` | `binding_test.go:316: joined record 1 has an established membership, want unestablished (the head's verdict is no per-member verdict)` (×4) |
-| T5 synthesized rows | `TestBindingCarriesNoIdentityOriginForSynthesizedRows` | the envelope exclusion dropped (the same mutation as T2's); and, as the pair assertion's own arm, the standalone fixture's timestamp moved while its uuid, subtype and system flag stayed put | `binding_test.go:372` / `:375` × three arms — the derived envelope row, a standalone envelope with its own uuid, and a standalone envelope spelled like the derived value: `identity established as "…", want unestablished` / `membership established, want unestablished` — so the asserted-equal pair and the third shape each turn red independently; the fixture arm: `binding_test.go:354: the pair is not indistinguishable: the derived row and the standalone row spelled like its uuid differ:` |
-| T5b ambiguous identity | `TestBindingRequiresAnUnambiguousOccurrence` (`a recorded uuid colliding with a derived envelope value`, `call-bearing rows sharing one uuid`) | the uniqueness filter dropped (`named[identity] == 1` removed from the fact assignment) | `binding_test.go:413` / `:416` (the real child naming the derived value twice: identity and membership established) and `:442` (×2, `a call-bearing row's identity is established although two records name it`) |
-| T5b ambiguous call occurrence | the same test, `call-bearing rows sharing one uuid` arm | the call-placement attribution requirement dropped (`attributable` guard removed) | `binding_test.go:453: the result "toolu_shared_1" linked to {MessageID:cccccccc-0000-4000-8000-00000000000a Call:0}, want unestablished: its call rides a uuid two rows share` (×2) |
-| T6 call link + status | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the unique-occurrence check relaxed (`callCounts == 1` → `>= 1`) | `binding_test.go:590: a result whose id two calls share linked to {MessageID:a1 Call:1}, want unestablished` and `:594: the duplicated pair's link = {Call:{MessageID:a1 Call:1} Linked:true Status:errored Stated:true}, want unestablished before the cut` |
-| T6/T9 result occurrence | the same test | the result table read without its reading binding's identity (`id.binding != b.binding` dropped in `result`) | `binding_test.go:580: a second read's binding answered the first read's result handle` and `:635: an uncharacterized dialect's binding answered the zero handle, want nothing held` |
-| T9 record occurrence | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | every handle minted at index 0 (one handle for all records) | `binding_test.go:729: two bound records share the handle {binding:1 index:0}` |
-| T9 frozen snapshot | the same test; T6's frozen-status arm | `frozenRecord` returning the record without copying its slices | `binding_test.go:576: the bound snapshot's own record moved with the document: status "completed", want "errored"` |
-| T10 cross-read handles | `TestBindingDoesNotCarryFactsAcrossReads` | the handle's reading identity dropped (`id.binding != b.binding` removed in `record`) | `binding_test.go:238: the DAG binding answers the fallback read's record 0 (uuuuuuuu-0000-4000-8000-000000000001:ide-context): a handle names an occurrence of the read that minted it` (×3) and `:246` (the fallback prompt's identity) |
-| D2 archive provenance | `TestBindingWithholdsAnArchiveReadsFacts` | the read's own provenance dropped from `characterized` (the `Fidelity.ReadFrom == "source"` requirement removed) | `binding_test.go:680: the archive-labelled transcript is characterized as the carried reader's own transcript read` beside its record/result lines (`record 1 has an established identity "bbbbbbbb-…"`, `record 6 states result facts {… Linked:true Status:errored Stated:true} (held true)`), and the real archive arm reports the same closure at `:712` |
-| D2c returned values | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | the detach dropped in `record` (the returned record sharing the snapshot's message slices and result handles) | `binding_test.go:818: a consumer replacing a result on the record it was returned moved the snapshot's own record:` (the snapshot's result shows the replacement `toolu_replaced`/`completed` where the read's own is `toolu_occurrence`/`errored`) |
-| D2c writer input | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | the freeze dropped in `frozenConversation` (the read's message slice shared with the snapshot), and the snapshot copy dropped (`snapshot` returning `b.document`) | `continue_test.go:2546: the writer's bytes moved with the read's own document after the pass: the writer did not lower from the keep-all snapshot (26e838cf502159e963b0251b7143cf02d2fd41e61aa07795d1a022208a8f557d vs a68090a948c69d9689c87b84ffd0f3d648f87a885066680d11f7ed0aff1e93dd)` and `:2567: the writer's snapshot is not the read's own document:`; the snapshot arm: `:2572: a consumer editing the snapshot moved the binding's own record:` |
-| D2c keep-all keeps every record | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the early return placed before the record handles (a dialect this increment does not characterize minting none, the review head's shape) | `binding_test.go:614: a provider dialect this increment does not characterize kept 0 record(s), want the read's 2 (the pass keeps every record)` |
-| D2 declared limit | `TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory` | a rule keyed off the source's bytes instead of the read's records (a file-size threshold standing in for any out-of-read signal): `if conversation.Source.FileSize > 700 { … }` in `keepAll` | `binding_test.go:856: a read's binding holds no records: pruned 0, siblingless 3` |
-| D2-seam wiring | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | an empty binding at the production boundary (`route.Convert(sourceBinding{}, in)` in `convertWithBinding`) | `continue_test.go:2550: the binding handed to the writer does not characterize the Claude read` |
+| T4 joined read | `TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts` | the `Joined` requirement dropped in `keepAll` | `binding_test.go:356: joined record 1 has an established membership, want unestablished (the head's verdict is no per-member verdict)` (×4) |
+| T5 synthesized rows | `TestBindingCarriesNoIdentityOriginForSynthesizedRows` | the envelope exclusion dropped (the same mutation as T2's); and, as the pair assertion's own arm, the standalone fixture's timestamp moved while its uuid, subtype and system flag stayed put | `binding_test.go:412` / `:415` × three arms — the derived envelope row, a standalone envelope with its own uuid, and a standalone envelope spelled like the derived value: `identity established as "…", want unestablished` / `membership established, want unestablished` — so the asserted-equal pair and the third shape each turn red independently; the fixture arm: `binding_test.go:394: the pair is not indistinguishable: the derived row and the standalone row spelled like its uuid differ:` (re-located; the pair arm's code is unchanged this round) |
+| T5b ambiguous identity | `TestBindingRequiresAnUnambiguousOccurrence` (`a recorded uuid colliding with a derived envelope value`, `call-bearing rows sharing one uuid`) | the uniqueness filter dropped (`named[identity] == 1` removed from the fact assignment) | `binding_test.go:453` / `:456` (the real child naming the derived value twice: identity and membership established) and `:482` (×2, `a call-bearing row's identity is established although two records name it`) |
+| T5b ambiguous call occurrence | the same test, `call-bearing rows sharing one uuid` arm | the call-placement attribution requirement dropped (`attributable` guard removed) | `binding_test.go:493: the result "toolu_shared_1" linked to {MessageID:cccccccc-0000-4000-8000-00000000000a Call:0}, want unestablished: its call rides a uuid two rows share` (×2) |
+| T6 call link + status | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the unique-occurrence check relaxed (`callCounts == 1` → `>= 1`) | `binding_test.go:630: a result whose id two calls share linked to {MessageID:a1 Call:1}, want unestablished` and `:634: the duplicated pair's link = {Call:{MessageID:a1 Call:1} Linked:true Status:errored Stated:true}, want unestablished before the cut` (re-located; the rule's code is unchanged this round) |
+| T6 provider guard | the same test, the other-dialect arm | the provider condition dropped from `characterized` (the provenance kept) | `binding_test.go:664: a provider dialect this increment does not characterize is characterized`, `:667: a provider dialect this increment does not characterize established the identity "a1"`, `:677: a provider dialect this increment does not characterize established result facts: {Call:{MessageID:a1 Call:0} Linked:true Status:errored Stated:true}` |
+| T6/T9 result occurrence | the same test | the result table read without its reading binding's identity (the minted-token check dropped in `result`) | `binding_test.go:620: a second read's binding answered the first read's result handle` and, with the same check dropped, the reconstruction pin answers the minted slot (`TestBindingRefusesReconstructedOccurrenceTokens:279`); the zero handle stays not-held (`binding_test.go:681`, re-located) |
+| T9 record occurrence | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | every handle minted at index 0 (a token whose slot is not its own) | `binding_test.go:784: the prompt's identity = ("", false) before the mutation, want established` |
+| T9 frozen snapshot | the same test; T6's frozen-status arm | `frozenRecord` returning the record without copying its slices | `binding_test.go:616: the bound snapshot's own record moved with the document: status "completed", want "errored"` (re-located; the rule's code is unchanged this round) |
+| T10 cross-read handles | `TestBindingDoesNotCarryFactsAcrossReads` | the minted-token check dropped in `record` (any token whose index is in range answers) | `binding_test.go:234: the fallback binding answers the DAG read's prompt handle: a handle names an occurrence of the read that minted it` and four `:239` lines (`the DAG binding answers the fallback read's record N …`) and `:247` (the fallback prompt's identity) |
+| T10 reconstructed tokens | `TestBindingRefusesReconstructedOccurrenceTokens` | the minted-token check dropped in `record`/`result` (a constructed token for the minted slot's index answers) | `binding_test.go:268: the binding answered a reconstructed record token for the minted slot 6: {…}` and `:279: the binding answered a reconstructed result token for the minted slot 1: {Call:{MessageID:bbbbbbbb-0000-4000-8000-000000000003 Call:0} Linked:true Status:errored Stated:true}` |
+| D2 archive provenance | `TestBindingWithholdsAnArchiveReadsFacts` | the read's own provenance dropped from `characterized` (the `Fidelity.ReadFrom == "source"` requirement removed) | `binding_test.go:726: the archive-labelled transcript is characterized as the carried reader's own transcript read` beside its record/result lines (`record 1 has an established identity "bbbbbbbb-…"`, `record 6 states result facts {… Linked:true Status:errored Stated:true} (held true)`), and the real archive arm reports the same closure at `:758` |
+| D2c returned values | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | the detach dropped in `record` (the returned record sharing the snapshot's message slices and result handles) | `binding_test.go:864: a consumer replacing a result on the record it was returned moved the snapshot's own record:` (the snapshot's result shows the replacement `toolu_replaced`/`completed` where the read's own is `toolu_occurrence`/`errored`) |
+| D2c writer input | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | the freeze dropped in `frozenConversation` (the read's message slice shared with the snapshot), and the snapshot copy dropped (`snapshot` returning `b.document`) | `continue_test.go:2541: the writer's bytes moved with the read's own document after the pass: the writer did not lower from the keep-all snapshot ( vs ; canonicalising codex: the two runs' bytes differ outside the minted identifiers; canonicalising codex: the two runs' bytes differ outside the minted identifiers)` and `:2562: the writer's snapshot is not the read's own document:`; the snapshot arm: `:2567: a consumer editing the snapshot moved the binding's own record:` |
+| D2c keep-all keeps every record | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the early return placed before the record handles (a dialect this increment does not characterize minting none, the review head's shape) | `binding_test.go:660: a provider dialect this increment does not characterize kept 0 record(s), want the read's 2 (the pass keeps every record)` |
+| D2 declared limit | `TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory` | a rule keyed off the source's bytes instead of the read's records (a file-size threshold standing in for any out-of-read signal): `if conversation.Source.FileSize > 700 { … }` in `keepAll` | `binding_test.go:902: a read's binding holds no records: pruned 0, siblingless 3` (re-located; the rule's code is unchanged this round) |
+| D2-seam wiring | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | an empty binding at the production boundary (`route.Convert(sourceBinding{}, in)` in `convertWithBinding`) | `continue_test.go:2545: the binding handed to the writer does not characterize the Claude read` |
 
 T2 and T3 are the discriminating pair the clause demands: two inputs whose **projected message graph is the
 same**, one parsed as a resolvable DAG and one through the reader's file-order fallback
@@ -672,8 +775,8 @@ The changed paths this increment owns, in the shape the clause names them:
   files (`0009b-citations.tsv`, `0009b-probe/`).
 
 `git diff --numstat 20ff43f…` on the working tree at this record's refresh — the whole increment as it
-stands (committed at `e9bbeb9`, plus the apply, the four fix rounds, the contract-closure round's edits
-and the round-5 fix round, uncommitted by instruction); everything is tracked, so the new files appear as
+stands (committed at `e9bbeb9`, plus the apply, the five fix rounds and the contract-closure round's
+edits, uncommitted by instruction); everything is tracked, so the new files appear as
 additions and the
 0009a archiving move as a rename, and this record's own row is its line count at measurement (after the
 operator's commit the same numbers come from `git diff --numstat 20ff43f <commit>`):
@@ -683,14 +786,14 @@ operator's commit the same numbers come from `git diff --numstat 20ff43f <commit
 62	15	ccc/cmd/ccc/main.go
 231	0	ccc/cmd/ccc/selection_route_test.go
 1	0	ccc/internal/ccc/archive.go
-292	0	ccc/internal/ccc/binding.go
-891	0	ccc/internal/ccc/binding_test.go
+313	0	ccc/internal/ccc/binding.go
+937	0	ccc/internal/ccc/binding_test.go
 25	0	ccc/internal/ccc/claude_target.go
 29	3	ccc/internal/ccc/codex_target.go
 64	10	ccc/internal/ccc/continue.go
-80	0	ccc/internal/ccc/continue_test.go
+75	0	ccc/internal/ccc/continue_test.go
 25	0	ccc/internal/ccc/conversation.go
-1085	0	ccc/internal/ccc/keepall_compare_test.go
+1294	0	ccc/internal/ccc/keepall_compare_test.go
 28	0	ccc/internal/ccc/omp_target.go
 35	4	ccc/internal/ccc/opencode_target.go
 25	0	ccc/internal/ccc/pi_target.go
@@ -702,11 +805,11 @@ operator's commit the same numbers come from `git diff --numstat 20ff43f <commit
 88	0	docs/decisions/OPEN-QUESTIONS.md
 1	1	docs/evidence/0009a-citations.tsv
 3	1	docs/evidence/0009a-native-oracle-v3.md
-45	0	docs/evidence/0009b-citations.tsv
+46	0	docs/evidence/0009b-citations.tsv
 94	0	docs/evidence/0009b-probe/after-tree-rerun.txt
 94	0	docs/evidence/0009b-probe/after-tree.txt
 94	0	docs/evidence/0009b-probe/before-20ff43f.txt
-898	0	docs/evidence/0009b-source-binding.md
+1060	0	docs/evidence/0009b-source-binding.md
 139	16	docs/goals/0009b-source-binding.md
 2	2	docs/goals/README.md
 1	1	docs/goals/archive/0002-claude-to-codex-continuation.md
@@ -715,7 +818,7 @@ operator's commit the same numbers come from `git diff --numstat 20ff43f <commit
 68	8	docs/plans/0009-decomposition.md
 1	1	docs/plans/0009a-native-oracle-v3.md
 1	1	docs/plans/0009a-native-oracle.md
-184	8	docs/plans/0009b-source-binding.md
+187	8	docs/plans/0009b-source-binding.md
 ```
 
 ## 6. The gate
@@ -908,6 +1011,32 @@ Every line the contract-closure re-run quotes repeats verbatim, apart from the s
 `citations` row count (22: the D2-archive row added); `gofmt` counts the same tracked files, the parity
 walk the same git-visible set and the secrets scan the same file count.
 
+Re-run at the round-6 fix stage (2026-12-03, the round the review at
+`ed311a81c08fac8cff0d8f9a1500c2fbeb1dc8e0` dispatched), on the settled tree — the four accepted findings
+applied, the re-derived probe receipts, the re-run mutation sweep's re-located receipts, the widened
+citations and this refresh's edits in place — exit code `0`, `GATE: PASS`, the transcript verbatim (12
+lines; the gate's own elisions are its `…`):
+
+```
+gate: <repo>
+gate: go=<home>/.local/share/mise/installs/go/1.27.4/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
+  PASS     gofmt       3631 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        3 package(s) ok (in ccc)
+  PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at <home>/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> <home>/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
+  PASS     selftest    Ran 489 tests in 8.222s (rc=0)
+  PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5788 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
+  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 23 row(s) verified
+  PASS     secrets     no leaks found in 266 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+GATE: PASS
+```
+
+Every line the round-5 re-run quotes repeats verbatim, apart from the selftest's duration, the `citations`
+row count (23: the T10 row split into the reconstruction pin and the cross-read pin) and the parity
+walk's file count (5788, the working tree's own shape); `gofmt` counts the same tracked files and the
+secrets scan the same file count.
+
 ## 7. What this increment does not establish, and what it discloses
 
 - **No target harness was driven.** This increment is offline by design: the selection flags are refused on
@@ -925,6 +1054,7 @@ walk the same git-visible set and the secrets scan the same file count.
   round's per-finding receipts live in the stage report, and this record re-derives the numbers that round
   moved.
 - **Scratch is not evidence.** The before arm's worktree (`/tmp/ccc-0009b-before`) — holding the one-line
-  substituted probe and nothing else this record depends on — and the mutation patches and logs (`/tmp/mut/`)
+  substituted probe and nothing else this record depends on — and the mutation logs and captured diffs
+  (`/tmp/mut/` in the earlier rounds, `/tmp/probe6/mut/` at the round-6 refresh)
   are host scratch: the retained probe receipts above are the parts of them this record depends on, and the
   tree carries no scratch path.
