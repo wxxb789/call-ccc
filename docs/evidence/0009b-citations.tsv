@@ -25,9 +25,11 @@ T1a	TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities	./internal/ccc	
 T1b	TestKeepAllConversionsMatchTheBeforeArmReceipts	./internal/ccc	D1 — every route's conversion matches the before arm's receipts
 T2	TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished	./internal/ccc	D2 — resolvable-DAG arm: prompt established, synthesized row unestablished
 T2b	TestBindingEstablishesARecordedCompactionBoundary	./internal/ccc	D2 — a recorded compaction boundary's identity and membership are established
+T2c	TestBindingLeavesADeferredAttachmentsMembershipUnestablished	./internal/ccc	D2 — a deferred attachment keeps its recorded identity but its membership stays unestablished
 T3	TestBindingLeavesAFallbackReadsMembershipUnestablished	./internal/ccc	D2 — fallback arm over the same projected graph
 T4	TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts	./internal/ccc	D2 — a joined read establishes no member's membership
 T5	TestBindingCarriesNoIdentityOriginForSynthesizedRows	./internal/ccc	D2 — both indistinguishable envelope shapes stay unestablished
+T5b	TestBindingRequiresAnUnambiguousOccurrence	./internal/ccc	D2 — a uuid two records name establishes no identity, membership or call occurrence
 T6	TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses	./internal/ccc	D2 — the linked call occurrence and the recorded status, positive then negative, with the read's ambiguity permanent across a cut
 T7a	TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened	./cmd/ccc	D3/T7 — the refusal matrix over every accepted source × every target
 T7b	TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad	./cmd/ccc	D3 — a configuration that cannot load cannot mask the refusal

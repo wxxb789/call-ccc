@@ -143,26 +143,36 @@ clauses above:
   `convertToClaudeTarget`, `convertToPiTarget`, `convertToOMPTarget`, `convertToOpenCodeTarget`), which is
   what puts the three non-reference targets in this increment's changed paths (D4). The binding is
   materialised once over the document the read returned — the occurrence identities the read attributes to
-  source records, the subset it selected on the source's own line, and its answer per recorded result id —
-  and every answer is bound to a source occurrence name (a recorded identity, a recorded result id), never
-  to a position in the message slice: a caller that reduced the document after the read cannot turn an
-  unestablished answer into an established one, and a query over a different document needs an explicit
+  source records, the subset it selected on the source's own line, and its per-occurrence answer for every
+  recorded result — and every answer is bound to the source occurrence the read named (a recorded identity
+  that exactly one record records, a recorded result id, a result occurrence's own carried value), never to
+  a position in the message slice: a caller that reduced or edited the document after the read cannot turn
+  an unestablished answer into an established one, and a query over a different document needs an explicit
   rebinding (D2c).
 - **What the reader states, carried once.** `Conversation.Branch` (reader.go's `conversationFromParse`)
   carries the inherited Claude reader's own verdict — resolved DAG against `parseLinear` fallback — and
-  whether the read joined several transcripts; the binding is its only consumer.
+  whether the read joined several transcripts; the binding is its only consumer. Membership itself is the
+  walk's, not the verdict's: a deferred attachment the reader splices into a result after the walk (a hook
+  payload, named by the reader's own `parser.IsClaudeHookSubtype`) keeps its recorded identity but gains no
+  membership from the branch verdict, however the reader routed it.
 - **Identity origin is not inferred.** The read's own record classification decides: `Message.SourceSubtype`
   (the carried reader's `ParsedMessage.SourceSubtype`, carried for source and archive reads alike) names the
   IDE-context envelope rows the reader repackages — the standalone shape
   (`classifyClaudeSystemMessage`) and the row split out of a mixed entry
   (`claudeIDEEnvelopeMessage`), whose `SourceUUID` the reader derives — so those rows are never
-  attributed, while every other record with a recorded uuid is (a compaction boundary included). The
-  derived envelope row, the standalone envelope and the standalone row whose recorded uuid spells the
-  derived value all fall out of that one rule; no shape or suffix is read.
+  attributed, and the read must hold a record's uuid exactly once for it to name an occurrence at all
+  (a uuid two records name establishes nothing, for either row), while every other record with a unique
+  recorded uuid is attributed (a compaction boundary included). The
+  derived envelope row, the standalone envelope, the standalone row whose recorded uuid spells the
+  derived value, and the real child spelling a derived value all fall out of that one rule; no shape or
+  suffix is read.
 - **Result facts.** A result links to the call occurrence a unique carried call names through the result's
-  own recorded id (no trimming, no order rule, no fallback), answered from the table `keepAll` materialised
-  over the read rather than recomputed over whatever document a query is asked against; its lifecycle is
-  the word its own status field states, and an unrecorded status is unestablished.
+  own recorded id (no trimming, no order rule, no fallback), and only where that call travels on a record
+  whose identity the read attributed; the answer comes from the table `keepAll` materialised over the read
+  — keyed by the result occurrence's own carried value — rather than recomputed over whatever document a
+  query is asked against; its lifecycle is the word its own status field stated where the read held that
+  occurrence, and a result value the read never held (a replacement, an edited field) answers
+  unestablished rather than inheriting either fact.
 - **The refusal surface.** `ContinueOptions.Selection`/`StrictSelection` are presence pointers, the core's
   `CheckSelectionRequest` is asked by the CLI before the configuration is loaded and by `Continue` before a
   home is resolved, and `SourceReads` was introduced so the zero-reader-call assertion has a seam

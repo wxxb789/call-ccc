@@ -75,7 +75,8 @@ func keepAllIdentifierKey(name string) bool {
 // order. Every value the two runs agree on -- the probe's fixed provider/model names, the source's own
 // recorded ids, a parent edge naming a stable record -- stays verbatim, so changing one changes the
 // form; the comparison normalises only writer-minted values, one-to-one, never a value the arms are
-// supposed to agree on.
+// supposed to agree on. An alias is reserved out of the preserved values' namespace
+// (keepAllReserveAliases), so a preserved string that merely spells an alias is not rewritten into one.
 func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 	values, err := keepAllTargetValues(route, data)
 	if err != nil {
@@ -87,6 +88,7 @@ func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 	}
 	aliases := map[string]string{}
 	keepAllCollectMintedIdentifiers(values, again, aliases)
+	keepAllReserveAliases(values, aliases)
 	for index, value := range values {
 		values[index] = keepAllRewriteIdentifiers(value, aliases)
 	}
@@ -138,6 +140,53 @@ func keepAllCollectMintedValue(value, counterpart any, aliases map[string]string
 				}
 			}
 			keepAllCollectMintedValue(member, mirrored[key], aliases)
+		}
+	}
+}
+
+// keepAllReserveAliases moves every alias out of the namespace of the values the two runs are
+// canonicalised against: the first run's non-empty strings that are not themselves minted identifiers
+// stay verbatim, so an alias equal to one of them would rewrite a value the comparison must preserve --
+// a dangling reference spelled "#1" and a reference to each run's own minted root would then
+// canonicalise alike. A colliding candidate is extended with the alias marker until no preserved value
+// and no earlier alias holds it; that terminates because the preserved set is finite and extending keeps
+// the candidates pairwise distinct.
+func keepAllReserveAliases(values []any, aliases map[string]string) {
+	preserved := map[string]struct{}{}
+	keepAllCollectPreservedStrings(values, aliases, preserved)
+	used := make(map[string]struct{}, len(aliases))
+	for _, minted := range sortedStringKeys(aliases) {
+		candidate := aliases[minted]
+		for {
+			_, kept := preserved[candidate]
+			_, taken := used[candidate]
+			if !kept && !taken {
+				break
+			}
+			candidate = "#" + candidate
+		}
+		aliases[minted] = candidate
+		used[candidate] = struct{}{}
+	}
+}
+
+// keepAllCollectPreservedStrings collects every string of the canonicalised run that stays verbatim: a
+// string that is not a minted identifier's own text is preserved, wherever it stands, because
+// keepAllRewriteIdentifiers rewrites every whole-string occurrence of an alias -- not only the
+// identifier slots.
+func keepAllCollectPreservedStrings(value any, aliases map[string]string, preserved map[string]struct{}) {
+	switch typed := value.(type) {
+	case []any:
+		for _, member := range typed {
+			keepAllCollectPreservedStrings(member, aliases, preserved)
+		}
+	case map[string]any:
+		for _, member := range typed {
+			keepAllCollectPreservedStrings(member, aliases, preserved)
+		}
+	case string:
+		if _, minted := aliases[typed]; !minted {
+			preserved[typed] = struct{}{}
 		}
 	}
 }
@@ -461,6 +510,29 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 	if viaFirstGhost == viaSecondGhost {
 		t.Errorf("the canonical form is identical across a changed dangling reference (%s): a value no "+
 			"definition backs must stay verbatim", viaFirstGhost)
+	}
+	// A preserved value spelled like the alias namespace must stay verbatim too: an alias that overlaps
+	// it rewrites it, and a dangling reference to "#1" then canonicalises exactly like a reference to
+	// each run's actual minted root -- the same bytes for a graph without the edge and one with it.
+	danglingAlias, err := keepAllCanonicalForm(TargetClaude,
+		[]byte(`{"type":"message","id":"mint-root-a","parentId":""}`+"\n"+
+			`{"type":"message","id":"mint-child-a","parentId":"#1"}`+"\n"),
+		[]byte(`{"type":"message","id":"mint-root-b","parentId":""}`+"\n"+
+			`{"type":"message","id":"mint-child-b","parentId":"#1"}`+"\n"))
+	if err != nil {
+		t.Fatalf("canonicalising the alias-spelled dangling reference: %v", err)
+	}
+	realEdge, err := keepAllCanonicalForm(TargetClaude,
+		[]byte(`{"type":"message","id":"mint-root-a","parentId":""}`+"\n"+
+			`{"type":"message","id":"mint-child-a","parentId":"mint-root-a"}`+"\n"),
+		[]byte(`{"type":"message","id":"mint-root-b","parentId":""}`+"\n"+
+			`{"type":"message","id":"mint-child-b","parentId":"mint-root-b"}`+"\n"))
+	if err != nil {
+		t.Fatalf("canonicalising the reference to each run's minted root: %v", err)
+	}
+	if danglingAlias == realEdge {
+		t.Errorf("the canonical form is identical across a dangling reference and a real parent edge "+
+			"(%s): an alias must not collide with a preserved value", danglingAlias)
 	}
 	viaFirstProvider, err := openCodeForm("probe-provider")
 	if err != nil {

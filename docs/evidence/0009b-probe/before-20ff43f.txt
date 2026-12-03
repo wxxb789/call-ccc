@@ -91,4 +91,4 @@ PROBE-CARRIED pi/synthetic-projected: {Messages:3 UserMessages:0 AssistantMessag
 PROBE-LOSS pi/synthetic-projected: [empty_tool_inputs=1 generated_call_ids=2 result_completion_fallbacks=2 tool_name_vocabulary=2 unrecorded_token_usage=3 unresolved_source_parents=1]
 --- PASS: TestZZProbe0009b (0.02s)
 PASS
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.046s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.047s

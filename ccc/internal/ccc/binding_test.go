@@ -43,6 +43,24 @@ func craftedClaudeAnswerEntry() string {
 		craftedClaudeEnvelopeUUID + `"}`)
 }
 
+// craftedClaudeHookAttachmentEntry is a deferred hook_success attachment with its own recorded uuid and
+// an unknown parent: the reader keeps attachment records out of its branch walk and splices the row in
+// after it by timestamp, routing a hook whose parent does not resolve to the main result by default
+// (agentsview/internal/parser/claude.go's attachment pass), without changing the walk's verdict.
+func craftedClaudeHookAttachmentEntry() string {
+	return craftedClaudeLine(`{"type":"attachment","attachment":{"type":"hook_success","content":"the hook finished"},"sessionId":"` +
+		craftedClaudeSession + `","timestamp":"2026-05-05T10:00:04.000Z","uuid":"uuuuuuuu-0000-4000-8000-000000000003","parentUuid":"uuuuuuuu-0000-4000-8000-00000000dead"}`)
+}
+
+// craftedClaudeDerivedCollisionEntry is a real assistant entry whose recorded uuid spells exactly the
+// value the reader derives for the hidden row it splits out of the mixed envelope entry. The native DAG
+// holds two distinct entries -- the derived value is minted after branch selection -- so only the
+// binding's own uniqueness rule can keep either occurrence from being established.
+func craftedClaudeDerivedCollisionEntry() string {
+	return craftedClaudeLine(`{"message":{"content":[{"text":"The README describes the service.","type":"text"}],"model":"claude-sonnet-4-5"},"timestamp":"2026-05-05T10:00:03.000Z","type":"assistant","uuid":"` +
+		craftedClaudeEnvelopeUUID + `:ide-context","parentUuid":"` + craftedClaudeEnvelopeUUID + `"}`)
+}
+
 // craftedClaudeHiddenRootEntry is a second root the reader counts and then drops: isMeta entries
 // participate in the root count but produce no message, so adding it forces parseLinear while leaving
 // the projected message graph unchanged.
@@ -147,6 +165,45 @@ func TestBindingLeavesAFallbackReadsMembershipUnestablished(t *testing.T) {
 	}
 }
 
+// TestBindingLeavesADeferredAttachmentsMembershipUnestablished is T2c: an attachment record the reader
+// splices into a result after its branch walk -- a hook_success row whose parent does not resolve, which
+// the reader routes to the main result by default -- keeps the identity its record records, but the
+// walk is no verdict on where it stands, so its membership is unestablished. The prompt on the resolved
+// line stays established, so the arm pins the row's class rather than a blanket retreat.
+func TestBindingLeavesADeferredAttachmentsMembershipUnestablished(t *testing.T) {
+	conversation := readCraftedClaude(t, craftedClaudeSession, map[string]string{
+		"-work-project/" + craftedClaudeSession + ".jsonl": craftedClaudeEnvelopeEntry() +
+			craftedClaudeAnswerEntry() + craftedClaudeHookAttachmentEntry(),
+	})
+	if conversation.Branch == nil || !conversation.Branch.Resolved || conversation.Branch.Joined {
+		t.Fatalf("the crafted read's branch answer = %+v, want resolved and not joined", conversation.Branch)
+	}
+	hook, found := Message{}, false
+	for _, message := range conversation.Messages {
+		if message.SourceSubtype == "hook_success" {
+			hook, found = message, true
+		}
+	}
+	if !found {
+		t.Fatalf("the read holds no hook_success row: %+v", conversation.Messages)
+	}
+	if hook.SourceUUID != "uuuuuuuu-0000-4000-8000-000000000003" {
+		t.Fatalf("the hook row's recorded identity = %q, want the attachment's own uuid", hook.SourceUUID)
+	}
+	binding := keepAll(conversation)
+	if id, established := binding.occurrenceIdentity(hook); !established || id != hook.SourceUUID {
+		t.Errorf("the hook row's identity = (%q, %v), want its recorded uuid established", id, established)
+	}
+	if _, established := binding.onSourceLine(hook); established {
+		t.Errorf("the hook row's membership is established, want unestablished (the reader spliced the " +
+			"row in by timestamp after its branch walk and routed its unresolved parent to the main " +
+			"result by default)")
+	}
+	if onLine, established := binding.onSourceLine(conversation.Messages[1]); !established || !onLine {
+		t.Errorf("the prompt's membership = (%v, %v), want established", onLine, established)
+	}
+}
+
 // TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts is T4: when the reader joins a DAG-parsed
 // head with a linear-parsed companion, the head's verdict is recorded but is no verdict for the joined
 // records, so no member's membership is established. Without the companion the same head establishes
@@ -237,6 +294,75 @@ func TestBindingCarriesNoIdentityOriginForSynthesizedRows(t *testing.T) {
 	}
 }
 
+// TestBindingRequiresAnUnambiguousOccurrence is T5b: a recorded uuid establishes a fact only where the
+// read holds exactly one record naming it, and a call occurrence only where its containing record's
+// identity is that unambiguous recorded one. Two arms: a derived envelope value that a real child also
+// records (the reader mints the derived value after branch selection, so the native DAG holds no
+// duplicate), and a fallback read whose two call-bearing rows share one uuid.
+func TestBindingRequiresAnUnambiguousOccurrence(t *testing.T) {
+	t.Run("a recorded uuid colliding with a derived envelope value", func(t *testing.T) {
+		conversation := readCraftedClaude(t, craftedClaudeSession, map[string]string{
+			"-work-project/" + craftedClaudeSession + ".jsonl": craftedClaudeEnvelopeEntry() + craftedClaudeDerivedCollisionEntry(),
+		})
+		if conversation.Branch == nil || !conversation.Branch.Resolved || conversation.Branch.Joined {
+			t.Fatalf("the crafted read's branch answer = %+v, want a resolvable unjoined DAG", conversation.Branch)
+		}
+		if len(conversation.Messages) != 3 {
+			t.Fatalf("the read produced %d message(s), want 3 (hidden envelope row, prompt, colliding child)", len(conversation.Messages))
+		}
+		hidden, prompt, child := conversation.Messages[0], conversation.Messages[1], conversation.Messages[2]
+		if child.SourceUUID != hidden.SourceUUID {
+			t.Fatalf("the arm is not the collision it pins: the child's uuid is %q, the hidden row's %q",
+				child.SourceUUID, hidden.SourceUUID)
+		}
+		binding := keepAll(conversation)
+		for name, row := range map[string]Message{
+			"the synthesized envelope row":          hidden,
+			"the real child naming the value twice": child,
+		} {
+			if id, established := binding.occurrenceIdentity(row); established {
+				t.Errorf("%s: identity established as %q, want unestablished (two records name it)", name, id)
+			}
+			if _, established := binding.onSourceLine(row); established {
+				t.Errorf("%s: membership established, want unestablished", name)
+			}
+		}
+		if id, established := binding.occurrenceIdentity(prompt); !established || id != craftedClaudeEnvelopeUUID {
+			t.Errorf("the prompt's identity = (%q, %v), want its unique recorded uuid established", id, established)
+		}
+	})
+
+	t.Run("call-bearing rows sharing one uuid", func(t *testing.T) {
+		const sharedUUID = "cccccccc-0000-4000-8000-00000000000a"
+		callEntry := func(id, stamp string) string {
+			return craftedClaudeLine(`{"message":{"content":[{"type":"text","text":"running it"},{"type":"tool_use","id":"` + id + `","name":"Bash","input":{"command":"true"}}],"model":"claude-sonnet-4-5"},"timestamp":"2026-05-05T10:00:0` + stamp + `.000Z","type":"assistant","uuid":"` + sharedUUID + `","parentUuid":""}`)
+		}
+		resultsEntry := craftedClaudeLine(`{"message":{"content":[` +
+			`{"type":"tool_result","tool_use_id":"toolu_shared_1","content":"one"},` +
+			`{"type":"tool_result","tool_use_id":"toolu_shared_2","content":"two"}]},"timestamp":"2026-05-05T10:00:05.000Z","type":"user","uuid":"dddddddd-0000-4000-8000-00000000000b","parentUuid":""}`)
+		conversation := readCraftedClaude(t, craftedClaudeSession, map[string]string{
+			"-work-project/" + craftedClaudeSession + ".jsonl": callEntry("toolu_shared_1", "1") + callEntry("toolu_shared_2", "2") + resultsEntry,
+		})
+		if conversation.Branch == nil || conversation.Branch.Resolved {
+			t.Fatalf("the crafted read's branch answer = %+v, want the reader's own fallback verdict", conversation.Branch)
+		}
+		binding := keepAll(conversation)
+		for _, message := range conversation.Messages {
+			if message.SourceUUID == sharedUUID {
+				if _, established := binding.occurrenceIdentity(message); established {
+					t.Errorf("a call-bearing row's identity is established although two records name it")
+				}
+			}
+		}
+		for _, id := range []string{"toolu_shared_1", "toolu_shared_2"} {
+			facts := binding.resolveResult(resultWithID(t, conversation.Messages, id))
+			if facts.Linked {
+				t.Errorf("the result %q linked to %+v, want unestablished: its call rides a uuid two rows share", id, facts.Call)
+			}
+		}
+	})
+}
+
 // TestBindingEstablishesARecordedCompactionBoundary is T2b: a compaction boundary is a real entry the
 // reader records -- its uuid, its parent, and its place on the resolved line -- so the binding answers
 // its identity and membership established, while the IDE-envelope rows (whose identity the reader
@@ -317,6 +443,23 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	baseline := pair()
 	if facts := link(baseline, baseline[1].ToolResults[0]); !facts.Linked || facts.Call != (callOccurrence{MessageID: "a1", Call: 0}) {
 		t.Fatalf("the baseline pair's link = %+v, want the call at {a1 0}", facts)
+	}
+	// The read's answers are materialised once: a status word a caller writes into the read's own
+	// result value afterwards, and a replacement result occurrence with the same recorded id, are not
+	// the occurrence the read held, so neither inherits the read's lifecycle or link.
+	readBound := keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: baseline})
+	witness := readBound.resolveResult(baseline[1].ToolResults[0])
+	if !witness.Linked || !witness.Stated || witness.Status != "errored" {
+		t.Fatalf("the read's own result occurrence = %+v, want it linked and its status stated before the mutations", witness)
+	}
+	upgraded := baseline[1].ToolResults[0]
+	upgraded.Status = "completed"
+	if facts := readBound.resolveResult(upgraded); facts.Stated {
+		t.Errorf("a status word the read never held is answered as stated: %+v", facts)
+	}
+	replacement := ToolResult{ToolUseID: "toolu_x", ContentRaw: "a replacement", Status: "completed"}
+	if facts := readBound.resolveResult(replacement); facts.Linked || facts.Stated {
+		t.Errorf("a replacement result occurrence the read never held answered %+v, want unestablished", facts)
 	}
 	withoutID := pair()
 	withoutID[1].ToolResults[0].ToolUseID = ""

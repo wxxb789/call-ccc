@@ -7,20 +7,26 @@ ruling the dispatch carried); plan: [`docs/plans/0009b-source-binding.md`](../pl
 citations: [`0009b-citations.tsv`](0009b-citations.tsv). Host `linux x64`, Go `1.27.4` (the gate's own line
 names it), Python `3.15.2`, the carried AgentsView pin `83195c8a6861b8c74a4b6cb87512817fed6f8584`
 (`v0.47.0-181-g83195c8a`). Output is quoted verbatim; where a run's line is quoted in part, the cut is
-marked `…[this record's elision]`. Scratch paths (`/tmp/…`) are the host's, not the tree's.
+marked `…[this record's elision]`. Output that names the builder's home or repository root is rewritten to
+`<home>` and `<repo>` (the rewrite the earlier evidence records use); the `/tmp/…` scratch paths named
+below are the host's, not the tree's.
 
 ## 1. What the increment changed
 
-- **`ccc/internal/ccc/binding.go` (new, 189 lines)** — the seam's bound source representation:
+- **`ccc/internal/ccc/binding.go` (new, 216 lines)** — the seam's bound source representation:
   `claudeCodeProvider` (the one characterized label, taken from the inherited registry);
   `claudeEnvelopeSubtypes` (the carried reader's own `source_subtype` values for the rows it repackages
   from an IDE-context envelope); `callOccurrence{MessageID, Call}`; `resultFacts{Call, Linked, Status,
-  Stated}`; `callLink`; `sourceBinding{characterized, attributed, onLine, links}`; the pass
+  Stated}`; `sourceBinding{characterized, attributed, onLine, results}`; the pass
   `keepAll(conversation) sourceBinding`, which materialises the read's own answers once — the occurrence
-  identities it attributes to source records, the subset it selected on the source's own line, and its
-  answer per recorded result id; and the three queries `occurrenceIdentity`, `onSourceLine`,
-  `resolveResult`. Every answer is bound to a source occurrence name, never to a position in the message
-  slice, and no query recomputes a cross-record fact over the document it is asked against (D2c).
+  identities it attributes to source records (a recorded uuid that exactly one read record names, not a
+  repackaged envelope row), the subset it selected on the source's own line (the rows the reader's branch
+  walk placed — never a deferred attachment it splices in afterwards, `claudeDeferredAttachment`), and a
+  per-occurrence answer for every recorded result (keyed by the occurrence's own carried value, so a
+  replacement or edited result is not the occurrence the read held); and the three queries
+  `occurrenceIdentity`, `onSourceLine`, `resolveResult`. Every answer is bound to the source occurrence
+  the read named, never to a position in the message slice, and no query recomputes a cross-record fact
+  over the document it is asked against (D2c).
 - **`ccc/internal/ccc/selection_gate.go` (new, 69 lines)** — `ErrSelectionUnsupported`, `IsSelectionRefusal`,
   `selectionRequested` (presence of a non-nil option pointer is the request), `selectionRefusal` (the
   reference pair's diagnostic names `0009d`; a non-reference pair's names the pair), and the exported
@@ -47,10 +53,10 @@ marked `…[this record's elision]`. Scratch paths (`/tmp/…`) are the host's, 
 - **`ccc/cmd/ccc/main.go`** — `--select`/`--strict-selection` registered and presence-tracked through
   `flags.Visit`, `CheckSelectionRequest` asked **before** `readConfiguration`, the `newContinueReader` seam,
   `takesValue`, and the usage text of both surfaces.
-- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (433 lines; T2–T6, T9),
+- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (576 lines; T2–T6, T9, T2c, T5b),
   `ccc/internal/ccc/selection_gate_test.go` (120 lines; the core refusal and its no-flag control, typed-nil
   reader arm included),
-  `ccc/internal/ccc/keepall_compare_test.go` (516 lines; the two-run comparator, its mutation case T1a, the
+  `ccc/internal/ccc/keepall_compare_test.go` (588 lines; the two-run comparator, its mutation case T1a, the
   receipts case T1b, and the skipped-by-default probe), `ccc/cmd/ccc/selection_route_test.go` (215 lines;
   T7a/T7b, T8).
 - **Documents** — the goal file replaced by the re-cut text; the plan, `docs/plans/0009-decomposition.md` and
@@ -124,6 +130,24 @@ awaiting acceptance/ready while the index row had them accepted (the finding's c
 The mutations that keep the new arms sensitive, the re-derived §2 receipts, §3's table and mechanism, §5's
 numstat and §6's re-run are all below.
 
+**Fix-stage refresh (2026-12-03, review round 3).** The fix stage applied the review round's five accepted
+findings: a deferred attachment the reader splices into a result after its branch walk now keeps its
+recorded identity but never gains an established membership (T2c), so a hook whose parent does not resolve
+is no longer read as standing on the selected line; a recorded uuid establishes a fact only where exactly
+one read record names it, and a call occurrence only where its containing record's identity is that
+unambiguous recorded one (T5b), so a derived envelope value a real child also spells, and two call-bearing
+rows sharing one uuid, no longer establish anything through each other; result facts are bound to the
+read's own result occurrence by its carried value (T6), so an edited status word and a same-id replacement
+answer unestablished instead of inheriting the read's lifecycle and link; the D1 comparator reserves its
+aliases out of the preserved values' namespace (T1a), so a dangling reference spelled `#1` and a reference
+to each run's minted root no longer canonicalise alike; and this record's §2 receipt framing, §4's matrix
+description and its own host paths are corrected (the probe's set is 5 routes × 3 committed fixtures + 3
+synthetic documents; the refusal matrix drives `run` in-process; the transcripts carry `<repo>`/`<home>`).
+Every number those edits move is re-derived here: §1's per-file sizes; §2's probe copies (re-derived from
+the settled file by the same one-line substitution), both arms re-run (90 `PROBE-` lines each, all diffs
+rc=0, the receipts' digests unchanged), retained outputs and hashes; §2.1's comparator text and the three
+T1a mutation receipts; §3's table; §5's numstat; and §6's re-run.
+
 ## 2. D1 — the keep-all conversion is byte-identical on every route
 
 The probe is `ccc/internal/ccc/keepall_compare_test.go`'s `TestZZProbe0009b` (run only when
@@ -133,20 +157,20 @@ base `Convert` signature, which has no binding parameter:
 
 ```
 $ diff docs/evidence/0009b-probe/probe-before.go.txt docs/evidence/0009b-probe/probe-after.go.txt
-294c294
+343c343
 < 	return route.Convert(conversation, targetConvertInput{
 ---
 > 	return route.Convert(conversation, keepAll(conversation), targetConvertInput{
 ```
 
-Both copies are retained (`probe-before.go.txt` sha256 `9ee7f75a1163521a76e3bc417286413fd5c62ed9bf9210c9e14858775adeeab`;
-`probe-after.go.txt` sha256 `726f2749f4446faa8e951ff39820c8cc32332205d2e8cc6f3fd8194b6741609f`, equal to
+Both copies are retained (`probe-before.go.txt` sha256 `33ae52a25f96cd2509573e7f546e75353dd36c1d61acf00efcba0fd5f28d47f0`;
+`probe-after.go.txt` sha256 `bddc71679a1bd844965110dc0b3c3019415fb31ff88b5e3c1dd6c31f47485de9`, equal to
 `ccc/internal/ccc/keepall_compare_test.go`'s own digest). The one-line derivation is mechanical:
 
 ```
 $ sed 's/route\.Convert(conversation, keepAll(conversation), targetConvertInput{/route.Convert(conversation, targetConvertInput{/' \
     ccc/internal/ccc/keepall_compare_test.go > /tmp/probe-before-final.go && diff ccc/internal/ccc/keepall_compare_test.go /tmp/probe-before-final.go
-294c294
+343c343
 < 	return route.Convert(conversation, keepAll(conversation), targetConvertInput{
 ---
 > 	return route.Convert(conversation, targetConvertInput{
@@ -160,7 +184,7 @@ structural form** the after arm compares, so the receipts are comparable:
 $ sed -n '/^\/\/ keepAllIdentifierKey answers/,/^\/\/ keepAllProbeAt/p' probe-before.go.txt > /tmp/cmp-before.txt
 $ sed -n '/^\/\/ keepAllIdentifierKey answers/,/^\/\/ keepAllProbeAt/p' probe-after.go.txt > /tmp/cmp-after.txt
 $ diff /tmp/cmp-before.txt /tmp/cmp-after.txt && echo "comparator region identical"
-comparator region identical          # 139-line region
+comparator region identical          # 188-line region
 ```
 
 Both arms ran the same command, each in its own tree:
@@ -170,13 +194,13 @@ $ cd <tree>/ccc && CCC_0009B_PROBE=1 go test -count=1 -tags fts5 -run '^TestZZPr
 ```
 
 with the outputs retained beside this record: [`0009b-probe/before-20ff43f.txt`](0009b-probe/before-20ff43f.txt)
-(sha256 `1ba7a9e1b2e277160e1affa5a730d07309ed344091f458923834d9d9d8b288b6`),
+(sha256 `f7e9a6fa4a103fb7d60cdebb1cdc4dd78b926e440525b70e224eccbf8dfaf177`),
 [`0009b-probe/after-tree.txt`](0009b-probe/after-tree.txt) (sha256
-`16695a9cf36f1fdff574507c38e42153b3d4e5c7eaf7631443f3bc08b06c2a7b`) and
+`1ba7a9e1b2e277160e1affa5a730d07309ed344091f458923834d9d9d8b288b6`) and
 [`0009b-probe/after-tree-rerun.txt`](0009b-probe/after-tree-rerun.txt) (sha256
 `1ba7a9e1b2e277160e1affa5a730d07309ed344091f458923834d9d9d8b288b6`). Each output holds 30 receipts
-(5 target routes × 6 committed source sessions) plus 30 carried-record lines and 30 loss lines — 90
-`PROBE-` lines; the verdict is the receipts:
+(5 target routes × 3 committed fixtures + 3 synthetic documents) plus 30 carried-record lines and 30
+loss lines — 90 `PROBE-` lines; the verdict is the receipts:
 
 ```
 $ diff <(grep -E '^PROBE-' before-20ff43f.txt) <(grep -E '^PROBE-' after-tree.txt); echo "cross-revision rc=$?"
@@ -188,8 +212,9 @@ rerun rc=0
 so on every route the keep-all conversion's bytes canonicalise exactly as the base revision's direct
 conversion did: *keep-all is byte-identical on every route* (D1), and the rerun on the settled tree puts the
 same bytes behind both. The three retained outputs are byte-identical in their 90 `PROBE-` lines; the
-framework's closing line carries the run's own elapsed time and so differs between the after runs and the
-before run (which happened to coincide with the rerun's).
+framework's closing line carries the run's own elapsed time, which is also the only line on which the
+before run (`0.047s`) and the two after runs (`0.046s`) differ — the after runs' transcripts are
+byte-identical to each other.
 
 ### 2.1 the comparison is structural, and normalises only what the writer mints
 
@@ -199,24 +224,27 @@ as one object, since it is one document, not a line per record). The canonical f
 identifier slot — a member whose name, `_`/`-` removed and case folded, ends in `id` — that differs between
 the two runs is an identifier the writer minted fresh (a turn identity, a session id), and is replaced,
 definition and every occurrence as a whole string, by a positional alias assigned in deterministic
-first-appearance order; every value the two runs agree on stays verbatim. Two conversions of one input
-therefore canonicalise alike although their fresh identities differ, while a changed parent edge, a changed
-dangling reference (no definition backs it, so it stays verbatim) and a changed stable value (the probe's
-fixed provider name, which travels under an identifier-ish key) each change the form — the three change
-arms — and this file's `keepAllBeforeArmReceipts` is the same canonicalisation of each before-run
+first-appearance order; every value the two runs agree on stays verbatim. An alias is reserved out of the
+preserved values' namespace before it is used (`keepAllReserveAliases`): a preserved string that merely
+spells the alias is never rewritten into one, so a dangling reference spelled `#1` and a reference to each
+run's own minted root stay different. Two conversions of one input therefore canonicalise alike although
+their fresh identities differ, while a changed parent edge, a changed dangling reference (no definition
+backs it, so it stays verbatim), a changed stable value (the probe's fixed provider name, which travels
+under an identifier-ish key) and a dangling reference spelled like an alias each change the form — the
+change arms — and this file's `keepAllBeforeArmReceipts` is the same canonicalisation of each before-run
 conversion, pinned per route and document.
 
 The **comparator is committed and gate-run**:
-`TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities` (T1a) drives all four arms through the very
-function the receipts use. Two mutations, each run against the settled tree and restored after:
+`TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities` (T1a) drives all five arms through the very
+function the receipts use. Three mutations, each run against the settled tree and restored after:
 
 - Blanket collection (every identifier-slot string aliased, the review round's finding 3 shape) turns the
   dangling-reference and stable-value arms red:
 
 ```
 --- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
-    keepall_compare_test.go:462: the canonical form is identical across a changed dangling reference (7355187dc847e5560c561ac3e16f2dff14795b360004fd8db2b159ac25ce9cfa): a value no definition backs must stay verbatim
-    keepall_compare_test.go:474: the canonical form is identical across a changed stable value (3dc2a02e745f2fa26733f0e59ce3d55faaeadfa4b590c24e15229882f1be41ff): a same-length provider name must stay verbatim
+    keepall_compare_test.go:512: the canonical form is identical across a changed dangling reference (7355187dc847e5560c561ac3e16f2dff14795b360004fd8db2b159ac25ce9cfa): a value no definition backs must stay verbatim
+    keepall_compare_test.go:547: the canonical form is identical across a changed stable value (3dc2a02e745f2fa26733f0e59ce3d55faaeadfa4b590c24e15229882f1be41ff): a same-length provider name must stay verbatim
 FAIL
 FAIL	go.kenn.io/agentsview/ccc/internal/ccc	0.026s
 FAIL
@@ -227,7 +255,18 @@ FAIL
 
 ```
 --- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
-    keepall_compare_test.go:482: two conversions of one document canonicalise differently (2377243c99b8d6cca79348789982317245d9341a977e0c309ece160d67659724 and 7bf566bec0668f4327b38e55b400fdb3c4b93a0066f930303391bac274fa094c): the comparator leaks a minted identity
+    keepall_compare_test.go:554: two conversions of one document canonicalise differently (9ac91b273e979310312c7fbe94a61527eb202253506bf9476b676223bfe6abf1 and d5188e654bc46269c8860bc20c44c28871073e1c3c0414bdda998a0236ab80a9): the comparator leaks a minted identity
+FAIL
+FAIL	go.kenn.io/agentsview/ccc/internal/ccc	0.024s
+FAIL
+```
+
+- Skipping the alias reservation (the review round 3 finding's shape) turns the dangling-reference-vs-real-
+  edge arm red:
+
+```
+--- FAIL: TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities (0.00s)
+    keepall_compare_test.go:534: the canonical form is identical across a dangling reference and a real parent edge (28351cd17f94680dadd07d8c74b8abba46e67640088e8913bcac37e746fa4b3f): an alias must not collide with a preserved value
 FAIL
 FAIL	go.kenn.io/agentsview/ccc/internal/ccc	0.024s
 FAIL
@@ -239,7 +278,7 @@ writer's originator literal (`"ccc"` → `"ccd"`) — turns every Codex receipt 
 
 ```
 --- FAIL: TestKeepAllConversionsMatchTheBeforeArmReceipts (0.02s)
-    keepall_compare_test.go:375: codex/fixture-pi: canonical sha256 7a623e82a02d94a37420ec49c5b2fad58961c63c72a1b09e94aa8a15273b5176, the before arm's receipt says 00a5f3bdf9107f073e8eeca2d5d830e6133c47a22247f04f772913908fbed2e1
+    keepall_compare_test.go:424: codex/fixture-pi: canonical sha256 7a623e82a02d94a37420ec49c5b2fad58961c63c72a1b09e94aa8a15273b5176, the before arm's receipt says 00a5f3bdf9107f073e8eeca2d5d830e6133c47a22247f04f772913908fbed2e1
     …[this record's elision: five more codex receipts]
 FAIL
 FAIL	go.kenn.io/agentsview/ccc/internal/ccc	0.047s
@@ -257,13 +296,17 @@ membership as the read's own branch verdict states it. Everything the read does 
 
 | obligation | test (gate-run) | mutation applied | observed |
 |---|---|---|---|
-| T2 resolvable DAG | `TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished` | the envelope exclusion dropped (`attributedIdentity` attributing every recorded uuid) | `binding_test.go:106: the synthesized row's identity is established as "uuuuuuuu-0000-4000-8000-000000000001:ide-context", want unestablished` and `:109: the synthesized row's membership is established, want unestablished` |
-| T2b recorded compaction boundary | `TestBindingEstablishesARecordedCompactionBoundary` | a blanket rejection of every system row (`message.IsSystem` in place of the subtype exclusion) | `binding_test.go:267: the boundary's identity = ("", false), want "u2" established` and `:270: the boundary's membership = (false, false), want established on the selected line` |
-| T3 fallback arm | `TestBindingLeavesAFallbackReadsMembershipUnestablished` | the `Resolved` requirement dropped in `keepAll` | `binding_test.go:145: message 1 of a fallback read has an established membership, want unestablished` (×2) |
-| T4 joined read | `TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts` | the `Joined` requirement dropped in `keepAll` | `binding_test.go:176: joined message 1 has an established membership, want unestablished (the head's verdict is no per-member verdict)` (×4) |
-| T5 synthesized rows | `TestBindingCarriesNoIdentityOriginForSynthesizedRows` | the envelope exclusion dropped (the same mutation as T2's) | `binding_test.go:229: a standalone envelope with its own uuid: identity established as "uuuuuuuu-0000-4000-8000-00000000000b", want unestablished` + `:232` (×6 lines over three rows) |
-| T6 call link + status | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the unique-occurrence check relaxed (`counts == 1` → `counts >= 1`) | `binding_test.go:329: a result whose id two calls share linked to {MessageID:a1 Call:1}, want unestablished` and `:333: the duplicated pair's link = {Call:{MessageID:a1 Call:1} Linked:true Status:errored Stated:true}, want unestablished before the cut` |
-| T9 facts bound to occurrences | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | the selected-line answer applied to any record with a uuid (the saved-verdict shortcut) | `binding_test.go:374: a replacement row the read never held has an established membership` and `:389: truncated message 0's membership is established, want unestablished` |
+| T2 resolvable DAG | `TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished` | the envelope exclusion dropped (`attributedIdentity` attributing every recorded uuid) | `binding_test.go:124: the synthesized row's identity is established as "uuuuuuuu-0000-4000-8000-000000000001:ide-context", want unestablished` and `:127: the synthesized row's membership is established, want unestablished` |
+| T2b recorded compaction boundary | `TestBindingEstablishesARecordedCompactionBoundary` | a blanket rejection of every system row (`message.IsSystem` in place of the subtype exclusion) | `binding_test.go:393: the boundary's identity = ("", false), want "u2" established` and `:396: the boundary's membership = (false, false), want established on the selected line` |
+| T2c deferred attachment | `TestBindingLeavesADeferredAttachmentsMembershipUnestablished` | the deferred-attachment exclusion dropped in `keepAll` (`claudeDeferredAttachment` answering `false`); and, as the over-correction's own arm, those rows excluded from `attributed` too | `binding_test.go:198: the hook row's membership is established, want unestablished (the reader spliced the row in by timestamp after its branch walk and routed its unresolved parent to the main result by default)`; `binding_test.go:195: the hook row's identity = ("", false), want its recorded uuid established` |
+| T3 fallback arm | `TestBindingLeavesAFallbackReadsMembershipUnestablished` | the `Resolved` requirement dropped in `keepAll` | `binding_test.go:163: message 1 of a fallback read has an established membership, want unestablished` (×2) |
+| T4 joined read | `TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts` | the `Joined` requirement dropped in `keepAll` | `binding_test.go:233: joined message 1 has an established membership, want unestablished (the head's verdict is no per-member verdict)` (×4) |
+| T5 synthesized rows | `TestBindingCarriesNoIdentityOriginForSynthesizedRows` | the envelope exclusion dropped (the same mutation as T2's) | `binding_test.go:286: a standalone envelope with its own uuid: identity established as "uuuuuuuu-0000-4000-8000-00000000000b", want unestablished` + `:289` (×6 lines over three rows) |
+| T5b ambiguous identity | `TestBindingRequiresAnUnambiguousOccurrence` (`a recorded uuid colliding with a derived envelope value`, `call-bearing rows sharing one uuid`) | the uniqueness filter dropped (`named[identity] != 1` removed) | `binding_test.go:324` / `:327` (the synthesized row and the real child spelling the derived value, both established) and `:353: a call-bearing row's identity is established although two records name it` + `:360` (×2) |
+| T5b ambiguous call occurrence | the same test, `call-bearing rows sharing one uuid` arm | the call-placement attribution requirement dropped (`attributable` guard removed) | `binding_test.go:360: the result "toolu_shared_1" linked to {MessageID:cccccccc-0000-4000-8000-00000000000a Call:0}, want unestablished: its call rides a uuid two rows share` (×2) |
+| T6 call link + status | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the unique-occurrence check relaxed (`callCounts == 1` → `>= 1`) | `binding_test.go:472: a result whose id two calls share linked to {MessageID:a1 Call:1}, want unestablished` and `:476: the duplicated pair's link = {Call:{MessageID:a1 Call:1} Linked:true Status:errored Stated:true}, want unestablished before the cut` |
+| T6 result occurrence | the same test, the same-binding arms | the occurrence key relaxed to the recorded id and the status read from the argument at query time | `binding_test.go:458: a status word the read never held is answered as stated: {Call:{MessageID:a1 Call:0} Linked:true Status:completed Stated:true}` and `:462: a replacement result occurrence the read never held answered {Call:{MessageID:a1 Call:0} Linked:true Status:completed Stated:true}, want unestablished` |
+| T9 facts bound to occurrences | `TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache` | the selected-line answer applied to any record with a uuid (the saved-verdict shortcut) | `binding_test.go:517: a replacement row the read never held has an established membership` and `:532: truncated message 0's membership is established, want unestablished` |
 
 T2 and T3 are the discriminating pair the clause demands: two inputs whose **projected message graph is the
 same**, one parsed as a resolvable DAG and one through the reader's file-order fallback
@@ -273,10 +316,20 @@ a linear-parsed companion); T5 pins the **pair** of indistinguishable IDE-envelo
 envelope whose prompt survived and a standalone envelope whose prompt did not — beside a third row whose
 recorded uuid spells the derived value, all unestablished, so no shape or suffix heuristic can make either
 established. T2b is T5's positive control: the mutation that makes the envelope rows established (or the
-one that makes every system row unestablished) cannot pass both. T6's negative arms are run against a
+one that makes every system row unestablished) cannot pass both. T2c pins the other side of the walk's
+reach: a deferred attachment the reader splices into a result afterwards keeps its recorded identity but
+never gains a membership, even though the branch verdict is `resolved` and the reader routed the row into
+the main result — with the resolved prompt beside it as the control arm that the exclusion is per-row and
+not a retreat. T6's negative arms are run against a
 binding materialised over the read — the ambiguity stays unestablished when a *copy of the document* has one
 of the two same-id calls removed, where the review head's per-query recount answered `Linked:true`
-(the finding's measurement); T9's replacement-row arm is the same permanence for membership.
+(the finding's measurement) — and its same-binding arms pin the occurrence binding itself: a status word a
+caller writes into the read's own result value, and a replacement result occurrence with the same recorded
+id, answer unestablished because the read never held them (the review head's query-time read upgraded both).
+T5b pins the uniqueness rule at both ends of the seam: a uuid two read records name establishes no
+identity, membership or call occurrence — for either row — including the derived envelope value a real
+child also spells, which the native DAG never sees as a duplicate because the reader mints it after branch
+selection. T9's replacement-row arm is the same permanence for membership.
 
 The mechanism for "the read attributes the identity to the source's own record" is the inherited reader's
 own **record classification**, carried as `Message.SourceSubtype`: the reader gives the rows it builds from
@@ -284,11 +337,18 @@ an IDE-context envelope one of two subtypes — the standalone shape promoted by
 `classifyClaudeSystemMessage` and the row split out of a mixed entry by `claudeIDEEnvelopeMessage`, whose
 `SourceUUID` it derives from the entry's own (`agentsview/internal/parser/claude.go`'s
 `claudeIDEEnvelopeTags`) — and the binding attributes identity to a record only where that classification
-does not name an envelope row. This is a reading of a field the reader writes on exactly those rows — not an
+does not name an envelope row and the read holds that uuid exactly once (a uuid two read records name is no
+occurrence name, whichever rows name it). The same reader surface answers the walk's other edge: the
+reader's own hook-subtype predicate (`parser.IsClaudeHookSubtype`) names the deferred attachment rows the
+attachment pass splices into a result after the walk, and the binding withholds membership from exactly
+those rows — their recorded identity stays established, because the reader never wrote it — so a hook whose
+parent did not resolve is not read as standing on the selected line merely because the reader routed it to
+the main result. This is a reading of fields and predicates the reader writes and exports — not an
 inspection of the id's shape or suffix, which no layer here performs (the clause's own prohibition) — and no
-inherited-parser change is needed for the clause: the read says which rows it repackaged, and the contract's
-declared limit is what stands for a source that never recorded the fact. The classification travels on both
-read paths (the source parse and the archive projection's stored `source_subtype`).
+inherited-parser change is needed for the clause: the read says which rows it repackaged and which it
+spliced, and the contract's declared limit is what stands for a source that never recorded the fact. The
+classification travels on both read paths (the source parse and the archive projection's stored
+`source_subtype`).
 
 D2b: the two concepts are one structure no longer. `route_shared.go`'s walk is `loweredLine`, typed
 `unflaggedLoweredLine`, and its doc states it is the **unflagged writer lowering** — the writers' fallback
@@ -301,7 +361,8 @@ reads it (grep: `codex_target.go:442`, `opencode_target.go:597`, `route_shared.g
 than enumerated: `ccc.NewSourceReader(cfg).Providers()` × `ccc.Targets()`, each flag independently, in a
 non-empty and an empty-or-false spelling —
 **1620 subtests = 81 accepted source spellings × 5 targets × 4 arms**, all passing in one run, each an
-executed CLI process whose reader seam was reached zero times and whose target home stayed empty:
+in-process CLI invocation (`runCLI` → `run`, `ccc/cmd/ccc/main_test.go:106`) whose reader seam was reached
+zero times and whose target home stayed empty:
 
 ```
 --- PASS: TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened (0.39s)
@@ -342,7 +403,7 @@ inside the default-reader path the typed nil used to mean:
 panic: runtime error: invalid memory address or nil pointer dereference [recovered, repanicked]
 …[this record's elision: the harness frames]
 go.kenn.io/agentsview/ccc/internal/ccc.(*SourceReader).resolveFactory(0x0, {0x1310013, _})
-	/home/azureuser/repos/call-ccc/ccc/internal/ccc/reader.go:276 +0x27e
+	<repo>/ccc/internal/ccc/reader.go:276 +0x27e
 …[this record's elision: the call path through Read and readForConversion]
 FAIL	go.kenn.io/agentsview/ccc/internal/ccc	…
 ```
@@ -378,23 +439,23 @@ The changed paths this increment owns, in the shape the clause names them:
   files (`0009b-citations.tsv`, `0009b-probe/`).
 
 `git diff --numstat 20ff43f…` on the working tree at this record's refresh — the whole increment as it
-stands (committed at `e9bbeb9`, plus the apply and both fix rounds' edits, uncommitted by instruction);
-everything is tracked, so the new files appear as additions and the 0009a archiving move as a rename, and
-this record's own row is its line count at measurement (after the operator's commit the same numbers come
-from `git diff --numstat 20ff43f <commit>`):
+stands (committed at `e9bbeb9`, plus the apply and the three fix rounds' edits, uncommitted by
+instruction); everything is tracked, so the new files appear as additions and the 0009a archiving move as
+a rename, and this record's own row is its line count at measurement (after the operator's commit the same
+numbers come from `git diff --numstat 20ff43f <commit>`):
 
 ```
 35	5	AGENTS.md
 62	15	ccc/cmd/ccc/main.go
 215	0	ccc/cmd/ccc/selection_route_test.go
 1	0	ccc/internal/ccc/archive.go
-189	0	ccc/internal/ccc/binding.go
-433	0	ccc/internal/ccc/binding_test.go
+216	0	ccc/internal/ccc/binding.go
+576	0	ccc/internal/ccc/binding_test.go
 24	0	ccc/internal/ccc/claude_target.go
 28	3	ccc/internal/ccc/codex_target.go
 57	10	ccc/internal/ccc/continue.go
 25	0	ccc/internal/ccc/conversation.go
-516	0	ccc/internal/ccc/keepall_compare_test.go
+588	0	ccc/internal/ccc/keepall_compare_test.go
 27	0	ccc/internal/ccc/omp_target.go
 34	4	ccc/internal/ccc/opencode_target.go
 24	0	ccc/internal/ccc/pi_target.go
@@ -406,13 +467,13 @@ from `git diff --numstat 20ff43f <commit>`):
 60	0	docs/decisions/OPEN-QUESTIONS.md
 1	1	docs/evidence/0009a-citations.tsv
 3	1	docs/evidence/0009a-native-oracle-v3.md
-36	0	docs/evidence/0009b-citations.tsv
+38	0	docs/evidence/0009b-citations.tsv
 94	0	docs/evidence/0009b-probe/after-tree-rerun.txt
 94	0	docs/evidence/0009b-probe/after-tree.txt
 94	0	docs/evidence/0009b-probe/before-20ff43f.txt
-516	0	docs/evidence/0009b-probe/probe-after.go.txt
-516	0	docs/evidence/0009b-probe/probe-before.go.txt
-535	0	docs/evidence/0009b-source-binding.md
+588	0	docs/evidence/0009b-probe/probe-after.go.txt
+588	0	docs/evidence/0009b-probe/probe-before.go.txt
+621	0	docs/evidence/0009b-source-binding.md
 108	16	docs/goals/0009b-source-binding.md
 2	2	docs/goals/README.md
 1	1	docs/goals/archive/0002-claude-to-codex-continuation.md
@@ -421,7 +482,7 @@ from `git diff --numstat 20ff43f <commit>`):
 67	8	docs/plans/0009-decomposition.md
 1	1	docs/plans/0009a-native-oracle-v3.md
 1	1	docs/plans/0009a-native-oracle.md
-143	8	docs/plans/0009b-source-binding.md
+153	8	docs/plans/0009b-source-binding.md
 ```
 
 ## 6. The gate
@@ -430,13 +491,13 @@ from `git diff --numstat 20ff43f <commit>`):
 transcript verbatim (12 lines; the gate's own elisions are its `…`):
 
 ```
-gate: /home/azureuser/repos/call-ccc
-gate: go=/home/azureuser/.local/share/mise/installs/go/1.27.4/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
+gate: <repo>
+gate: go=<home>/.local/share/mise/installs/go/1.27.4/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
   PASS     gofmt       3625 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
-  PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at /home/azureuser/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> /home/azureuser/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
+  PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at <home>/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> <home>/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
   PASS     selftest    Ran 489 tests in 11.356s (rc=0)
   PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5789 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 12 row(s) verified
@@ -496,13 +557,13 @@ accepted findings applied, the re-derived probe evidence and this refresh's edit
 `GATE: PASS`, the transcript verbatim (12 lines; the gate's own elisions are its `…`):
 
 ```
-gate: /home/azureuser/repos/call-ccc
-gate: go=/home/azureuser/.local/share/mise/installs/go/1.27.4/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
+gate: <repo>
+gate: go=<home>/.local/share/mise/installs/go/1.27.4/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
   PASS     gofmt       3631 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
-  PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at /home/azureuser/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> /home/azureuser/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
+  PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at <home>/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> <home>/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
   PASS     selftest    Ran 489 tests in 8.983s (rc=0)
   PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5790 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 13 row(s) verified
@@ -514,6 +575,31 @@ Every line the apply-stage re-run quotes repeats verbatim, apart from the selfte
 `citations` row count (13: the T1a row was renamed and the T2b row added) and the secrets scan's file count
 (the two new citations-bearing edits); `gofmt` counts the same tracked files and the parity walk the same
 git-visible set as the apply-stage re-run.
+
+Re-run at the fix stage's third round (2026-12-03, review round 3), on the settled tree — the five
+accepted findings applied, the re-derived probe evidence, the two new citations rows and this refresh's
+edits in place — exit code `0`, `GATE: PASS`, the transcript verbatim (12 lines; the gate's own elisions
+are its `…`):
+
+```
+gate: <repo>
+gate: go=<home>/.local/share/mise/installs/go/1.27.4/bin/go module=ccc targets=./cmd/ccc/... ./internal/ccc/...
+  PASS     gofmt       3631 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        3 package(s) ok (in ccc)
+  PASS     portability pin 83195c8a6861b8c74a4b6cb87512817fed6f8584 (v0.47.0-181-g83195c8a) | module ccc built and tested against the pristine checkout at <home>/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584 | ran with -modfile=portability.mod (replace -> <home>/.cache/ccc-upstream/83195c8a6861b8c74a4b6cb87512817fed6f8584) and portability.sum beside it | go build ./cmd/ccc/... ./internal/ccc/... -> rc=0 | 3 package(s) ok
+  PASS     selftest    Ran 489 tests in 8.453s (rc=0)
+  PASS     parity      … | : 83195c8a6861b8c74a4b6cb87512817fed6f8584 | layout: carry root agentsview/, this repository's module ccc | carried: 5579 file(s) identical to the pinned revision (compared through git's own object store) | deviations: 1 upstream path(s) declared (1 of them carried with the bytes this tree stores) + 1 generated input(s), all present as declared | owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5790 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
+  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 15 row(s) verified
+  PASS     secrets     no leaks found in 268 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+GATE: PASS
+```
+
+Every line the second-round re-run quotes repeats verbatim, apart from the selftest's duration, the
+`citations` row count (15: the T2c and T5b rows added) and the secrets scan's file count (unchanged at 268:
+this round added no file the scan counts); `gofmt` counts the same tracked files and the parity walk the
+same git-visible set.
 
 ## 7. What this increment does not establish, and what it discloses
 
@@ -530,6 +616,6 @@ git-visible set as the apply-stage re-run.
   round's per-finding receipts live in the stage report, and this record re-derives the numbers that round
   moved.
 - **Scratch is not evidence.** The before arm's worktree (`/tmp/ccc-0009b-before`) and the mutation
-  copies/patches (`/tmp/…`, this round's under `/tmp/0009b-fix/`) are host scratch: the retained probe
+  copies/patches (`/tmp/…`, this round's under `/tmp/0009b-fix-r3/`) are host scratch: the retained probe
   copies and outputs above are the parts of them this record depends on, and the tree carries no scratch
   plan.
