@@ -138,7 +138,8 @@ type ClaudeTranscript struct {
 
 // convertToClaudeTarget is this route's conversion entry; the selection increments (0009c/0009d) lower
 // from the binding it is handed.
-func convertToClaudeTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+func convertToClaudeTarget(bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+	conv := bound.snapshot()
 	transcript, err := ConvertToClaudeTranscript(conv, ClaudeTargetOptions{
 		CLIVersion:   in.CLIVersion,
 		Now:          in.Now,

@@ -288,14 +288,19 @@ in that increment's `<goal>-citations.tsv`, which the required `citations` gate 
   after the cut is the defect class this rule exists to keep out, not a local bug to patch.
 - **The read→binding seam carries only what the read established** (0009b re-cut, operator ruling 2026-12-03,
   on two converging cross-family consults). For the one source this series has characterized — the **Claude
-  Code transcript's surfaced document** (what the carried reader returns, not the raw transcript it walked) —
+  Code transcript's surfaced document** (what the carried reader returns, not the raw transcript it walked,
+  and only where the document states that provenance: an archive projection of the same session, or a
+  document stating none, establishes nothing here) —
   the pass materialises the occurrence identity the read attributes to the source's own record,
   a result's link to a call through that call's own recorded id, the lifecycle state a result's own status
   field states, and the active-line membership the read's own branch verdict states. The pass freezes that
   snapshot and mints an **unforgeable handle** per surfaced record and result; every query is keyed by such a
   handle — never by a `Message`/`ToolResult` value and never by a digest of one — so a caller-constructed
   copy, a replacement, a duplicated equal-valued record or a reordered slice is not the bound object:
-  value-cloning is unrepresentable by type, not detectable by comparison. Every fact the read does
+  value-cloning is unrepresentable by type, not detectable by comparison. That frozen snapshot is the
+  **writer's whole input**: a production conversion hands each route's writer the binding and nothing else,
+  every accessor returns values detached from the snapshot, and a document mutated after the pass cannot
+  move the bytes a conversion writes. Every fact the read does
   not state is `unknown`/`unestablished` **permanently** and may not be upgraded anywhere downstream: an
   id-less event, an ambiguous or duplicated id, a parent a reader projected through a visible-ancestor rule,
   an archived summary with no recorded outcome, a statusless carrier row emitted for pairing, and a row the

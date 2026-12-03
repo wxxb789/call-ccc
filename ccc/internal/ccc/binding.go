@@ -12,6 +12,12 @@ import (
 // from the parser's own name for it.
 const claudeCodeProvider = string(parser.AgentClaude)
 
+// transcriptRead is the provenance a document states when a carried reader produced it from the source's
+// own bytes (conversation.go's Fidelity.ReadFrom): the one read this increment characterizes. An archive
+// read is the inherited projection of stored rows, not that read, and a document stating none is not
+// shown to be one, so neither establishes any fact here.
+const transcriptRead = "source"
+
 // claudeEnvelopeSubtypes are the source_subtype values the carried Claude reader gives the rows it
 // builds from an IDE-context envelope (agentsview/internal/parser/claude.go's classifyClaudeSystemMessage
 // and claudeIDEEnvelopeMessage, whose SourceUUID the reader derives from the entry's own): whether the
@@ -85,16 +91,21 @@ type boundRecord struct {
 
 // sourceBinding is the read->target seam's bound source representation: what the read itself established
 // about one document's cross-record facts, frozen by the keep-all pass (keepAll) as an immutable snapshot
-// of the records the read surfaced. Every query takes a handle this snapshot minted; nothing maps a
-// Message or ToolResult value, or a digest of one, to facts. It answers only for the one source this
-// increment characterizes and only where the read states the fact; everything else is unestablished,
-// permanently, and no per-dialect inference may be added here (docs/goals/0009b-source-binding.md, the
-// root AGENTS.md's established-only rule).
+// of the records the read surfaced -- and the frozen document those records are, which is the whole input
+// of every production conversion (convertWithBinding hands route.Convert this binding and nothing else).
+// Every query takes a handle this snapshot minted; nothing maps a Message or ToolResult value, or a
+// digest of one, to facts. It answers facts only for the one source this increment characterizes and only
+// where the read states the fact; everything else is unestablished, permanently, and no per-dialect
+// inference may be added here (docs/goals/0009b-source-binding.md, the root AGENTS.md's established-only
+// rule).
 type sourceBinding struct {
 	binding       uint64
 	characterized bool
-	records       []boundRecord
-	results       []resultFacts
+	// document is the read's conversation as the read returned it, with every message frozen: what
+	// snapshot() answers from, and the record the bound records were minted over.
+	document Conversation
+	records  []boundRecord
+	results  []resultFacts
 }
 
 var bindingSerials atomic.Uint64
@@ -105,31 +116,48 @@ var bindingSerials atomic.Uint64
 // the writer's line lowering (route_shared.go's unflaggedLoweredLine) is not consulted here.
 func keepAll(conversation Conversation) sourceBinding {
 	binding := sourceBinding{
-		binding:       bindingSerials.Add(1),
-		characterized: strings.EqualFold(strings.TrimSpace(conversation.Source.Provider), claudeCodeProvider),
+		binding:  bindingSerials.Add(1),
+		document: frozenConversation(conversation),
+		characterized: conversation.Fidelity.ReadFrom == transcriptRead &&
+			strings.EqualFold(strings.TrimSpace(conversation.Source.Provider), claudeCodeProvider),
+	}
+	binding.records = make([]boundRecord, 0, len(binding.document.Messages))
+	for index, message := range binding.document.Messages {
+		record := boundRecord{
+			id:      recordHandle{binding: binding.binding, index: uint32(index)},
+			message: message,
+		}
+		for range message.ToolResults {
+			record.results = append(record.results, resultHandle{
+				binding: binding.binding,
+				index:   uint32(len(binding.results)),
+			})
+			binding.results = append(binding.results, resultFacts{})
+		}
+		binding.records = append(binding.records, record)
 	}
 	if !binding.characterized {
 		return binding
 	}
-	named := make(map[string]int, len(conversation.Messages))
-	for _, message := range conversation.Messages {
+	named := make(map[string]int, len(binding.document.Messages))
+	for _, message := range binding.document.Messages {
 		if message.SourceUUID != "" {
 			named[message.SourceUUID]++
 		}
 	}
-	attributed := make(map[string]struct{}, len(conversation.Messages))
-	for _, message := range conversation.Messages {
+	attributed := make(map[string]struct{}, len(binding.document.Messages))
+	for _, message := range binding.document.Messages {
 		identity, attribute := attributedIdentity(message)
 		if !attribute || named[identity] != 1 {
 			continue
 		}
 		attributed[identity] = struct{}{}
 	}
-	branch := conversation.Branch
+	branch := binding.document.Branch
 	membershipEstablished := branch != nil && branch.Resolved && !branch.Joined
 	callCounts := make(map[string]int)
 	places := make(map[string]callOccurrence)
-	for _, message := range conversation.Messages {
+	for _, message := range binding.document.Messages {
 		_, attributable := attributed[message.SourceUUID]
 		for callIndex, call := range message.ToolCalls {
 			if call.ToolUseID == "" {
@@ -141,32 +169,23 @@ func keepAll(conversation Conversation) sourceBinding {
 			}
 		}
 	}
-	binding.records = make([]boundRecord, 0, len(conversation.Messages))
-	for _, message := range conversation.Messages {
-		record := boundRecord{
-			id:      recordHandle{binding: binding.binding, index: uint32(len(binding.records))},
-			message: frozenRecord(message),
-		}
+	for index := range binding.records {
+		message := binding.records[index].message
 		if identity, attribute := attributedIdentity(message); attribute && named[identity] == 1 {
-			record.facts.Identity, record.facts.Attributed = identity, true
+			binding.records[index].facts.Identity, binding.records[index].facts.Attributed = identity, true
 		}
-		if record.facts.Attributed && membershipEstablished && !claudeDeferredAttachment(message) {
-			record.facts.OnLine, record.facts.OnLineKnown = true, true
+		if binding.records[index].facts.Attributed && membershipEstablished && !claudeDeferredAttachment(message) {
+			binding.records[index].facts.OnLine, binding.records[index].facts.OnLineKnown = true, true
 		}
-		for _, result := range message.ToolResults {
-			record.results = append(record.results, resultHandle{
-				binding: binding.binding,
-				index:   uint32(len(binding.results)),
-			})
+		for resultIndex, result := range message.ToolResults {
 			answer := resultFacts{Status: result.Status, Stated: result.Status != ""}
 			if callCounts[result.ToolUseID] == 1 {
 				if place, placeable := places[result.ToolUseID]; placeable {
 					answer.Call, answer.Linked = place, true
 				}
 			}
-			binding.results = append(binding.results, answer)
+			binding.results[binding.records[index].results[resultIndex].index] = answer
 		}
-		binding.records = append(binding.records, record)
 	}
 	return binding
 }
@@ -202,13 +221,42 @@ func frozenRecord(message Message) Message {
 	return message
 }
 
+// frozenConversation answers a copy of one document detached from the caller's own: the messages slice
+// and each record's own slices copied, and the read's branch verdict copied by value, so nothing a caller
+// does to its own document after the pass can move what this copy says.
+func frozenConversation(conversation Conversation) Conversation {
+	frozen := conversation
+	frozen.Messages = make([]Message, len(conversation.Messages))
+	for index, message := range conversation.Messages {
+		frozen.Messages[index] = frozenRecord(message)
+	}
+	if conversation.Branch != nil {
+		branch := *conversation.Branch
+		frozen.Branch = &branch
+	}
+	return frozen
+}
+
+// snapshot answers the frozen document the keep-all pass holds: the whole input a production conversion's
+// writer lowers from (convertWithBinding hands route.Convert this binding, and nothing else names the
+// read's document). Every call returns the messages detached from the snapshot's own, so a consumer
+// editing what it was handed cannot move the snapshot under another handle.
+func (b sourceBinding) snapshot() Conversation {
+	return frozenConversation(b.document)
+}
+
 // record answers the bound record occurrence one handle names, where this binding minted it: a handle
-// from another read, an index the snapshot does not hold, and the zero handle all answer not-held.
+// from another read, an index the snapshot does not hold, and the zero handle all answer not-held. The
+// record is detached from the snapshot -- its message's own slices and its result handles copied -- so no
+// consumer can edit the snapshot through what it was handed.
 func (b sourceBinding) record(id recordHandle) (boundRecord, bool) {
 	if id.binding != b.binding || int(id.index) >= len(b.records) {
 		return boundRecord{}, false
 	}
-	return b.records[id.index], true
+	record := b.records[id.index]
+	record.message = frozenRecord(record.message)
+	record.results = append([]resultHandle(nil), record.results...)
+	return record, true
 }
 
 // occurrenceIdentity answers the occurrence identity the read attributed to one bound record occurrence.

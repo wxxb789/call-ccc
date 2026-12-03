@@ -414,9 +414,10 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 
 // convertWithBinding runs the keep-all pass (binding.go) over the document the read returned and hands
 // its product to the route's conversion entry: it is the production route boundary every conversion
-// crosses between the read and its writer.
+// crosses between the read and its writer, and the pass's frozen snapshot is the writer's whole input --
+// the writer receives the binding and no other copy of the document.
 func convertWithBinding(route targetRoute, conversation Conversation, in targetConvertInput) (convertedTarget, error) {
-	return route.Convert(conversation, keepAll(conversation), in)
+	return route.Convert(keepAll(conversation), in)
 }
 
 // continueWith runs one conversion along a target's route.

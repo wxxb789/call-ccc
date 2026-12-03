@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -2496,19 +2497,31 @@ func TestContinueDisclosesARetryableRead(t *testing.T) {
 
 // TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter pins the production route boundary: the
 // conversion entry continueWith calls must hand the writer the binding materialised over the document
-// the read returned -- not an empty one and not a second pass's product. The instrumented route
-// observes what the boundary passes; replacing the pass's product with an empty binding there leaves
-// the snapshot empty and turns this red, which is what distinguishes a receipt re-derived beside the
-// production path from one that exercises it.
+// the read returned -- and the writer must write from that snapshot alone. The instrumented route edits
+// the read's own document *after* the pass and before the real writer runs; identical bytes still come
+// out, which is what separates a writer consuming the pass's frozen snapshot from one writing the
+// caller's mutable copy. Substituting an empty binding for the pass's product leaves the snapshot empty
+// and turns this red, and dropping the freeze (sharing the read's slices with the snapshot) turns the
+// byte comparison red too.
 func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 	conversation := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
+	pristine := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
+	if !reflect.DeepEqual(conversation.Messages, pristine.Messages) {
+		t.Fatalf("the two reads of one crafted transcript differ: %+v vs %+v",
+			conversation.Messages, pristine.Messages)
+	}
 	route := codexRoute()
+	control, err := convertWithBinding(route, pristine, targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)})
+	if err != nil {
+		t.Fatalf("converting the pristine read: %v", err)
+	}
 	inner := route.Convert
 	var handed sourceBinding
-	var handedConversation Conversation
-	route.Convert = func(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
-		handed, handedConversation = bound, conv
-		return inner(conv, bound, in)
+	route.Convert = func(bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+		handed = bound
+		conversation.Messages[1].Content = "an edit after the keep-all pass"
+		conversation.Messages[1].Dialogue = "an edit after the keep-all pass"
+		return inner(bound, in)
 	}
 	target, err := convertWithBinding(route, conversation, targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)})
 	if err != nil {
@@ -2517,16 +2530,28 @@ func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 	if len(target.Data) == 0 {
 		t.Fatal("the boundary wrote no target bytes")
 	}
-	if handedConversation.Source.SessionID != conversation.Source.SessionID ||
-		len(handedConversation.Messages) != len(conversation.Messages) {
-		t.Fatalf("the writer was not handed the read's document: %+v", handedConversation.Source)
+	// Two conversions mint fresh identities, so equality is structural: both directions of the
+	// comparator pair the same slots and assign the same aliases, and equal forms mean the edited arm
+	// wrote the read's own record. A writer reading the caller's mutable document would carry the edit
+	// and turn them apart.
+	editedForm, err := keepAllCanonicalForm(TargetCodex, target.Data, control.Data)
+	if err != nil {
+		t.Fatalf("canonicalising the edited arm against the control: %v", err)
+	}
+	controlForm, err := keepAllCanonicalForm(TargetCodex, control.Data, target.Data)
+	if err != nil {
+		t.Fatalf("canonicalising the control against the edited arm: %v", err)
+	}
+	if editedForm != controlForm {
+		t.Errorf("the writer's bytes moved with the read's own document after the pass: the writer did "+
+			"not lower from the keep-all snapshot (%s vs %s)", editedForm, controlForm)
 	}
 	if !handed.characterized {
 		t.Fatalf("the binding handed to the writer does not characterize the Claude read")
 	}
-	if len(handed.records) != len(conversation.Messages) {
+	if len(handed.records) != len(pristine.Messages) {
 		t.Fatalf("the writer received %d bound record(s) for the read's %d message(s)",
-			len(handed.records), len(conversation.Messages))
+			len(handed.records), len(pristine.Messages))
 	}
 	prompt := handed.records[1]
 	if id, established := handed.occurrenceIdentity(prompt.id); !established || id != craftedClaudeEnvelopeUUID {
@@ -2536,5 +2561,15 @@ func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 	if onLine, established := handed.onSourceLine(prompt.id); !established || !onLine {
 		t.Errorf("the handed snapshot answers the prompt's membership as (%v, %v), want it established "+
 			"on the selected line", onLine, established)
+	}
+	snapshot := handed.snapshot()
+	if !reflect.DeepEqual(snapshot.Messages, pristine.Messages) {
+		t.Fatalf("the writer's snapshot is not the read's own document:\n%+v\nwant\n%+v",
+			snapshot.Messages, pristine.Messages)
+	}
+	snapshot.Messages[1].SourceUUID = "an-edit-through-the-snapshot"
+	if again := handed.snapshot(); !reflect.DeepEqual(again.Messages, pristine.Messages) {
+		t.Errorf("a consumer editing the snapshot moved the binding's own record:\n%+v\nwant\n%+v",
+			again.Messages, pristine.Messages)
 	}
 }

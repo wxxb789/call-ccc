@@ -226,7 +226,8 @@ const defaultMaxToolNames = 12
 
 // convertToCodexTarget is this route's conversion entry; the selection increments (0009c/0009d) lower
 // from the binding it is handed.
-func convertToCodexTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+func convertToCodexTarget(bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+	conv := bound.snapshot()
 	rollout, err := ConvertToCodexRollout(conv, CodexTargetOptions{
 		CLIVersion:   in.CLIVersion,
 		Provider:     in.Provider,

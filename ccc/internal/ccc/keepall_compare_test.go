@@ -172,11 +172,15 @@ func keepAllChild(path []keepAllJSONStep, step keepAllJSONStep) []keepAllJSONSte
 }
 
 // keepAllAliases is the canonicaliser's one-to-one map between the two runs' minted values: the alias
-// each pair of fresh identities is rewritten to, and the run-owned value each alias was minted from.
+// each pair of fresh identities is rewritten to, and the run-owned value each alias was minted from. A
+// correspondence that is not one-to-one -- one run's value paired with two of the other's, or the other
+// way round -- is a conflict: canonicalising it would map two distinct identities onto one alias, so a
+// changed edge between them would certify as unchanged, and the comparison refuses instead.
 type keepAllAliases struct {
-	pairs  []keepAllAliasPair
-	first  map[string]int
-	second map[string]int
+	pairs     []keepAllAliasPair
+	first     map[string]int
+	second    map[string]int
+	conflicts []string
 }
 
 type keepAllAliasPair struct {
@@ -192,28 +196,58 @@ func newKeepAllAliases() *keepAllAliases {
 // register binds one minted value from each run to one alias, reusing the pair (or the run's own value)
 // an earlier occurrence registered: a value repeated across records is one identity, and a value only
 // one run holds is still minted, so its absence on the other side stays a difference rather than
-// becoming an equality.
+// becoming an equality. A correspondence that would give either side more than one partner is recorded
+// as a conflict, and err refuses the comparison: two distinct first-run values paired with one second-run
+// value (or the reverse) must not collapse onto one alias.
 func (a *keepAllAliases) register(first, second string, hasSecond bool) {
-	if index, seen := a.first[first]; seen {
-		if hasSecond {
-			if _, bound := a.second[second]; !bound {
-				a.second[second] = index
-			}
+	firstIndex, firstSeen := a.first[first]
+	if !hasSecond {
+		if !firstSeen {
+			a.first[first] = len(a.pairs)
+			a.pairs = append(a.pairs, keepAllAliasPair{first: first})
 		}
 		return
 	}
-	if hasSecond {
-		if index, seen := a.second[second]; seen {
-			a.first[first] = index
+	secondIndex, secondSeen := a.second[second]
+	switch {
+	case firstSeen && secondSeen:
+		if firstIndex != secondIndex {
+			a.conflict(first, second)
+		}
+	case firstSeen:
+		if bound := a.pairs[firstIndex].second; bound != "" && bound != second {
+			a.conflict(first, second)
 			return
 		}
-	}
-	index := len(a.pairs)
-	a.pairs = append(a.pairs, keepAllAliasPair{first: first, second: second})
-	a.first[first] = index
-	if hasSecond {
+		a.pairs[firstIndex].second = second
+		a.second[second] = firstIndex
+	case secondSeen:
+		if bound := a.pairs[secondIndex].first; bound != "" && bound != first {
+			a.conflict(first, second)
+			return
+		}
+		a.pairs[secondIndex].first = first
+		a.first[first] = secondIndex
+	default:
+		index := len(a.pairs)
+		a.pairs = append(a.pairs, keepAllAliasPair{first: first, second: second})
+		a.first[first] = index
 		a.second[second] = index
 	}
+}
+
+func (a *keepAllAliases) conflict(first, second string) {
+	a.conflicts = append(a.conflicts, fmt.Sprintf("first %q <-> second %q", first, second))
+}
+
+// err answers why the two runs' minted identifiers cannot be canonicalised as one-to-one pairs, or nil
+// where every correspondence is consistent.
+func (a *keepAllAliases) err() error {
+	if len(a.conflicts) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the runs' minted identifiers do not correspond one-to-one: %s",
+		strings.Join(a.conflicts, "; "))
 }
 
 // keepAllAssignAliases numbers the pairs in deterministic first-appearance order, past every string
@@ -283,6 +317,9 @@ func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 	}
 	aliases := newKeepAllAliases()
 	keepAllCollectMintedIdentifiers(values, again, schema, aliases)
+	if err := aliases.err(); err != nil {
+		return "", fmt.Errorf("canonicalising %s: %w", route, err)
+	}
 	keepAllAssignAliases(values, again, aliases)
 	for index, value := range values {
 		values[index] = keepAllRewriteIdentifiers(value, nil, schema, aliases)
@@ -381,50 +418,63 @@ func keepAllAliasedValue(member any, path []keepAllJSONStep, schema keepAllSchem
 	return aliases.pairs[index].alias, true
 }
 
-// keepAllTargetValues decodes one route's target bytes: a JSONL transcript as its lines, and the
-// OpenCode import document as one document (it is one object, not a line per record). Each line -- and
-// the document -- must hold exactly one JSON object; a second value after it is malformed framing that a
-// single Decode would silently leave unread, so it is refused rather than canonicalised as if only the
-// first value were there. Numbers are decoded as their own literals (json.Decoder.UseNumber): decoding
-// into float64 would round two distinct large integers of equal byte length onto one value, and a
-// changed raw tool argument would then canonicalise -- and digest -- as unchanged.
+// keepAllTargetValues decodes one route's target bytes: a JSONL transcript as its line-feed-terminated
+// record lines, and the OpenCode import document as one document (it is one object, not a line per
+// record). The framing is validated before anything is canonicalised: every transcript line must hold
+// exactly one JSON object, the transcript must end at a line feed (each record line is terminated, and a
+// final record without one is a different file), and no line may be blank -- so moving a line feed to
+// create a blank line, or dropping the last one, is a framing difference rather than the same digest.
+// The document, and every record, must decode as one non-null JSON object; a second value after it is
+// refused rather than canonicalised as if only the first value were there. Numbers are decoded as their
+// own literals (json.Decoder.UseNumber): decoding into float64 would round two distinct large integers of
+// equal byte length onto one value, and a changed raw tool argument would then canonicalise -- and
+// digest -- as unchanged.
 func keepAllTargetValues(route string, data []byte) ([]any, error) {
-	decodeRecord := func(input []byte) (map[string]any, error) {
-		decoder := json.NewDecoder(bytes.NewReader(input))
-		decoder.UseNumber()
-		var record map[string]any
-		if err := decoder.Decode(&record); err != nil {
-			return nil, err
-		}
-		var trailing any
-		switch err := decoder.Decode(&trailing); {
-		case err == io.EOF:
-			return record, nil
-		case err == nil:
-			return nil, fmt.Errorf("a second JSON value follows the record")
-		default:
-			return nil, fmt.Errorf("bytes follow the record and are not JSON: %w", err)
-		}
-	}
 	if route == TargetOpenCode {
-		document, err := decodeRecord(data)
+		document, err := keepAllDecodeObject(data)
 		if err != nil {
 			return nil, fmt.Errorf("the OpenCode document is not one JSON object: %w", err)
 		}
 		return []any{document}, nil
 	}
+	if !bytes.HasSuffix(data, []byte("\n")) {
+		return nil, fmt.Errorf("the transcript does not end at a line feed: its last record is unterminated")
+	}
 	var values []any
-	for lineIndex, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+	for lineIndex, line := range strings.Split(string(data[:len(data)-1]), "\n") {
 		if strings.TrimSpace(line) == "" {
-			continue
+			return nil, fmt.Errorf("line %d is blank", lineIndex+1)
 		}
-		record, err := decodeRecord([]byte(line))
+		record, err := keepAllDecodeObject([]byte(line))
 		if err != nil {
 			return nil, fmt.Errorf("line %d is not one JSON object: %w", lineIndex+1, err)
 		}
 		values = append(values, record)
 	}
 	return values, nil
+}
+
+// keepAllDecodeObject decodes one record's bytes as exactly one non-null JSON object with nothing but
+// whitespace after it.
+func keepAllDecodeObject(input []byte) (map[string]any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(input))
+	decoder.UseNumber()
+	var record map[string]any
+	if err := decoder.Decode(&record); err != nil {
+		return nil, err
+	}
+	if record == nil {
+		return nil, fmt.Errorf("the value is not a JSON object")
+	}
+	var trailing any
+	switch err := decoder.Decode(&trailing); {
+	case err == io.EOF:
+		return record, nil
+	case err == nil:
+		return nil, fmt.Errorf("a second JSON value follows the record")
+	default:
+		return nil, fmt.Errorf("bytes follow the record and are not JSON: %w", err)
+	}
 }
 
 func sortedStringKeys[V any](values map[string]V) []string {
@@ -729,6 +779,26 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 			"dangling parent (%s): a parent reference differs and must not be aliased as if minted",
 			firstDifferingGhost)
 	}
+	// A correspondence must be one-to-one on both sides: if the first run's mint-a and mint-b both pair
+	// with the same rerun value, collapsing the two onto one alias maps a child hanging off mint-a and
+	// one hanging off mint-b to the same bytes, and a changed parent edge would certify as unchanged.
+	// The inconsistent correspondence is refused instead of canonicalised.
+	collapsedRerun := `{"type":"message","uuid":"rerun-x","parentUuid":""}` + "\n" +
+		`{"type":"message","uuid":"rerun-x","parentUuid":""}` + "\n" +
+		`{"type":"message","uuid":"rerun-child","parentUuid":"rerun-x"}`
+	for name, body := range map[string]string{
+		"a child hanging off mint-a": `{"type":"message","uuid":"mint-a","parentUuid":""}` + "\n" +
+			`{"type":"message","uuid":"mint-b","parentUuid":""}` + "\n" +
+			`{"type":"message","uuid":"mint-child","parentUuid":"mint-a"}`,
+		"a child hanging off mint-b": `{"type":"message","uuid":"mint-a","parentUuid":""}` + "\n" +
+			`{"type":"message","uuid":"mint-b","parentUuid":""}` + "\n" +
+			`{"type":"message","uuid":"mint-child","parentUuid":"mint-b"}`,
+	} {
+		if digest, err := claudeRecordForm(body, collapsedRerun); err == nil {
+			t.Errorf("%s canonicalised as %s although two distinct first-run identifiers pair with one "+
+				"rerun identifier: the correspondence is not one-to-one and must be refused", name, digest)
+		}
+	}
 	// A recorded identifier the two runs of a pair agree on is a value the arms must keep verbatim:
 	// minting every definition slot unconditionally would map both recorded spellings to one alias and
 	// certify a changed recorded id as unchanged.
@@ -835,9 +905,12 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 }
 
 // TestKeepAllCanonicalisationRefusesMalformedFraming pins the decoder the receipts rest on: exactly one
-// JSON object per line -- or, for the OpenCode import document, one object in the whole document -- and
-// nothing after it. A single Decode would accept the first value and leave a second unread, so a record
-// with ` {}` appended on its own line would canonicalise, and digest, as the unmodified record.
+// non-null JSON object per line -- or, for the OpenCode import document, one non-null object in the whole
+// document -- with nothing but whitespace after it, every record line terminated by a line feed and no
+// blank line standing in for a missing record. A single Decode would accept the first value and leave a
+// second unread, a skipped blank line or an unterminated final record would leave the digest of the
+// clean transcript unchanged, and decoding `null` into a map succeeds with a nil map: each is a framing
+// difference the comparison must see.
 func TestKeepAllCanonicalisationRefusesMalformedFraming(t *testing.T) {
 	record := []byte(`{"type":"message","id":"a","parentId":""}` + "\n")
 	malformed := []struct {
@@ -847,6 +920,7 @@ func TestKeepAllCanonicalisationRefusesMalformedFraming(t *testing.T) {
 		{"a second object follows the record on its line", []byte(`{"type":"message","id":"a","parentId":""} {}` + "\n")},
 		{"a record that is not an object", []byte(`[1,2]` + "\n")},
 		{"bytes after the record are not JSON", []byte(`{"type":"message","id":"a"} not-json` + "\n")},
+		{"a record spelled null", []byte(`null` + "\n")},
 	}
 	for _, route := range Targets() {
 		for _, tc := range malformed {
@@ -862,6 +936,36 @@ func TestKeepAllCanonicalisationRefusesMalformedFraming(t *testing.T) {
 	trailing := append(append([]byte(nil), record[:len(record)-1]...), []byte(" {}\n")...)
 	if digest, err := keepAllCanonicalForm(TargetPi, trailing, trailing); err == nil && digest == clean {
 		t.Errorf("appending an object to a Pi record left its canonical digest unchanged (%s)", digest)
+	}
+
+	// A transcript's framing is part of what the receipt covers: the same two decoded records with the
+	// final line feed dropped, replaced by a space, moved into a blank line between them, or followed by
+	// a trailing blank line are not the clean transcript, and none may canonicalise to its digest.
+	cleanLines := []byte(`{"type":"message","id":"a","parentId":""}` + "\n" +
+		`{"type":"message","id":"b","parentId":"a"}` + "\n")
+	reframed := map[string][]byte{
+		"the final line feed dropped": []byte(`{"type":"message","id":"a","parentId":""}` + "\n" +
+			`{"type":"message","id":"b","parentId":"a"}`),
+		"the final line feed replaced by a space": []byte(`{"type":"message","id":"a","parentId":""}` +
+			"\n" + `{"type":"message","id":"b","parentId":"a"}` + " "),
+		"the final line feed moved into a blank line between the records": []byte(
+			`{"type":"message","id":"a","parentId":""}` + "\n\n" +
+				`{"type":"message","id":"b","parentId":"a"}`),
+		"a trailing blank line after the last record": []byte(`{"type":"message","id":"a","parentId":""}` +
+			"\n" + `{"type":"message","id":"b","parentId":"a"}` + "\n\n"),
+	}
+	for _, route := range []string{TargetClaude, TargetCodex, TargetPi, TargetOMP} {
+		cleanDigest, err := keepAllCanonicalForm(route, cleanLines, cleanLines)
+		if err != nil {
+			t.Fatalf("%s: canonicalising the clean two-record transcript: %v", route, err)
+		}
+		for name, data := range reframed {
+			digest, err := keepAllCanonicalForm(route, data, data)
+			if err == nil && digest == cleanDigest {
+				t.Errorf("%s: %s left the canonical digest of the clean transcript unchanged (%s)",
+					route, name, digest)
+			}
+		}
 	}
 }
 

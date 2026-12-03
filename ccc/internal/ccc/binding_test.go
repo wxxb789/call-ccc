@@ -538,7 +538,11 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 		}
 	}
 	read := func(messages []Message) sourceBinding {
-		return keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: messages})
+		return keepAll(Conversation{
+			Source:   SourceIdentity{Provider: claudeCodeProvider},
+			Fidelity: Fidelity{ReadFrom: transcriptRead},
+			Messages: messages,
+		})
 	}
 	linkOf := func(b sourceBinding) resultFacts {
 		if len(b.records) != 2 || len(b.records[1].results) != 1 {
@@ -606,13 +610,106 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 		t.Errorf("a result with no recorded status states %q, want unestablished", facts.Status)
 	}
 	otherDialect := keepAll(Conversation{Source: SourceIdentity{Provider: "pi"}, Messages: pair()})
-	if len(otherDialect.records) != 0 || len(otherDialect.results) != 0 {
-		t.Errorf("a provider dialect this increment does not characterize answered %d record(s) and %d "+
-			"result(s), want none", len(otherDialect.records), len(otherDialect.results))
+	if len(otherDialect.records) != 2 {
+		t.Errorf("a provider dialect this increment does not characterize kept %d record(s), want the "+
+			"read's 2 (the pass keeps every record)", len(otherDialect.records))
+	}
+	if otherDialect.characterized {
+		t.Errorf("a provider dialect this increment does not characterize is characterized")
+	}
+	if id, established := otherDialect.occurrenceIdentity(otherDialect.records[0].id); established {
+		t.Errorf("a provider dialect this increment does not characterize established the identity %q", id)
+	}
+	if _, established := otherDialect.onSourceLine(otherDialect.records[0].id); established {
+		t.Errorf("a provider dialect this increment does not characterize established a membership")
+	}
+	uncharacterizedFacts, held := otherDialect.result(otherDialect.records[1].results[0])
+	if !held {
+		t.Errorf("the uncharacterized read's own result occurrence is not held by its binding")
+	}
+	if uncharacterizedFacts.Linked || uncharacterizedFacts.Stated {
+		t.Errorf("a provider dialect this increment does not characterize established result facts: %+v",
+			uncharacterizedFacts)
 	}
 	if _, held := otherDialect.result(resultHandle{}); held {
-		t.Errorf("an uncharacterized dialect's binding answered a handle, want nothing held")
+		t.Errorf("an uncharacterized dialect's binding answered the zero handle, want nothing held")
 	}
+}
+
+// TestBindingWithholdsAnArchiveReadsFacts is D2's provenance boundary: the one read this increment
+// characterizes is the carried reader's own read of the source's bytes (Fidelity.ReadFrom "source"), and
+// an archive read is the inherited projection of stored rows -- its pairing and carrier removal can move
+// a fact the direct read withheld, so it establishes nothing here. Two arms: the same document with its
+// provenance relabelled to the archive, and a real archive projection of the same session, whose stored
+// rows hold the identifiers the source read establishes.
+func TestBindingWithholdsAnArchiveReadsFacts(t *testing.T) {
+	source := readFixtureConversation(t, claudeToolingFixtureRef)
+	sourceFacts := keepAll(source)
+	if !sourceFacts.characterized {
+		t.Fatalf("the source read of the tooling fixture is not characterized")
+	}
+	_, handle := boundResultByID(t, sourceFacts, "toolu_01Tooling00000000000000002")
+	facts, held := sourceFacts.result(handle)
+	if !held || !facts.Linked || !facts.Stated || facts.Status != "errored" {
+		t.Fatalf("the source arm does not establish the facts the archive arms must withhold: %+v (held %v)",
+			facts, held)
+	}
+	assertUnestablished := func(name string, binding sourceBinding) {
+		t.Helper()
+		if binding.characterized {
+			t.Errorf("%s is characterized as the carried reader's own transcript read", name)
+		}
+		for index, record := range binding.records {
+			if id, established := binding.occurrenceIdentity(record.id); established {
+				t.Errorf("%s: record %d has an established identity %q", name, index, id)
+			}
+			if _, established := binding.onSourceLine(record.id); established {
+				t.Errorf("%s: record %d has an established membership", name, index)
+			}
+			for _, resultHandle := range record.results {
+				if resultFacts, held := binding.result(resultHandle); !held || resultFacts.Linked || resultFacts.Stated {
+					t.Errorf("%s: record %d states result facts %+v (held %v), want unestablished",
+						name, index, resultFacts, held)
+				}
+			}
+		}
+	}
+
+	relabeled := source
+	relabeled.Fidelity.ReadFrom = "archive"
+	assertUnestablished("the archive-labelled transcript", keepAll(relabeled))
+
+	cfg := fixtureConfig(t)
+	sourcePath := fixturePath(t, filepath.Join("claude", "-home-user-code-tooling",
+		claudeToolingFixtureRef.ID+".jsonl"))
+	cfg = archiveFixtureCopy(t, cfg, sourcePath,
+		filepath.Join("-home-user-code-tooling", claudeToolingFixtureRef.ID+".jsonl"))
+	ctx := context.Background()
+	archive, err := OpenArchive(ctx, cfg.DBPath)
+	if err != nil {
+		t.Fatalf("opening the archive: %v", err)
+	}
+	defer archive.Close()
+	archived, err := archive.Read(ctx, claudeToolingFixtureRef)
+	if err != nil {
+		t.Fatalf("reading the archived tooling session: %v", err)
+	}
+	if archived.Fidelity.ReadFrom != "archive" {
+		t.Fatalf("the archive read's provenance = %q, want the archive", archived.Fidelity.ReadFrom)
+	}
+	// The projection holds identities like the source read's; the gate, not an empty document, is what
+	// withholds the facts. An arm over an archive the gate's own absence would not change would not pin
+	// anything.
+	identities := 0
+	for _, message := range archived.Messages {
+		if message.SourceUUID != "" {
+			identities++
+		}
+	}
+	if identities == 0 {
+		t.Fatalf("the archived read names no record identity, so the arm cannot show what the gate withholds")
+	}
+	assertUnestablished("the inherited archive projection", keepAll(archived))
 }
 
 // TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache is T9: facts are bound to the
@@ -689,15 +786,45 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 		editedRecord.ToolResults[0].Status = "completed"
 		editedMessages := append([]Message(nil), tooled.Messages[:len(tooled.Messages)-1]...)
 		editedMessages = append(editedMessages, editedRecord)
-		otherRead := keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider}, Messages: editedMessages})
+		otherRead := keepAll(Conversation{
+			Source:   SourceIdentity{Provider: claudeCodeProvider},
+			Fidelity: Fidelity{ReadFrom: transcriptRead},
+			Messages: editedMessages,
+		})
 		if _, held := otherRead.result(resultHandleOf); held {
 			t.Errorf("a read of an edited document answered the first read's result handle")
 		}
-		keptRead := keepAll(Conversation{Source: SourceIdentity{Provider: claudeCodeProvider},
-			Messages: append([]Message(nil), tooled.Messages...)})
+		keptRead := keepAll(Conversation{
+			Source:   SourceIdentity{Provider: claudeCodeProvider},
+			Fidelity: Fidelity{ReadFrom: transcriptRead},
+			Messages: append([]Message(nil), tooled.Messages...),
+		})
 		_, keptHandle := boundResultByID(t, keptRead, "toolu_occurrence")
 		if facts, held := keptRead.result(keptHandle); !held || !facts.Linked || facts.Status != "errored" {
 			t.Errorf("the kept result occurrence = %+v (held %v) after a cut, want the read's established answer", facts, held)
+		}
+
+		returned, held := toolBinding.record(carrier.id)
+		if !held {
+			t.Fatalf("the binding did not answer the carrier's own handle")
+		}
+		returned.message.ToolResults[0] = ToolResult{ToolUseID: "toolu_replaced", Status: "completed"}
+		returned.results[0] = resultHandle{}
+		again, held := toolBinding.record(carrier.id)
+		if !held {
+			t.Fatalf("the binding stopped answering the carrier's handle after a consumer edited what it returned")
+		}
+		if !reflect.DeepEqual(again.message, tooled.Messages[carrier.id.index]) {
+			t.Errorf("a consumer replacing a result on the record it was returned moved the snapshot's own "+
+				"record:\n%+v\nwant\n%+v", again.message, tooled.Messages[carrier.id.index])
+		}
+		if len(again.results) != 1 || again.results[0] != toolBinding.records[carrier.id.index].results[0] {
+			t.Errorf("a consumer replacing a result handle on the record it was returned moved the snapshot's "+
+				"own handles: %+v", again.results)
+		}
+		if facts, held := toolBinding.result(resultHandleOf); !held || !facts.Linked || facts.Status != "errored" {
+			t.Errorf("the read's result handle answers %+v (held %v) after a consumer edited a returned copy, "+
+				"want the read's own frozen answer", facts, held)
 		}
 	})
 }

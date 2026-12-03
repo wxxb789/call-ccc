@@ -43,7 +43,9 @@ its own route increment characterizes it.
   between them, so that changing a parent edge in a synthetic target turns the comparison red. A
   normalisation that maps two different parent edges to the same bytes does not establish this clause.
 - **D2 — The binding carries only what the read established.** For the one source whose semantics this
-  increment characterizes — a **Claude Code transcript read through the carried reader** — every
+  increment characterizes — a **Claude Code transcript read through the carried reader**, which is the read
+  whose own provenance states the source (`Fidelity.ReadFrom` "source"): an archive projection of the same
+  session states the archive, is not that read, and establishes nothing here — every
   cross-record fact the read states about the **surfaced document** (the `ParseResult.Messages` and
   `ParsedSession` metadata the read returned, not the raw transcript the reader walked) is carried once:
   the occurrence identity a record names, a result's link to a call through that call's own

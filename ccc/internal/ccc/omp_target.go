@@ -138,7 +138,8 @@ func piTitleSlotLine(timestamp string) []byte {
 
 // convertToOMPTarget is this route's conversion entry; the selection increment (0019) lowers from the
 // binding it is handed.
-func convertToOMPTarget(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+func convertToOMPTarget(bound sourceBinding, in targetConvertInput) (convertedTarget, error) {
+	conv := bound.snapshot()
 	session, err := ConvertToOMPSession(conv, OMPTargetOptions{
 		CLIVersion:     in.CLIVersion,
 		Now:            in.Now,

@@ -150,7 +150,10 @@ clauses above:
 
 - **The pass and the seam.** `keepAll` (binding.go) runs in the production route boundary
   (`convertWithBinding`, the one conversion entry `continueWith` calls) between the read and the route's
-  conversion entry, and its product — the binding — is an explicit parameter of `targetRoute.Convert`. Each
+  conversion entry, and its product — the binding — is the **writer's whole input**: `targetRoute.Convert`
+  takes the binding and `targetConvertInput`, each entry lowers from `bound.snapshot()`, and no raw,
+  mutable conversation reaches a writer (round-5 fix: a document edited after the pass cannot move the
+  bytes a conversion writes). Each
   route's conversion entry moved out of the route table into its own target file (`convertToCodexTarget`,
   `convertToClaudeTarget`, `convertToPiTarget`, `convertToOMPTarget`, `convertToOpenCodeTarget`), which is
   what puts the three non-reference targets in this increment's changed paths (D4). The pass freezes an

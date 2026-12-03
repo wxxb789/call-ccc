@@ -188,11 +188,10 @@ type targetRoute struct {
 	// harness's own answer was not asked.
 	DryRunWarnings func(facts targetFacts, probe harnessProbe) []string
 
-	// Convert is this route's conversion entry: the document the read returned and the binding the
-	// keep-all pass materialised for it (binding.go). The output-preserving writer lives beside its
-	// route (convertToCodexTarget and its siblings); the binding is the seam the selection increments
-	// lower from, and an unflagged conversion's bytes are the writer's own.
-	Convert func(conv Conversation, bound sourceBinding, in targetConvertInput) (convertedTarget, error)
+	// Convert is this route's conversion entry: the keep-all snapshot of the read's document
+	// (binding.go) is its whole input -- the writer lowers from bound.snapshot(), so no raw, mutable
+	// conversation reaches a writer, and the binding is the seam the selection increments lower from.
+	Convert func(bound sourceBinding, in targetConvertInput) (convertedTarget, error)
 	Install func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error)
 	// StructureRoot is the directory inside a data directory that holds the target's sessions.
 	StructureRoot func(home string) string
