@@ -8,12 +8,15 @@
 #   D1    the keep-all pass is the identity on every route;
 #   D1b   a carried binding is what the writers consume, not a fresh walk over the same messages;
 #   D2a   every recorded call and result occurrence has an entry carrying its recorded id;
-#   D2b   the ownership link: ancestry first, the id's nearest earlier occurrence second, unknown otherwise;
+#   D2b   the ownership link: a recorded attachment first, ancestry second, the id's only occurrence third,
+#         unknown otherwise -- and no comparison trims the recorded ids;
 #   D2c   an id-less result is carried as unknown, never paired by inference;
 #   D2d   the lifecycle answers: per-call finality, with the last recorded outcome deciding, and each
 #         recorded result's own outcome-vs-progress answer;
 #   D2e   the active-line answers, taken before any cut;
 #   D2f   both read paths hand the document on with the binding materialised;
+#   D2g   a result event the read recorded on a call keeps that attachment on both read paths, so an
+#         id-less event is paired with the call it was recorded on;
 #   D3a   every other pair is refused by name before the source is opened (core, zero reader calls);
 #   D3b   the same refusal at the CLI (sentence, usage exit code, no report, no file);
 #   D3c   the reference pair accepts the request and the report states the keep-all pass (core);
@@ -28,20 +31,23 @@
 # scripts/gate-targets.txt covers):
 #   D1's before/after half — the throw-away probe 0009's own D4 convention names: one test file converting
 #          six documents through all five routes, run at origin/main and on this tree, with the two runs'
-#          normalized byte digests, item lines, carried counts and report rows diffed. That output is
-#          quoted verbatim in docs/evidence/0009b-source-binding.md; a probe removed after its run is not
-#          a gate-runnable test, so the clause's Go rows are the pass's own decisions above.
+#          normalized byte digests, item lines, carried counts and report rows diffed. The probe source is
+#          retained (docs/evidence/0009b-probe/zz_0009b_probe_test.go.txt) with both runs' complete
+#          receipts beside it, and docs/evidence/0009b-source-binding.md §2/§10 quote them; a retained
+#          probe is not a gate-run test (nothing in the gate's steps runs it), so the clause's Go rows are
+#          the pass's own decisions above.
 #   D4 — route isolation is a property of the file list (which paths this increment's diff holds), not of
 #          a Go test: re-derived by `git diff --numstat origin/main` and recorded in the evidence record.
 rule_id	test	package	artifact
 D1	TestKeepAllPassKeepsTheDocumentAndEveryRoutesBytes	./internal/ccc	0009b-source-binding.md §Done when D1 (the keep-all pass is the identity on every route: messages unchanged, the binding materialised, and each route's normalized bytes, items, losses and carried counts equal whether the pass carried the binding or a consumer materialised it)
 D1b	TestTheCarriedBindingIsWhatTheWritersConsumeNotAFreshWalk	./internal/ccc	0009b-source-binding.md §Done when D1 (a carried binding is the writers' cross-record answer — the line answers behind inactive_branch_records on Codex and OpenCode and the leaf refusal on Claude, Pi and OMP — and a fresh walk over the same messages answers the opposite, so the pass cannot be re-read as the read)
 D2a	TestBindingCarriesEveryOccurrenceWithTheIdentityTheSourceRecorded	./internal/ccc	0009b-source-binding.md §Done when D2 (totality: every recorded call and result occurrence has an entry keyed by its place, carrying the id the source recorded on it, empty where it recorded none)
-D2b	TestBindingPairsEachRecordedResultWithTheCallItsRecordedIdNames	./internal/ccc	0009b-source-binding.md §Done when D2 (the ownership link: the result's recorded ancestry decides first, the id's nearest earlier occurrence second, and an id whose only call stands after the result is carried as unknown rather than paired)
+D2b	TestBindingPairsEachRecordedResultWithTheCallItsRecordedIdNames	./internal/ccc	0009b-source-binding.md §Done when D2 (the ownership link: a result event's recorded attachment decides first, the result's recorded ancestry second, and the exact id's only occurrence third where it stands at or before the result — while a repeated id, a call standing after the result and a non-exact spelling are carried as unknown rather than paired by file order)
 D2c	TestBindingCarriesAnIdlessResultAsUnknownNeverGuessed	./internal/ccc	0009b-source-binding.md §Done when D2 (the read's own unknown: an id-less result has no owner however few calls stand open, and the call it could be inferred onto stays unknown-undischarged)
-D2d	TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes	./internal/ccc	0009b-source-binding.md §Done when D2 (the lifecycle answers, per occurrence: completed, failed, in-progress, interrupted and unknown-undischarged for each call — the last recorded outcome deciding, the archive's derived summary counting as the outcome only where the read pairs no result event with the call, a third-meaning word carried as not-established rather than completion — and whether each recorded result's own status states an outcome rather than progress)
-D2e	TestBindingCarriesTheReadsLineAnswersTakenBeforeAnyCut	./internal/ccc	0009b-source-binding.md §Done when D2 (the active-line facts: the walk from the read's last record, the inactive flag a record with an identity earns off it, the identity-less record that is never inactive, and the Pi-family projection step the walk counts as its own)
+D2d	TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes	./internal/ccc	0009b-source-binding.md §Done when D2 (the lifecycle answers, per occurrence: completed, failed, in-progress, interrupted and unknown-undischarged for each call — the last recorded outcome deciding, the archive's derived summary deciding in-progress beside a progress event and no outcome where it stands alone, a third-meaning word carried as not-established rather than completion — and whether each recorded result's own status states an outcome rather than progress)
+D2e	TestBindingCarriesTheReadsLineAnswersTakenBeforeAnyCut	./internal/ccc	0009b-source-binding.md §Done when D2 (the active-line facts: the walk from the read's last record, the inactive flag a record with an identity earns off it, the identity-less record that is never inactive, the Pi-family projection step the walk counts as its own, and — where a relation the read did not record stands on the walk's path — the per-record answer that the membership is the walk's fallback rather than the read's relation)
 D2f	TestAReadCarriesTheMaterialisedBinding	./internal/ccc	0009b-source-binding.md §Done when D2 (the materialisation point: both read paths — the provider's own reader and the archive projection — hand the document on with the binding taken over it)
+D2g	TestTheReadPathsKeepACallEventsRecordedAttachment	./internal/ccc	0009b-source-binding.md §Done when D2 (a result event the read recorded on a call — parser.ParsedToolCall.ResultEvents, the archive's stored call events — keeps that recorded attachment through both adapters, so an id-less event is paired with the call it was recorded on and the call's outcome is established rather than unknown)
 D3a	TestSelectionFlagsOnAnotherPairAreRefusedBeforeAnyRead	./internal/ccc	0009b-source-binding.md §Done when D3 (every other pair, and a request that names nothing, are refused by name before the source is opened, asserted as zero reader calls at the reader the run was handed)
 D3b	TestSelectionIsRefusedOnEveryOtherPairBeforeTheSourceIsOpened	./cmd/ccc	0009b-source-binding.md §Done when D3 (the same refusal at the CLI: the core's sentence on stderr, the usage exit code, no report written, zero reader calls and no file under the target home)
 D3c	TestSelectionRequestedOnTheReferencePairRunsTheKeepAllPass	./internal/ccc	0009b-source-binding.md §Done when D3 (the gate refuses the *pair*, never the flag everywhere: the reference pair accepts the request, reads once, converts, and the report states the keep-all pass and the specification)

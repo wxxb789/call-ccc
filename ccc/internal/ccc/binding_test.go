@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 func bindingAt(second int) time.Time {
@@ -96,8 +99,11 @@ func TestBindingCarriesEveryOccurrenceWithTheIdentityTheSourceRecorded(t *testin
 }
 
 // TestBindingPairsEachRecordedResultWithTheCallItsRecordedIdNames pins the read's own ownership link: a
-// result's recorded ancestry decides first, the id's nearest earlier occurrence second, and an id whose
-// only call stands after the result (or outside the read) is not a link at all.
+// result's recorded ancestry decides first, and the result's exact recorded id second only where
+// exactly one call occurrence in the document carries it and it stands at or before the result. A
+// repeated id names no occurrence the read established -- file order is not an answer -- a call
+// standing after the result is not one either, and no comparison trims: a call named ` toolu_spaced `
+// and a result named `toolu_spaced` are different recorded strings.
 func TestBindingPairsEachRecordedResultWithTheCallItsRecordedIdNames(t *testing.T) {
 	call := func(uuid, parent, id string, second int) Message {
 		message := bindingAssistant(0, "call", uuid, parent, second)
@@ -117,23 +123,38 @@ func TestBindingPairsEachRecordedResultWithTheCallItsRecordedIdNames(t *testing.
 		result("r5", "", "toolu_x", 4),
 		result("r6", "a1", "toolu_later", 5),
 		call("a7", "r6", "toolu_later", 6),
+		call("a8", "", "toolu_only", 7),
+		result("r9", "", "toolu_only", 8),
+		call("a10", "", " toolu_spaced ", 9),
+		result("r11", "", "toolu_spaced", 10),
 	}
 	binding := bindSource(messages, "claude")
 	for place, want := range map[resultOccurrence]callOccurrence{
 		{message: 3, result: 0}: {message: 1, call: 0},
-		{message: 4, result: 0}: {message: 2, call: 0},
+		{message: 8, result: 0}: {message: 7, call: 0},
 	} {
 		got, ok := binding.owner(place)
 		if !ok {
-			t.Errorf("result %+v has no owner, want the call its recorded ancestry or nearest id names", place)
+			t.Errorf("result %+v has no owner, want %+v", place, want)
 			continue
 		}
 		if got != want {
 			t.Errorf("result %+v pairs with %+v, want %+v", place, got, want)
 		}
 	}
-	if owner, ok := binding.owner(resultOccurrence{message: 5, result: 0}); ok {
-		t.Errorf("the result naming a call recorded after it pairs with %+v, want no owner", owner)
+	for place, why := range map[resultOccurrence]string{
+		{message: 4, result: 0}:  "three calls carry the result's id, so file order establishes none of them",
+		{message: 5, result: 0}:  "the id's only call stands after the result",
+		{message: 10, result: 0}: "the result's exact recorded id is not the call's exact recorded id",
+	} {
+		if owner, ok := binding.owner(place); ok {
+			t.Errorf("result %+v pairs with %+v, want no owner: %s", place, owner, why)
+		}
+	}
+	spaced, ok := binding.callAnswer(callOccurrence{message: 9, call: 0})
+	if !ok || spaced.id != " toolu_spaced " {
+		t.Errorf("the call's entry carries id %q (present %v), want the recorded spelling verbatim",
+			spaced.id, ok)
 	}
 }
 
@@ -174,14 +195,57 @@ func TestBindingCarriesAnIdlessResultAsUnknownNeverGuessed(t *testing.T) {
 	}
 }
 
+// TestTheReadPathsKeepACallEventsRecordedAttachment pins what both adapters must carry: a result event
+// the read recorded *on* a call (parser.ParsedToolCall.ResultEvents; the archive's stored call events,
+// which internal/db attaches by the call's own index) is the read's own ownership answer, so the
+// binding pairs it with that call occurrence even where the event records no id -- RooCode's
+// child-completion `completed` event (internal/parser/roocode.go's resolveTrailingRooNewTask) is
+// exactly this shape. An id-less result recorded as a message of its own is attached to nothing and
+// stays unknown (TestBindingCarriesAnIdlessResultAsUnknownNeverGuessed).
+func TestTheReadPathsKeepACallEventsRecordedAttachment(t *testing.T) {
+	parsed := parser.ParsedMessage{
+		Ordinal: 0, Role: parser.RoleAssistant,
+		ToolCalls: []parser.ParsedToolCall{{
+			ToolName:     "newTask",
+			ResultEvents: []parser.ParsedToolResultEvent{{Status: "completed"}},
+		}},
+	}
+	assertAttachedEventOwned(t, bindSource([]Message{messageFromParsed(parsed, false)}, "roocode"))
+
+	archived := db.Message{
+		Ordinal: 0, Role: "assistant",
+		ToolCalls: []db.ToolCall{{
+			ToolName:     "newTask",
+			ResultEvents: []db.ToolResultEvent{{Status: "completed"}},
+		}},
+	}
+	assertAttachedEventOwned(t, bindSource([]Message{messageFromArchive(archived, false)}, "roocode"))
+}
+
+func assertAttachedEventOwned(t *testing.T, binding *SourceBinding) {
+	t.Helper()
+	call := callOccurrence{message: 0, call: 0}
+	owner, ok := binding.owner(resultOccurrence{message: 0, result: 0})
+	if !ok || owner != call {
+		t.Errorf("the call's own id-less event pairs with %+v (established %v), want %+v", owner, ok, call)
+	}
+	entry, ok := binding.callAnswer(call)
+	if !ok || entry.finality != callFinalityCompleted {
+		t.Errorf("the call's finality = %+v (present %v), want %q from the outcome the read attached",
+			entry, ok, callFinalityCompleted)
+	}
+}
+
 // TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes pins the lifecycle answers, per occurrence:
-// what the read established for each call before any cut — the last recorded outcome deciding, the
-// archive's derived summary counting as the outcome only where the read pairs no result event with the
-// call, an error word with no later outcome deciding `failed`, a word the vocabulary cannot classify (a
-// refusal like `denied`) carried as not-established rather than guessed into a family, and the
-// not-established shapes kept apart (progress alone is in-progress; a third-meaning word and no evidence
-// at all are unknown) — and whether each recorded result's own status states an outcome rather than the
-// progress a read streams while a call is still executing.
+// what the read established for each call before any cut — the last recorded outcome deciding, an error
+// word with no later outcome deciding `failed`, a word the vocabulary cannot classify (a refusal like
+// `denied`) carried as not-established rather than guessed into a family, and the not-established shapes
+// kept apart (progress alone is in-progress; a word of a third meaning and no evidence at all are
+// unknown) — whether each recorded result's own status states an outcome rather than the progress a read
+// streams while a call is still executing — and, for the archive's derived summary, the same refusal to
+// guess: a call whose only evidence is a summary (the archive cannot distinguish success from failure or
+// interruption there) stays unknown-undischarged, while a progress event beside the summary decides
+// in-progress.
 func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 	call := func(uuid string, second int) Message {
 		message := bindingAssistant(0, "call", uuid, "", second)
@@ -238,7 +302,7 @@ func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 		"c": callFinalityInProgress,
 		"d": callFinalityUnknown,
 		"e": callFinalityInterrupted,
-		"f": callFinalityCompleted,
+		"f": callFinalityUnknown,
 		"g": callFinalityInProgress,
 		"h": callFinalityFailed,
 		"i": callFinalityUnknown,
@@ -269,8 +333,10 @@ func TestBindingCarriesEveryCallsFinalityFromTheRecordedOutcomes(t *testing.T) {
 
 // TestBindingCarriesTheReadsLineAnswersTakenBeforeAnyCut pins the line facts the reduced stream cannot
 // re-answer: the walk from the read's last record, the inactive flag a record with an identity earns off
-// it, the identity-less record that is never inactive, and the Pi-family projection step the walk takes
-// and counts as its own.
+// it, the identity-less record that is never inactive, the Pi-family projection step the walk takes and
+// counts as its own, and -- where a relation the read did not record stands on the walk's path -- the
+// per-record answer that the membership is this conversion's fallback, kept apart from the read's own
+// relations.
 func TestBindingCarriesTheReadsLineAnswersTakenBeforeAnyCut(t *testing.T) {
 	branching := Conversation{
 		Source: SourceIdentity{Provider: "claude", SessionID: "source", Cwd: "/work/project"},
@@ -292,6 +358,11 @@ func TestBindingCarriesTheReadsLineAnswersTakenBeforeAnyCut(t *testing.T) {
 	for index, want := range []bool{true, true, false, true, true} {
 		if got := binding.recordHolds(index); got != want {
 			t.Errorf("record %d holds = %v, want %v", index, got, want)
+		}
+	}
+	for index, want := range []bool{false, false, false, false, false} {
+		if got := binding.recordAssumed(index); got != want {
+			t.Errorf("branching record %d assumed = %v, want %v", index, got, want)
 		}
 	}
 	if inactive, unresolved := binding.lineAnswers(); unresolved != 0 ||
@@ -323,6 +394,38 @@ func TestBindingCarriesTheReadsLineAnswersTakenBeforeAnyCut(t *testing.T) {
 	}
 	if !projectedBinding.recordHolds(1) {
 		t.Errorf("the tool result the projection step reaches is off the line")
+	}
+	// The projection step is the read's own projected relation, so it is the aggregate unresolved count
+	// that accounts for it; a fallback step is what a per-record membership answer records.
+	for index, want := range []bool{false, false, false} {
+		if got := projectedBinding.recordAssumed(index); got != want {
+			t.Errorf("projected record %d assumed = %v, want %v", index, got, want)
+		}
+	}
+
+	fallback := Conversation{
+		Source: SourceIdentity{Provider: "claude", SessionID: "source", Cwd: "/work/project"},
+		Messages: []Message{
+			bindingUser(0, "start", "u0", "", 0),
+			bindingAssistant(1, "other branch", "b1", "u0", 1),
+			bindingAssistant(2, "the last word", "a2", "missing", 2),
+		},
+	}
+	fallbackBinding := bindSource(fallback.Messages, fallback.Source.Provider)
+	for index, want := range []bool{true, true, false} {
+		if got := fallbackBinding.recordAssumed(index); got != want {
+			t.Errorf("fallback record %d assumed = %v, want %v", index, got, want)
+		}
+	}
+	for index, want := range []bool{true, true, true} {
+		if got := fallbackBinding.recordHolds(index); got != want {
+			t.Errorf("fallback record %d holds = %v, want %v", index, got, want)
+		}
+	}
+	if inactive, unresolved := fallbackBinding.lineAnswers(); unresolved != 1 ||
+		!reflect.DeepEqual(inactive, []bool{false, false, false}) {
+		t.Errorf("fallback line answers = %v unresolved=%d, want one counted fallback place and no "+
+			"inactive record", inactive, unresolved)
 	}
 }
 
@@ -687,8 +790,15 @@ func TestSelectionRequestedOnTheReferencePairRunsTheKeepAllPass(t *testing.T) {
 				t.Errorf("conversion state = %q, want %q", result.Conversion.State, ConversionStateConverted)
 			}
 			if !warningsContain(result.Warnings, "keep-all pass") ||
-				!warningsContain(result.Warnings, `"0-2"`) {
-				t.Errorf("the report does not state the keep-all pass and the specification: %q", result.Warnings)
+				!warningsContain(result.Warnings, `"0-2"`) ||
+				!warningsContain(result.Warnings, "not applied") {
+				t.Errorf("the report does not state the keep-all pass, the specification and that the "+
+					"request was not applied: %q", result.Warnings)
+			}
+			for _, warning := range result.Warnings {
+				if strings.Contains(warning, "in the target") {
+					t.Errorf("the warning claims what the target holds: %q", warning)
+				}
 			}
 			if plain.Conversion.Carried != result.Conversion.Carried {
 				t.Errorf("the kept-all conversion carried %+v while the unflagged one carried %+v",

@@ -95,6 +95,13 @@ continuation options:
   --to NAME          target harness to write (codex, claude, pi, omp, opencode)
   --json             write the result as one JSON object on stdout (diagnostics stay on stderr)
   --dry-run          convert and verify without writing anything into the target's data directory
+  --select SPEC      carry only the read's records at the given ordinal values and regions (0-5,9,12-);
+                     accepted on claude:… --to codex alone, and not applied yet: this build's keep-all
+                     pass excludes nothing, and a conversion still omits records for its own target's
+                     reasons (an inactive branch, a record the format cannot express) whatever the
+                     selection asked
+  --strict-selection refuse a selection that separates a recorded call from its recorded result
+                     (accepted on the reference pair alone; refused without a selection to be about)
   --target-home DIR  that harness's data directory (codex: $CODEX_HOME, else ~/.codex; claude:
                      $CLAUDE_CONFIG_DIR, else ~/.claude; pi: $PI_CODING_AGENT_DIR, else ~/.pi/agent;
                      omp: $PI_CODING_AGENT_DIR, else ~/.omp/agent; opencode: $XDG_DATA_HOME/opencode,
@@ -443,8 +450,10 @@ const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to 
 	"                         [--select ORDINALS] [--strict-selection]\n" +
 	"                         [--target-home DIR] [--target-binary PATH] [--data-dir DIR]\n" +
 	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n" +
-	"                         (a selection is accepted on claude:… --to codex alone; ORDINALS are the\n" +
-	"                         ordinal values the read supplied, as regions like 0-5,9,12-)\n"
+	"                         (--select is accepted on claude:… --to codex alone and is not applied yet: this\n" +
+	"                         build's keep-all pass excludes nothing, and a conversion still omits records for\n" +
+	"                         its own target's reasons whatever the selection asked. ORDINALS are the ordinal\n" +
+	"                         values the read supplied, as regions like 0-5,9,12-)\n"
 
 func runContinue(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("continue", flag.ContinueOnError)
@@ -500,18 +509,9 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	cfg, err := readConfiguration(*dataDir)
-	if err != nil {
-		fmt.Fprintf(stderr, "ccc: %v\n", err)
-		return exitFailure
-	}
-
-	result, err := continueRun(context.Background(), ccc.ContinueOptions{
+	options := ccc.ContinueOptions{
 		Ref:                     ref,
 		Target:                  *target,
-		Config:                  cfg,
-		Reader:                  newContinueReader(cfg),
-		ArchivePath:             cfg.DBPath,
 		TargetHome:              *targetHome,
 		TargetBinary:            *targetBinary,
 		Selection:               *selectFlag,
@@ -522,7 +522,26 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 		Verify:                  *verify,
 		ResumePrompt:            *resumePrompt,
 		Stderr:                  stderr,
-	})
+	}
+	// The selection request's own refusals are answered before the configuration is loaded: a
+	// configuration that cannot be read must not mask the named refusal of a command line this build
+	// would not run (the core asks the same question again, identically, before it opens anything).
+	if err := ccc.CheckSelectionRequest(options); err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		if ccc.IsSelectionRefusal(err) {
+			return exitUsage
+		}
+		return exitFailure
+	}
+
+	cfg, err := readConfiguration(*dataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		return exitFailure
+	}
+	options.Config, options.Reader, options.ArchivePath = cfg, newContinueReader(cfg), cfg.DBPath
+
+	result, err := continueRun(context.Background(), options)
 	if err != nil {
 		// A run that failed after the conversion is not a run without an answer: the report it came back
 		// with carries what completed — once the session is published, the identity it can be resumed by

@@ -807,7 +807,7 @@ func messageFromParsed(parsed parser.ParsedMessage, rendersThinkingTrace bool) M
 		message.Dialogue = *parsed.DialogueText
 		message.DialogueProjected = true
 	}
-	for _, call := range parsed.ToolCalls {
+	for callIndex, call := range parsed.ToolCalls {
 		message.ToolCalls = append(message.ToolCalls, ToolCall{
 			ToolUseID:         call.ToolUseID,
 			Name:              call.ToolName,
@@ -821,8 +821,11 @@ func messageFromParsed(parsed parser.ParsedMessage, rendersThinkingTrace bool) M
 		// its own -- Codex's function_call_output, a subagent's terminal status -- keeps that outcome
 		// there, and an archive read of the same session shows the same rows. Carrying them is what
 		// keeps a source read from being the narrower of the two. Their content is text the provider
-		// already decided (the parse decodes it where it presents it), not a JSON field to decode.
+		// already decided (the parse decodes it where it presents it), not a JSON field to decode. The
+		// event's place on its own call travels too: it is the read's ownership answer, which an
+		// id-less event leaves no other trace of.
 		for _, event := range call.ResultEvents {
+			place := callIndex
 			message.ToolResults = append(message.ToolResults, ToolResult{
 				ToolUseID:      event.ToolUseID,
 				Status:         event.Status,
@@ -831,6 +834,7 @@ func messageFromParsed(parsed parser.ParsedMessage, rendersThinkingTrace bool) M
 				ContentRaw:     event.Content,
 				ContentSize:    len(event.Content),
 				ContentDecoded: true,
+				attachedCall:   &place,
 			})
 		}
 	}

@@ -600,7 +600,7 @@ func messageFromArchive(archived db.Message, rendersThinkingTrace bool) Message 
 		message.Dialogue = *archived.DialogueText
 		message.DialogueProjected = true
 	}
-	for _, call := range archived.ToolCalls {
+	for callIndex, call := range archived.ToolCalls {
 		message.ToolCalls = append(message.ToolCalls, ToolCall{
 			ToolUseID:         call.ToolUseID,
 			Name:              call.ToolName,
@@ -615,8 +615,10 @@ func messageFromArchive(archived db.Message, rendersThinkingTrace bool) Message 
 		// A tool result the source recorded as its own message is stored as events on the call
 		// instead; carrying them keeps the result visible in an archive read rather than silently
 		// gone. The archive stores result text, not the provider's encoded content field (the write
-		// path decodes it into the column), so these are text a writer must use as it stands.
+		// path decodes it into the column), so these are text a writer must use as it stands, and the
+		// call's own index travels with each event as the read's ownership answer.
 		for _, event := range call.ResultEvents {
+			place := callIndex
 			message.ToolResults = append(message.ToolResults, ToolResult{
 				ToolUseID:      event.ToolUseID,
 				Status:         event.Status,
@@ -625,6 +627,7 @@ func messageFromArchive(archived db.Message, rendersThinkingTrace bool) Message 
 				ContentRaw:     event.Content,
 				ContentSize:    event.ContentLength,
 				ContentDecoded: true,
+				attachedCall:   &place,
 			})
 		}
 	}

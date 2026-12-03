@@ -32,8 +32,9 @@ const (
 
 // boundPairing is the read's own answer about a recorded result's owner: either the call occurrence the
 // read pairs the result with, or the read's own statement that it cannot establish one (an id-less
-// result, or one naming a call this read does not hold). The unknown state is carried rather than
-// omitted, so a consumer can tell "the read answered no owner" from "this occurrence was left out".
+// result with no recorded attachment, an id several calls share, or one naming a call this read does not
+// hold). The unknown state is carried rather than omitted, so a consumer can tell "the read answered no
+// owner" from "this occurrence was left out".
 type boundPairing string
 
 const (
@@ -60,10 +61,14 @@ type boundResult struct {
 
 // boundLine is the read's own line answers, one per record. unresolved counts the places the walk took
 // for a relation the read did not establish, which the writers report (unresolved_source_parents); a
-// reduced document must not re-count them.
+// reduced document must not re-count them. assumed marks, per record, whether the walk reached the
+// record with a fallback step on its path -- a record the walk stepped from whose relation the read did
+// not record (none, or one this read does not hold) -- so a selector reads holds beside it and does not
+// take a membership this conversion's fallback produced for the read's own answer.
 type boundLine struct {
 	holds      []bool
 	inactive   []bool
+	assumed    []bool
 	unresolved int
 }
 
@@ -78,8 +83,8 @@ type SourceBinding struct {
 }
 
 // bindSource is the one pass that materialises a document's binding. It answers only what the document
-// itself holds: a relation the read did not record (a parent outside the read, an id no call carries) is
-// answered as unknown or unresolved, never guessed.
+// itself holds: a relation the read did not record (a parent outside the read, an id no call occurrence
+// carries or several share) is answered as unknown or unresolved, never guessed.
 func bindSource(messages []Message, provider string) *SourceBinding {
 	byIdentity := sourceIdentityIndex(messages)
 	binding := &SourceBinding{
@@ -110,20 +115,28 @@ func sourceIdentityIndex(messages []Message) map[string]int {
 // with each step taken by the writers' rule (sourceLineParent). A record the read answered no identity
 // for is never marked inactive — the read recorded no place for it, and omitting evidence on a relation
 // the read did not give is what the report exists to prevent — while the walk's own membership answer
-// (holds) is carried for every record, a reduction having no other way to ask it.
+// (holds) is carried for every record, a reduction having no other way to ask it, and a membership the
+// walk reached after a fallback step is carried apart (assumed) so a selector is not handed this
+// conversion's fallback as the read's answer.
 func bindLine(messages []Message, provider string, byIdentity map[string]int) boundLine {
 	line := boundLine{
 		holds:    make([]bool, len(messages)),
 		inactive: make([]bool, len(messages)),
+		assumed:  make([]bool, len(messages)),
 	}
+	fallback := false
 	for cursor := len(messages) - 1; cursor >= 0; {
 		if line.holds[cursor] {
 			break
 		}
 		line.holds[cursor] = true
-		next, counted := sourceLineParent(messages, byIdentity, cursor, projectedParentProvider(provider))
+		line.assumed[cursor] = fallback
+		next, counted, steppedBack := sourceLineParent(messages, byIdentity, cursor, projectedParentProvider(provider))
 		if counted {
 			line.unresolved++
+		}
+		if steppedBack {
+			fallback = true
 		}
 		if next >= cursor {
 			break
@@ -136,26 +149,28 @@ func bindLine(messages []Message, provider string, byIdentity map[string]int) bo
 	return line
 }
 
-// sourceLineParent answers the record a walk from index hangs off, by the writers' own rule, and whether
-// that place is a relation the read did not establish: the record the source named, the record a written
-// tool result stands for where the read may answer a projection (sourceToolResultBefore), or the record
-// before it where the read answered no relation or named one it does not hold. A place the read itself
-// answered is not counted; every other place is this conversion's, and counted.
-func sourceLineParent(messages []Message, byIdentity map[string]int, index int, projected bool) (int, bool) {
+// sourceLineParent answers the record a walk from index hangs off, by the writers' own rule, and how the
+// place was answered: counted is true where the place is this conversion's rather than one the read's
+// own answer named (the callers report those places as unresolved_source_parents), and fallback is true
+// for the narrower kind -- the record before it, taken where the read answered no relation or named one
+// this read does not hold. The projection step is the read's own projected relation, so it raises
+// counted alone; a fallback raises both, and bindLine carries its consequence per record (assumed).
+func sourceLineParent(messages []Message, byIdentity map[string]int, index int, projected bool) (int, bool, bool) {
 	parent := strings.TrimSpace(messages[index].SourceParentUUID)
 	previous := index - 1
 	if parent == "" {
-		return previous, strings.TrimSpace(messages[index].SourceUUID) != "" && index > 0
+		answered := strings.TrimSpace(messages[index].SourceUUID) != "" && index > 0
+		return previous, answered, answered
 	}
 	if projected {
 		if at, ok := sourceToolResultBefore(messages, index, parent); ok {
-			return at, true
+			return at, true, false
 		}
 	}
 	if at, ok := byIdentity[parent]; ok && at < index {
-		return at, false
+		return at, false, false
 	}
-	return previous, true
+	return previous, true, true
 }
 
 // sourceToolResultBefore answers the record a tool-result step stands for (toolResultCarrierRecord): the
@@ -172,25 +187,36 @@ func sourceToolResultBefore(messages []Message, index int, parent string) (int, 
 }
 
 // bindPairings materialises the read's own pairing at occurrence granularity: the id the source recorded
-// on every call and result, and the call occurrence each result's own recorded relations name where they
-// do. The result's ancestry is walked first, so a reused id later in file order cannot override the call
-// the source placed the result under; the id's nearest earlier occurrence is the fallback, and a result
-// naming an id no call occurrence holds, or none at all, is answered as unknown.
+// on every call and result, exactly as recorded, and the call occurrence each result's own recorded
+// relations name where they do. A result the read recorded as an event on a call is paired with that
+// call first, id or none; then the result's ancestry -- its own message, then the records it hangs off --
+// where a message carries the id on exactly one call; then the id's only occurrence in the document,
+// where there is one and it stands at or before the result. A repeated id is not a link by file order
+// (which occurrence answered is not recorded), and a result naming no id and no attached call, or one
+// naming a call this read does not hold, is answered as unknown.
 func bindPairings(messages []Message, binding *SourceBinding, byIdentity map[string]int) {
-	firstCallOn := func(index int, id string) (callOccurrence, bool) {
+	callsNamed := func(index int, id string) []callOccurrence {
+		var found []callOccurrence
 		for callIndex, call := range messages[index].ToolCalls {
-			if strings.TrimSpace(call.ToolUseID) == id {
-				return callOccurrence{message: index, call: callIndex}, true
+			if call.ToolUseID == id {
+				found = append(found, callOccurrence{message: index, call: callIndex})
 			}
 		}
-		return callOccurrence{}, false
+		return found
 	}
+	// ancestryCall answers the call the result's own recorded ancestry names: the nearest record on the
+	// walk up from the result's message that carries the id on exactly one of its calls. A message that
+	// carries the id on more than one call cannot say which answered, and the walk stops there rather
+	// than reaching for a further ancestor's occurrence.
 	ancestryCall := func(index int, id string) (callOccurrence, bool) {
-		if call, ok := firstCallOn(index, id); ok {
-			return call, true
-		}
 		at := index
 		for steps := 0; steps <= len(messages); steps++ {
+			if found := callsNamed(at, id); len(found) > 0 {
+				if len(found) == 1 {
+					return found[0], true
+				}
+				return callOccurrence{}, false
+			}
 			parent := strings.TrimSpace(messages[at].SourceParentUUID)
 			if parent == "" {
 				return callOccurrence{}, false
@@ -199,35 +225,34 @@ func bindPairings(messages []Message, binding *SourceBinding, byIdentity map[str
 			if !ok || next >= at {
 				return callOccurrence{}, false
 			}
-			if call, ok := firstCallOn(next, id); ok {
-				return call, true
-			}
 			at = next
 		}
 		return callOccurrence{}, false
 	}
-	mostRecent := map[string]callOccurrence{}
+	occurrences := make(map[string][]callOccurrence)
 	for index, message := range messages {
-		seen := map[string]bool{}
 		for callIndex, call := range message.ToolCalls {
-			id := strings.TrimSpace(call.ToolUseID)
 			place := callOccurrence{message: index, call: callIndex}
-			binding.calls[place] = boundCall{id: id}
-			if id == "" || seen[id] {
-				continue
-			}
-			seen[id] = true
-			mostRecent[id] = place
+			binding.calls[place] = boundCall{id: call.ToolUseID}
+			occurrences[call.ToolUseID] = append(occurrences[call.ToolUseID], place)
 		}
+	}
+	for index, message := range messages {
 		for resultIndex, result := range message.ToolResults {
-			id := strings.TrimSpace(result.ToolUseID)
 			place := resultOccurrence{message: index, result: resultIndex}
-			answer := boundResult{id: id, pairing: pairingUnknown, statesOutcome: resultStatesAnOutcome(result.Status)}
-			if id != "" {
-				if call, ok := ancestryCall(index, id); ok {
+			answer := boundResult{id: result.ToolUseID, pairing: pairingUnknown,
+				statesOutcome: resultStatesAnOutcome(result.Status)}
+			switch {
+			case result.attachedCall != nil && *result.attachedCall >= 0 &&
+				*result.attachedCall < len(message.ToolCalls):
+				answer.pairing = pairingEstablished
+				answer.call = callOccurrence{message: index, call: *result.attachedCall}
+			case result.ToolUseID != "":
+				if call, ok := ancestryCall(index, result.ToolUseID); ok {
 					answer.pairing, answer.call = pairingEstablished, call
-				} else if call, ok := mostRecent[id]; ok {
-					answer.pairing, answer.call = pairingEstablished, call
+				} else if found := occurrences[result.ToolUseID]; len(found) == 1 &&
+					found[0].message <= index {
+					answer.pairing, answer.call = pairingEstablished, found[0]
 				}
 			}
 			binding.results[place] = answer
@@ -239,7 +264,9 @@ func bindPairings(messages []Message, binding *SourceBinding, byIdentity map[str
 // by ranging the pairing map: a call the read answered more than once (an errored result and a later
 // completion) takes the outcome of the last result the read recorded. A progress event beside the
 // archive's derived summary leaves the call in-progress, because the summary is a view of that event and
-// not an outcome recorded beside it.
+// not an outcome recorded beside it; a summary with no paired event of its own states no outcome either
+// -- the archive cannot distinguish a success from a failure or an interruption there -- so its call is
+// carried as unknown-undischarged and the summary remains its own evidence on the call.
 func bindFinalities(messages []Message, binding *SourceBinding) {
 	events := make(map[callOccurrence][]ToolResult)
 	for index, message := range messages {
@@ -251,7 +278,7 @@ func bindFinalities(messages []Message, binding *SourceBinding) {
 		}
 	}
 	for index, message := range messages {
-		for callIndex, call := range message.ToolCalls {
+		for callIndex := range message.ToolCalls {
 			place := callOccurrence{message: index, call: callIndex}
 			entry := binding.calls[place]
 			outcome := callFinality("")
@@ -269,11 +296,7 @@ func bindFinalities(messages []Message, binding *SourceBinding) {
 			case progress:
 				entry.finality = callFinalityInProgress
 			default:
-				if _, ok := derivedResultSummary(call, strings.TrimSpace(call.ToolUseID)); ok {
-					entry.finality = callFinalityCompleted
-				} else {
-					entry.finality = callFinalityUnknown
-				}
+				entry.finality = callFinalityUnknown
 			}
 			binding.calls[place] = entry
 		}
@@ -334,6 +357,14 @@ func (b *SourceBinding) recordInactive(index int) bool {
 	return index >= 0 && index < len(b.line.inactive) && b.line.inactive[index]
 }
 
+// recordAssumed answers whether the walk reached the record at a position with a fallback step on its
+// path: the read recorded no relation for a record the walk stepped from (or one this read does not
+// hold), so the membership is this conversion's fallback rather than the read's answer. A selector reads
+// holds beside it and keeps the two apart; the writers' own byte decisions read holds and inactive alone.
+func (b *SourceBinding) recordAssumed(index int) bool {
+	return index >= 0 && index < len(b.line.assumed) && b.line.assumed[index]
+}
+
 // callAnswer answers one call occurrence's own entry.
 func (b *SourceBinding) callAnswer(place callOccurrence) (boundCall, bool) {
 	entry, ok := b.calls[place]
@@ -347,8 +378,8 @@ func (b *SourceBinding) resultAnswer(place resultOccurrence) (boundResult, bool)
 }
 
 // owner answers the call occurrence the read pairs a result with, and whether it established one at all:
-// false is the read's own unknown answer (an id-less result, or one naming a call this read does not
-// hold), never a guess.
+// false is the read's own unknown answer (an id-less result with no recorded attachment, an id several
+// calls share, or one naming a call this read does not hold), never a guess.
 func (b *SourceBinding) owner(place resultOccurrence) (callOccurrence, bool) {
 	entry, ok := b.results[place]
 	if !ok || entry.pairing != pairingEstablished {

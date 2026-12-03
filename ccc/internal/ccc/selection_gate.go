@@ -78,10 +78,36 @@ func keepAllDocument(conversation Conversation) Conversation {
 	return conversation
 }
 
-// keepAllWarning words what a requested selection did: nothing was excluded. It is the report's own
-// channel for the request -- a caller reading only the carried counts must not read the absence of a
-// selection section as the specification having been applied.
+// keepAllWarning words what a requested selection did: the pass applied nothing. It says what the pass
+// did, not what the target holds -- a conversion omits records for its own reasons (an inactive branch,
+// a format that cannot express a record) whether or not a specification was requested -- so the report
+// must not state the whole read as present in the target.
 func keepAllWarning(spec string) string {
-	return fmt.Sprintf("the selection specification %q was carried through this build's keep-all pass: "+
-		"every record the read returned is in the target, and the specification excluded nothing", spec)
+	return fmt.Sprintf("the selection specification %q was not applied: this build's keep-all pass "+
+		"excluded nothing", spec)
+}
+
+// CheckSelectionRequest answers the selection request's own refusals for one invocation: a request that
+// names nothing, and a pair this build does not accept a selection on, refused by name from the
+// invocation itself. Continue asks it before anything is read or installed; a caller that has to do work
+// before it can build the full request -- the CLI loads a configuration, and a configuration error must
+// not mask this refusal -- asks it first with the same options.
+func CheckSelectionRequest(opts ContinueOptions) error {
+	route, err := targetRouteFor(strings.ToLower(strings.TrimSpace(opts.Target)))
+	if err != nil {
+		return err
+	}
+	return checkSelectionRequestFor(opts, route)
+}
+
+// checkSelectionRequestFor is CheckSelectionRequest's one implementation, with the route its caller
+// already resolved: Continue has one in hand, and the exported form resolves it from the target name.
+func checkSelectionRequestFor(opts ContinueOptions, route targetRoute) error {
+	if err := checkSelectionRequest(opts); err != nil {
+		return err
+	}
+	if !selectionRequested(opts) {
+		return nil
+	}
+	return selectionPairRefusal(route, opts.Ref)
 }

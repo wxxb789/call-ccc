@@ -413,14 +413,10 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 	}
 	// The selection request's own refusals, answered before any source is opened and before anything is
 	// installed, so a refused run costs no read and no target identity (the CLI maps them to the usage
-	// exit code, IsSelectionRefusal).
-	if err := checkSelectionRequest(opts); err != nil {
+	// exit code, IsSelectionRefusal). The CLI asks the exported form before it loads a configuration, so
+	// a config error cannot mask this refusal.
+	if err := checkSelectionRequestFor(opts, route); err != nil {
 		return ContinueResult{}, err
-	}
-	if selectionRequested(opts) {
-		if err := selectionPairRefusal(route, opts.Ref); err != nil {
-			return ContinueResult{}, err
-		}
 	}
 	level := strings.ToLower(strings.TrimSpace(opts.Verify))
 	if level == "" {

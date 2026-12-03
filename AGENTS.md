@@ -287,21 +287,26 @@ in that increment's `<goal>-citations.tsv`, which the required `citations` gate 
   read-back verifier may infer a cross-record fact from the reduced stream** — an inference reconstructed
   after the cut is the defect class this rule exists to keep out, not a local bug to patch.
 - **The read materialises its cross-record facts once, into the binding the document carries** (goal 0009b,
-  2026-12-02). Both read paths — the provider's own reader and the archive projection — answer, over the
-  whole document, each record's membership on the source's active line, every recorded call and result
-  occurrence with the ids the source recorded, the call each recorded result answers (an id-less result, or
-  one naming a call the read does not hold, is carried as **unknown**, never guessed), and each call's
-  lifecycle (completed / failed / in-progress / interrupted / unknown-undischarged). Every conversion runs
+  2026-12-02; round 2, 2026-12-03). Both read paths — the provider's own reader and the archive projection —
+  answer, over the whole document, each record's membership on the source's active line *and whether that
+  membership is the read's answer or the walk's own fallback*, every recorded call and result occurrence
+  with the recorded spelling of its id, the call each recorded result answers (a result event the read
+  recorded on a call is paired with that call, then the result's ancestry, then its exact id's only
+  occurrence — an id-less result with no recorded attachment, an id several calls share, or one naming a
+  call this read does not hold is carried as **unknown**, never guessed), and each call's lifecycle
+  (completed / failed / in-progress / interrupted / unknown-undischarged; a lone archive summary states
+  none). Every conversion runs
   read → bound source → keep-all pass → writer: `keepAllDocument`
   (`ccc/internal/ccc/selection_gate.go`) is the pass this build runs, it carries every record, and a
-  requested specification is disclosed as carried-not-applied (`keepAllWarning`) — the selector and its
-  refusals are goal 0009c's. A writer's cross-record answer is the carried binding
+  requested specification is disclosed as not applied (`keepAllWarning`) — the selector and its refusals
+  are goal 0009c's. A writer's cross-record answer is the carried binding
   (`Conversation.sourceBinding`), never a fresh walk over a document that may have been reduced.
 - **A selection's flags are a capability of the reference pair, gated before the source is opened** (goal
   0009b). `--select`/`--strict-selection` are accepted on `claude:… --to codex` alone (`targetRoute.
   SelectionSource`); every other pair — and a request that names nothing — is refused by name
-  (`ErrSelectionUnsupportedPair`/`ErrBadSelection`) with the usage exit code, asserted as **zero reader
-  calls** (the `SourceReads` seam is what makes the count observable). After 0009b, `targets.go`,
+  (`ErrSelectionUnsupportedPair`/`ErrBadSelection`) with the usage exit code, before the source is opened
+  and before the CLI loads a configuration (a configuration that cannot be read must not mask the named
+  refusal), asserted as **zero reader calls** (the `SourceReads` seam is what makes the count observable). After 0009b, `targets.go`,
   `route_shared.go`, `cmd/ccc/main.go` and the three non-reference route writers (Claude; the Pi family's
   shared writer, which Oh My Pi delegates to; OpenCode) **leave every later goal-0009 diff** — 0009c's
   selection/closure and 0009d's Codex lowering are `selection.go`/`selection_test.go` and the Codex writer,

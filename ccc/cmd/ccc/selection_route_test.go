@@ -124,6 +124,57 @@ func TestSelectionIsRefusedOnEveryOtherPairBeforeTheSourceIsOpened(t *testing.T)
 	}
 }
 
+// TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad pins the CLI's ordering: the core's request
+// and pair validation runs before the configuration is loaded, so a configuration that cannot be read
+// does not mask the named refusal or its usage exit code (review round 1's finding).
+func TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad(t *testing.T) {
+	dataDir, _ := continueEnvironment(t)
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatalf("creating the data directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "config.toml"),
+		[]byte("this is not = a valid = config\n"), 0o600); err != nil {
+		t.Fatalf("writing the malformed configuration: %v", err)
+	}
+	reads := &countingContinueReader{}
+	original := newContinueReader
+	t.Cleanup(func() { newContinueReader = original })
+	newContinueReader = func(config.Config) ccc.SourceReads { return reads }
+	code, stdout, stderr := runCLI(t, "continue", "pi:01a1c335-7098-71c2-a91b-b5295c0464f5",
+		"--to", "codex", "--select", "0-", "--target-binary", missingTargetBinary)
+	if code != exitUsage {
+		t.Errorf("exit %d, want %d (stdout %q, stderr %q)", code, exitUsage, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "a selection is accepted on one pair only") {
+		t.Errorf("stderr = %q, want the named pair refusal", stderr)
+	}
+	if strings.Contains(stderr, "configuration") {
+		t.Errorf("the configuration was loaded and its error answered instead: %q", stderr)
+	}
+	if stdout != "" {
+		t.Errorf("a refused run wrote a report: %q", stdout)
+	}
+	if reads.calls != 0 {
+		t.Errorf("the refused run read the source %d time(s)", reads.calls)
+	}
+}
+
+// TestContinueHelpStatesThatASelectionIsNotApplied pins the help surface: a caller reads the limitation
+// before running anything -- not only from a run's warning -- so help cannot leave a caller expecting
+// their history to be excluded, while a conversion still omits records for its own target's reasons.
+func TestContinueHelpStatesThatASelectionIsNotApplied(t *testing.T) {
+	code, stdout, stderr := runCLI(t, "continue", "--help")
+	if code != exitOK {
+		t.Fatalf("ccc continue --help: exit %d, want %d (stderr %q)", code, exitOK, stderr)
+	}
+	for _, want := range []string{"--select", "--strict-selection", "not applied", "keep-all pass",
+		"excludes nothing"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("ccc continue --help does not state %q:\n%s", want, stdout)
+		}
+	}
+}
+
 // TestTheReferencePairCarriesARequestedSelectionThroughTheKeepAllPass pins the gate's other arm end to
 // end at the CLI: the reference pair accepts the same request, the run converts, and the report states
 // that the pass carried the whole read -- so the gate refuses the *pair*, never the flag everywhere, and
@@ -140,7 +191,7 @@ func TestTheReferencePairCarriesARequestedSelectionThroughTheKeepAllPass(t *test
 		if code != exitOK {
 			t.Fatalf("ccc %v: exit %d, want %d (stdout %q, stderr %q)", args, code, exitOK, stdout, stderr)
 		}
-		for _, want := range []string{"keep-all pass", `"0-"`, "excluded nothing"} {
+		for _, want := range []string{"keep-all pass", `"0-"`, "excluded nothing", "not applied"} {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("ccc %v: the report does not state %q:\n%s", args, want, stdout)
 			}

@@ -1,0 +1,203 @@
+package ccc
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+)
+
+var (
+	probeUUID      = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+	probeHex32     = regexp.MustCompile(`[0-9a-f]{32}`)
+	probeHex8      = regexp.MustCompile(`\b[0-9a-f]{8}\b`)
+	probeHarnessID = regexp.MustCompile(`\b(ses|msg|prt)_[A-Za-z0-9]{8,}`)
+)
+
+func probeNormalize(data []byte) string {
+	normalized := probeUUID.ReplaceAllString(string(data), "<uuid>")
+	normalized = probeHex32.ReplaceAllString(normalized, "<hex32>")
+	normalized = probeHex8.ReplaceAllString(normalized, "<hex8>")
+	return probeHarnessID.ReplaceAllString(normalized, "<harness-id>")
+}
+
+func probeDigest(data []byte) string {
+	sum := sha256.Sum256([]byte(probeNormalize(data)))
+	return hex.EncodeToString(sum[:])
+}
+
+func probeAt(second int) time.Time {
+	return time.Date(2026, 5, 5, 10, 0, second, 0, time.UTC)
+}
+
+func probeDocuments(t *testing.T) map[string]Conversation {
+	claude := readFixtureConversation(t, claudeFixtureRef)
+	pi := readFixtureConversation(t, piFixtureRef)
+	codex := readFixtureConversation(t, codexFixtureRef)
+
+	text := func(ordinal int, role, text, uuid, parent string, second int) Message {
+		return Message{
+			Ordinal: ordinal, Role: role, Content: text, Dialogue: text, DialogueProjected: true,
+			SourceUUID: uuid, SourceParentUUID: parent, Timestamp: probeAt(second),
+		}
+	}
+	synthetic := func(provider string) Conversation {
+		return Conversation{
+			Source: SourceIdentity{Provider: provider, SessionID: "probe-source", Cwd: "/work/project",
+				FileModified: probeAt(0)},
+		}
+	}
+	linear := synthetic("claude")
+	linear.Messages = []Message{
+		text(0, "user", "start the build", "u1", "", 0),
+		{
+			Ordinal: 1, Role: "assistant", Dialogue: "running it", DialogueProjected: true,
+			SourceUUID: "a2", SourceParentUUID: "u1", Timestamp: probeAt(1),
+			ToolCalls: []ToolCall{{ToolUseID: "toolu_a", Name: "Bash", InputJSON: `{"command":"true"}`}},
+		},
+		{
+			Ordinal: 2, Role: "user", SourceUUID: "r3", SourceParentUUID: "a2",
+			Timestamp:   probeAt(2),
+			ToolResults: []ToolResult{{ToolUseID: "toolu_a", ContentRaw: "ok"}},
+		},
+		{
+			Ordinal: 3, Role: "assistant", Dialogue: "one more call", DialogueProjected: true,
+			SourceUUID: "a4", SourceParentUUID: "a2", Timestamp: probeAt(3),
+			ToolCalls: []ToolCall{{Name: "Read", InputJSON: `{"path":"/tmp/x"}`,
+				ResultContent: "from the archive"}},
+		},
+		text(4, "assistant", "done", "a5", "a4", 4),
+	}
+	branching := synthetic("claude")
+	branching.Messages = []Message{
+		text(0, "user", "start", "u0", "", 0),
+		text(1, "assistant", "on the line", "a1", "u0", 1),
+		text(2, "assistant", "left branch", "b2", "u0", 2),
+		text(3, "assistant", "the last word", "a3", "a1", 3),
+		{
+			Ordinal: 4, Role: "assistant", Content: "the summary", IsCompactBoundary: true,
+			IsSystem: true, SourceUUID: "c4", SourceParentUUID: "a3", Timestamp: probeAt(4),
+		},
+	}
+	projected := synthetic("pi")
+	projected.Messages = []Message{
+		{
+			Ordinal: 0, Role: "assistant", Dialogue: "call", DialogueProjected: true,
+			SourceUUID: "a", Timestamp: probeAt(0),
+			ToolCalls: []ToolCall{{ToolUseID: "toolu_b", Name: "Bash", InputJSON: `{"command":"ls"}`}},
+		},
+		{
+			Ordinal: 1, Role: "user", SourceUUID: "r", SourceParentUUID: "a", Timestamp: probeAt(1),
+			ToolResults: []ToolResult{{ToolUseID: "toolu_b", ContentRaw: "out"}},
+		},
+		text(2, "assistant", "after the result", "c", "a", 2),
+		{
+			Ordinal: 3, Role: "assistant", Dialogue: "id-less call", DialogueProjected: true,
+			SourceUUID: "d", SourceParentUUID: "c", Timestamp: probeAt(3),
+			ToolCalls: []ToolCall{{Name: "Grep"}},
+		},
+		{
+			Ordinal: 4, Role: "user", SourceUUID: "e", SourceParentUUID: "d", Timestamp: probeAt(4),
+			ToolResults: []ToolResult{{ContentRaw: "id-less output"}},
+		},
+	}
+	return map[string]Conversation{
+		"synthetic-linear":    linear,
+		"synthetic-branching": branching,
+		"synthetic-projected": projected,
+		"fixture-claude":      claude,
+		"fixture-pi":          pi,
+		"fixture-codex":       codex,
+	}
+}
+
+func TestZZProbe0009b(t *testing.T) {
+	converters := map[string]func(Conversation) ([]byte, []TargetItem, []Loss, Carried, error){
+		"codex": func(conversation Conversation) ([]byte, []TargetItem, []Loss, Carried, error) {
+			document, err := ConvertToCodexRollout(conversation, CodexTargetOptions{
+				SessionID: "00000000-0000-7000-8000-000000000000", CLIVersion: "probe",
+				Now: probeAt(0)})
+			if err != nil {
+				return nil, nil, nil, Carried{}, err
+			}
+			return document.Data, document.Items, document.Losses, document.Carried, nil
+		},
+		"claude": func(conversation Conversation) ([]byte, []TargetItem, []Loss, Carried, error) {
+			document, err := ConvertToClaudeTranscript(conversation, ClaudeTargetOptions{
+				SessionID: "00000000-0000-4000-8000-000000000000", CLIVersion: "probe", Now: probeAt(0)})
+			if err != nil {
+				return nil, nil, nil, Carried{}, err
+			}
+			return document.Data, document.Items, document.Losses, document.Carried, nil
+		},
+		"pi": func(conversation Conversation) ([]byte, []TargetItem, []Loss, Carried, error) {
+			document, err := ConvertToPiSession(conversation, PiTargetOptions{
+				SessionID: "00000000-0000-7000-8000-000000000000", CLIVersion: "probe",
+				Now: probeAt(0)})
+			if err != nil {
+				return nil, nil, nil, Carried{}, err
+			}
+			return document.Data, document.Items, document.Losses, document.Carried, nil
+		},
+		"omp": func(conversation Conversation) ([]byte, []TargetItem, []Loss, Carried, error) {
+			document, err := ConvertToOMPSession(conversation, OMPTargetOptions{
+				SessionID: "00000000-0000-7000-8000-000000000000", CLIVersion: "probe",
+				Provider: "probe-provider", Model: "probe-model", Now: probeAt(0)})
+			if err != nil {
+				return nil, nil, nil, Carried{}, err
+			}
+			return document.Data, document.Items, document.Losses, document.Carried, nil
+		},
+		"opencode": func(conversation Conversation) ([]byte, []TargetItem, []Loss, Carried, error) {
+			document, err := ConvertToOpenCodeSession(conversation, OpenCodeTargetOptions{
+				SessionID: "probe-target", CLIVersion: "probe", Provider: "probe-provider",
+				Model: "probe-model", Agent: "probe-agent", Now: probeAt(0)})
+			if err != nil {
+				return nil, nil, nil, Carried{}, err
+			}
+			return document.Data, document.Items, document.Losses, document.Carried, nil
+		},
+	}
+	documents := probeDocuments(t)
+	var documentNames []string
+	for name := range documents {
+		documentNames = append(documentNames, name)
+	}
+	sort.Strings(documentNames)
+	var routeNames []string
+	for name := range converters {
+		routeNames = append(routeNames, name)
+	}
+	sort.Strings(routeNames)
+	for _, documentName := range documentNames {
+		conversation := documents[documentName]
+		for _, routeName := range routeNames {
+			data, items, losses, carried, err := converters[routeName](conversation)
+			label := routeName + "/" + documentName
+			if err != nil {
+				fmt.Printf("PROBE-ERROR %s: %v\n", label, err)
+				continue
+			}
+			fmt.Printf("PROBE-BYTES %s: sha256=%s bytes=%d\n", label, probeDigest(data), len(data))
+			var lines []string
+			for _, item := range items {
+				lines = append(lines, fmt.Sprintf("[%s call=%s tool=%s input=%s text=%q]",
+					item.Kind, item.CallID, item.ToolName, item.InputJSON, item.Text))
+			}
+			fmt.Printf("PROBE-ITEM %s: %s\n", label, strings.Join(lines, " "))
+			fmt.Printf("PROBE-CARRIED %s: %+v\n", label, carried)
+			var rows []string
+			for _, loss := range losses {
+				if loss.Count > 0 {
+					rows = append(rows, fmt.Sprintf("%s=%d", loss.Category, loss.Count))
+				}
+			}
+			sort.Strings(rows)
+			fmt.Printf("PROBE-LOSS %s: [%s]\n", label, strings.Join(rows, " "))
+		}
+	}
+}

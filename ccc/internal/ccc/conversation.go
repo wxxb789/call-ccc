@@ -111,6 +111,13 @@ type ToolResult struct {
 	// can answer it -- the archive projection stores no such flag -- so it is always false on an
 	// archive read.
 	PersistedOutputUnresolved bool `json:"persisted_output_unresolved,omitempty"`
+	// attachedCall names the place of the ToolCall in this result's own message that the read recorded
+	// this result event *on* (parser.ParsedToolCall.ResultEvents; internal/db's stored call events,
+	// attached by the call's own index), nil where the read recorded no such attachment. The event's
+	// recorded place is the read's own ownership answer, so the binding pairs it there even without an
+	// id -- RooCode's child-completion `completed` event is that shape -- instead of reading file order
+	// as an answer.
+	attachedCall *int
 }
 
 // Message is one ordered turn of a conversation. Thinking and dialogue text are the provider's
