@@ -29,17 +29,21 @@ its own route increment characterizes it.
 
 ## Done when
 
-- **D1 — Keep-all is byte-identical.** The keep-all pass the engine runs today (the path every conversion
-  takes, and the pass a later selection narrows) produces the same target bytes as the unflagged conversion,
-  on every route, proven by a before/after probe (D4 of 0009, inherited). The comparison must be
-  **structural**: canonicalising the minted identifiers one-to-one and preserving the references between
-  them, so that changing a parent edge in a synthetic target turns the comparison red. A normalisation that
-  maps two different parent edges to the same bytes does not establish this clause.
+- **D1 — Keep-all is byte-identical.** The **before arm** is today's direct conversion (the existing
+  entry point, unchanged), the **after arm** is the same input through the new keep-all path; on every route
+  the two produce identical target bytes, proven by a before/after probe (D4 of 0009, inherited). The
+  comparison must be **structural**: canonicalising the minted identifiers one-to-one and preserving the
+  references between them, so that changing a parent edge in a synthetic target turns the comparison red. A
+  normalisation that maps two different parent edges to the same bytes does not establish this clause.
 - **D2 — The binding carries only what the read established.** For the source whose semantics this
   increment characterizes — the **Claude Code transcript** — every cross-record fact the read states is
   carried once: the occurrence identity a record names, a result's link to a call through that call's own
   recorded id, the lifecycle state a result's own status field states, and the active-line membership that
-  follows from named parent links. Every fact the read does **not** establish is carried as
+  follows from named parent links **together with the branch selection the read performed**. Membership is
+  established only where the read resolved which branch is the active line; where the read fell back to a
+  linear chain (`parseLinear`, taken on a multi-root or unresolvable-parent DAG), the membership of the
+  records that fallback ordered is `unestablished`, and the case is pinned with a fixture carrying **two
+  visible branch tips**. Every fact the read does **not** establish is carried as
   *unknown*/*unestablished* and may not be upgraded anywhere downstream: an id-less event, an ambiguous or
   duplicated id, a parent a reader projected through a visible-ancestor rule, an archived summary with no
   recorded outcome, and a statusless carrier row a parser emits for pairing. **A recorded identity is not the

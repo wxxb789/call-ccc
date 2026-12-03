@@ -49,10 +49,12 @@ Selection semantics (0009c); any target writer's lowering (0009d).
 ## Evidence
 
 `docs/evidence/0009b-citations.tsv` holds **data rows that name gate-runnable Go tests only** — the discrete
-decisions and the refusal matrix for the five routes, driven from the route table (`docs/conventions.md`,
-`docs/harness.md`). Evidence that is not a gate test — the keep-all byte-identity probe's before/after receipts
-and any native-load output — lives in its own file beside the manifest, and the manifest header names what it
-excludes and why. The manifest carries discrete decisions, not a ∀-shaped claim proved by example (owner
+decisions and the refusal matrix, driven from the route table (`docs/conventions.md`, `docs/harness.md`): the
+matrix is generated over every **accepted source** × every target, so each source that can name a selection is
+exercised against each writer rather than one pair standing in for the set. Evidence that is not a gate test —
+the keep-all byte-identity probe's before/after receipts and any native-load output — lives in its own file
+beside the manifest, and the manifest header names what it excludes and why. The manifest carries discrete
+decisions, not a ∀-shaped claim proved by example (owner
 Q1 = C, 2026-11-20): a row that cites an example test as proof of a universal claim is replaced by an executed
 invariant in the gate, or the claim is narrowed in the contract.
 
@@ -96,9 +98,10 @@ which blocks and asks what would change the outcome, plus the instrument's churn
 **Pending, not retired:** `AGENTS.md:293` still states the old readings (bare 25 %, the finding-count trend,
 six ordinary rounds) while the conductor applies the instrument's thresholds. This re-cut is the change that
 syncs them, and the sync lands with the increment that implements it — its lane owns `AGENTS.md`, and the rules
-to write are listed in the goal file. Until that lands, the control file and the conductor can disagree about
-whether a round should stop; the conductor's thresholds are the operative ones, and this paragraph is the
-record of the pending change.
+to write are listed in the goal file. **Until that lands, `AGENTS.md` remains binding on agents** and the
+conductor's thresholds are its implementation: an agent that finds them disagreeing follows the control file
+where it is explicit and flags the discrepancy in its report rather than silently preferring either. This
+paragraph is the record of the pending change.
 
 ## Where the implementation departed from this plan
 
