@@ -135,13 +135,17 @@ type sourceBinding struct {
 }
 
 // boundSource is the surface a production conversion's writer receives: the keep-all pass's answers for
-// one read, and nothing else. Every method answers a value detached from the binding's own state -- a
-// fresh copy of the frozen document, a fresh copy of one bound record, a value-type fact -- and every
+// one read, and nothing else. recordHandles is the entry a consumer with no handle yet has -- the
+// snapshot's own ordered handle set, from which every occurrence the other queries answer is reachable
+// (a record's attached results through record's own bound record) -- so no query ever needs the concrete
+// binding's backing state. Every method answers a value detached from that state -- a fresh handle slice,
+// a fresh copy of the frozen document, a fresh copy of one bound record, a value-type fact -- and every
 // occurrence is named by an opaque handle keepAll minted, so a writer can neither reach the backing
 // state nor move an answer another query gives. A route's conversion entry names this type, never the
 // concrete binding: the backing state is reached only by naming it explicitly, which the boundary
 // exists to prevent.
 type boundSource interface {
+	recordHandles() []recordHandle
 	snapshot() Conversation
 	record(id recordHandle) (boundRecord, bool)
 	occurrenceIdentity(id recordHandle) (string, bool)
@@ -272,6 +276,18 @@ func frozenConversation(conversation Conversation) Conversation {
 		frozen.Branch = &branch
 	}
 	return frozen
+}
+
+// recordHandles answers the minted record handles in the snapshot's own order -- one per surfaced
+// record, first to last -- as a fresh slice, so a consumer editing what it was handed moves neither the
+// order nor any handle the snapshot minted. It answers no fact by itself: each handle's facts and its
+// attached results' handles are read through this binding's own queries.
+func (b sourceBinding) recordHandles() []recordHandle {
+	handles := make([]recordHandle, len(b.records))
+	for index := range b.records {
+		handles[index] = b.records[index].id
+	}
+	return handles
 }
 
 // snapshot answers the frozen document the keep-all pass holds: the whole input a production conversion's

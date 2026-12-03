@@ -163,9 +163,12 @@ clauses above:
   per-result answers — and every query takes such a handle, never a `Message`/`ToolResult` value and never
   a hash of one: a caller-constructed copy, a replacement that repeats the record's uuid, an edited field,
   a duplicated equal-valued record, a reordered slice and a query over a different read all answer
-  unestablished or not-held rather than inheriting another occurrence's answers (D2c). The compile-time
-  interface assertion in `binding_test.go` binds the query method names to handle parameters, so a
-  value-keyed lookup under one of those names cannot compile.
+  unestablished or not-held rather than inheriting another occurrence's answers (D2c). The seam also
+  enumerates those handles in the snapshot's own order (`recordHandles`, a fresh slice per call, from
+  which each record's facts and its attached results' handles are reachable), so a consumer handed only
+  the `boundSource` surface reaches every occurrence without naming the concrete binding; the compile-time
+  interface assertion in `binding_test.go` binds the query method names — and the enumeration entry — to
+  handle-shaped signatures, so a value-keyed lookup under one of those names cannot compile.
 - **What the reader states, carried once.** `Conversation.Branch` (reader.go's `conversationFromParse`)
   carries the inherited Claude reader's own verdict — resolved DAG against `parseLinear` fallback — and
   whether the read joined several transcripts; the binding is its only consumer. Membership itself is the

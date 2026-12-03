@@ -21,9 +21,12 @@ import (
 // what the pair pins.
 
 // The seam's shape is part of the contract: every query is keyed by a handle keepAll minted, never by a
-// Message or ToolResult value and never by a digest of one. This assertion is the compile-time half of
-// that rule -- a mutation that puts a value-keyed method back under one of these names cannot compile.
+// Message or ToolResult value and never by a digest of one, and the handle set itself is the surface's
+// own enumerated answer (recordHandles), not a value a consumer reaches behind it. This assertion is the
+// compile-time half of that rule -- a mutation that puts a value-keyed method back under one of these
+// names cannot compile.
 var _ interface {
+	recordHandles() []recordHandle
 	occurrenceIdentity(recordHandle) (string, bool)
 	onSourceLine(recordHandle) (bool, bool)
 	result(resultHandle) (resultFacts, bool)
@@ -50,6 +53,22 @@ func craftedClaudeEnvelopeEntry() string {
 func craftedClaudeAnswerEntry() string {
 	return craftedClaudeLine(`{"message":{"content":[{"text":"The README describes the service.","type":"text"}],"model":"claude-sonnet-4-5"},"timestamp":"2026-05-05T10:00:03.000Z","type":"assistant","uuid":"uuuuuuuu-0000-4000-8000-000000000002","parentUuid":"` +
 		craftedClaudeEnvelopeUUID + `"}`)
+}
+
+// craftedClaudeToolCallUUID is the tool-call entry's own uuid: the call occurrence the crafted result's
+// recorded id names. craftedClaudeToolCallEntry and craftedClaudeToolResultEntry extend the crafted DAG
+// with that recorded call and its errored result, so a test walking the seam's handle set has a result
+// occurrence whose recorded link and status the read establishes.
+const craftedClaudeToolCallUUID = "uuuuuuuu-0000-4000-8000-000000000004"
+
+func craftedClaudeToolCallEntry() string {
+	return craftedClaudeLine(`{"message":{"content":[{"text":"Running the check.","type":"text"},{"type":"tool_use","id":"toolu_01SeamCrafted00000000000001","name":"Bash","input":{"command":"true"}}],"model":"claude-sonnet-4-5"},"timestamp":"2026-05-05T10:00:05.000Z","type":"assistant","uuid":"` +
+		craftedClaudeToolCallUUID + `","parentUuid":"uuuuuuuu-0000-4000-8000-000000000002"}`)
+}
+
+func craftedClaudeToolResultEntry() string {
+	return craftedClaudeLine(`{"message":{"content":[{"type":"tool_result","tool_use_id":"toolu_01SeamCrafted00000000000001","is_error":true,"content":"boom"}]},"timestamp":"2026-05-05T10:00:06.000Z","type":"user","uuid":"uuuuuuuu-0000-4000-8000-000000000005","parentUuid":"` +
+		craftedClaudeToolCallUUID + `"}`)
 }
 
 // craftedClaudeHookAttachmentEntry is a deferred hook_success attachment with its own recorded uuid and

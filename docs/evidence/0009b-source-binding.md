@@ -13,7 +13,7 @@ below are the host's, not the tree's.
 
 ## 1. What the increment changed
 
-- **`ccc/internal/ccc/binding.go` (new, 344 lines)** — the seam's bound source representation:
+- **`ccc/internal/ccc/binding.go` (new, 360 lines)** — the seam's bound source representation:
   `claudeCodeProvider` (the one characterized label, taken from the inherited registry) and
   `transcriptRead` (the provenance a carried reader's own read states, `Fidelity.ReadFrom` "source": an
   archive projection or a document stating none establishes nothing);
@@ -26,8 +26,9 @@ below are the host's, not the tree's.
   `resultFacts{Call, Linked, Status, Stated}`; `recordFacts{Identity, Attributed, OnLine, OnLineKnown}`;
   `boundRecord{id, message, facts, results}`; `boundResult{occurrence, facts}`;
   `sourceBinding{characterized, document, records, results}` and its writer surface `boundSource` — the
-  interface a route's conversion entry names, exposing exactly the five queries and nothing of the
-  backing state; and the pass
+  interface a route's conversion entry names, exposing the ordered minted handle set (`recordHandles`,
+  the entry a consumer with no handle yet has, from which every occurrence is reachable) beside the five
+  handle-keyed queries and nothing of the backing state; and the pass
   `keepAll(conversation) sourceBinding`, which freezes an immutable snapshot of the document the read
   returned — every message's own slices copied (`frozenConversation`/`frozenRecord`), each bound record's
   message frozen into its own slices beside the document's (a write into one slot's result cannot move the
@@ -40,8 +41,9 @@ below are the host's, not the tree's.
   call occurrence a unique carried call names, and the word the result's own status field states),
   answered by the queries `record`, `occurrenceIdentity`, `onSourceLine` and `result` — every one of them
   keyed by a handle the snapshot minted, never by a `Message`/`ToolResult` value and never by a digest of
-  one, with `binding_test.go`'s compile-time interface assertion binding those method names to handle
-  parameters. `snapshot()` answers the frozen document the writers lower from; it and `record()` each
+  one, with `binding_test.go`'s compile-time interface assertion binding those method names — and the
+  enumeration entry — to their handle-shaped signatures. `snapshot()` answers the frozen document the
+  writers lower from; it, `recordHandles()` and `record()` each
   return values detached from the snapshot's own, so a consumer that edits what it was handed cannot move
   the snapshot under another handle. No query recomputes a cross-record fact over the document it is
   asked against, no answer is keyed by a position in the message slice, and mutating the read document
@@ -82,7 +84,7 @@ below are the host's, not the tree's.
 - **`ccc/cmd/ccc/main.go`** — `--select`/`--strict-selection` registered and presence-tracked through
   `flags.Visit`, `CheckSelectionRequest` asked **before** `readConfiguration`, the `newContinueReader` seam,
   `takesValue`, and the usage text of both surfaces.
-- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (998 lines; T2–T6, T9, T10, T2c, T5b, the archive
+- **Tests (new)** — `ccc/internal/ccc/binding_test.go` (1017 lines; T2–T6, T9, T10, T2c, T5b, the archive
   provenance pin, the compile-time handle assertion, the reconstructed-token pin
   (`TestBindingRefusesReconstructedOccurrenceTokens`), the backing-state coherence arms, and the
   declared-limit boundary pair), `ccc/internal/ccc/selection_gate_test.go`
@@ -95,9 +97,14 @@ below are the host's, not the tree's.
   the framing case T1c, the schema-coverage case
   T1d and the receipts case T1b, and the skipped-by-default probe),
   `ccc/internal/ccc/continue_test.go`'s `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` (the
-  production boundary's observation seam, now editing the read's document after the pass and requiring
+  production boundary's observation seam: the instrumented route walks the handed binding's ordered
+  record handles, each record's facts and each attached result's facts through the `boundSource` surface
+  alone, with no reach into the concrete binding, edits the read's document after the pass and requires
   the writer's bytes unmoved -- a leak turns the comparison red or makes it refuse, and both are the
-  writer having moved) beside `TestContinueReportsTheReadsOwnProvenance` (the read->report provenance
+  writer having moved) beside `TestContinueWithHandsThePassProductToTheRouteWriter` (the production
+  entry's own crossing: `continueWith` hands its route writer the pass's binding, a raw conversation or
+  an unminted copy answers no handle set and turns it red) beside
+  `TestContinueReportsTheReadsOwnProvenance` (the read->report provenance
   pin: the document's own fidelity statement classifies the conversion report, the classification is
   exact -- a padded spelling is refused beside the unstated one -- an archive projection
   measures no file, and an unstated provenance is refused by name),
@@ -408,8 +415,9 @@ family writes (Pi and OMP) beside two controls (a parent naming each run's own m
 naming a recorded entry both runs agree on), and dropping the header's own kind turns both red
 (`keepall_compare_test.go:1014`, §2.1). The route boundary is now the **`boundSource` interface**:
 `targetRoute.Convert` and the five conversion entries declare `func(bound boundSource, …)`, so a writer
-receives exactly the five queries — each answering a value detached from the binding's state (a fresh
-snapshot copy, a fresh record copy, a value-type fact, opaque handles) — and the concrete `sourceBinding`
+receives the binding through its five queries — each answering a value detached from the binding's state
+(a fresh snapshot copy, a fresh record copy, a value-type fact, opaque handles), with round 11's ordered
+handle set beside them (below) — and the concrete `sourceBinding`
 is no longer the declared writer surface: a conversion entry reverted to naming it fails to compile at
 the route table (`targets.go:484`, §3). Behind the interface the backing state is **no longer aliased
 across answers**: each bound record's message is frozen into its own slices at the pass (`frozenRecord`),
@@ -425,6 +433,31 @@ byte-identical to each other and to the retained outputs (`cross-revision rc=0`,
 receipt. Every number those edits move is re-derived here: §1's per-file sizes; §2's substitution line;
 §2.1's schema text and new mutation receipt; §3's two new rows; §5's numstat; §6's re-run; and §7's
 scratch.
+
+**Fix-stage refresh (2026-12-04, review round 11).** The fix stage applied the review round's one
+accepted finding against head `3e46f4731a88861a62da63de3ad855e078e78e6d`: the writer surface could not
+obtain the handles it needs. `snapshot()` answered a document with no handles and every other
+`boundSource` method took a handle as input, so a consumer handed only the surface could not ask even
+whether the first record was on the source line, or reach the results attached to a record — and the seam
+test passed by asserting the concrete `sourceBinding` and indexing `handed.records[1]`, which proved the
+facts existed behind the boundary rather than being usable through it. The surface now exposes
+`recordHandles()` — the snapshot's own ordered handle set, a fresh slice on every call, from which a
+record's facts (`record`, `occurrenceIdentity`, `onSourceLine`) and each attached result's facts
+(`record().results` → `result`) are reachable — and the seam test uses the interface alone: no
+`sourceBinding` assertion and no backing-slice reach, the ordered set checked against the read's own
+records handle by handle, the result walk over the crafted transcript's recorded call and errored result
+(constructed by `craftedClaudeToolCallEntry`/`craftedClaudeToolResultEntry`), and a consumer's edit to
+the returned set proven not to move the binding's own. The close-out sweep re-measured every rule the
+seam surface claims, one executed mutation per rule (§3), and found one unpinned: the production entry
+itself. Reverting `continueWith`'s call to a `route.Convert` over an unminted
+`sourceBinding{document: conversation}` left the whole suite green, so the seam test's own claim that the
+crossing is what "the conversion entry continueWith calls" does was a static argument;
+`TestContinueWithHandsThePassProductToTheRouteWriter` now drives `continueWith` with an instrumented
+route and turns that mutation red (`continue_test.go:2735`, §3). The compile-time assertion's mutation
+(class `occurrenceIdentity` renamed) is reported the same round: `go vet ./internal/ccc/` fails with
+`cannot use sourceBinding{} … (missing method occurrenceIdentity)`. Every number those edits move is
+re-derived here: §1's per-file sizes and test descriptions; §3's re-measured seam receipts and three new
+rows; §5's numstat; §6's re-run; and the citations row.
 
 ## 2. D1 — the keep-all conversion is byte-identical on every route
 
@@ -795,10 +828,13 @@ membership as the read's own branch verdict states it. Everything the read does 
 | D2c returned token writes | the same test | the record query's slot read back through the shared occurrence token (`b.records[id.occurrence.index]`) instead of the handle's own index | `binding_test.go:893: the binding stopped answering the carrier's handle after a consumer wrote through the tokens it returned` (the token the returned record carries is the one the binding's own slot holds; a query that reads through it moves with the write) (re-located; the rule's code is unchanged this round) |
 | D2 conversion provenance | `TestContinueReportsTheReadsOwnProvenance` (`./internal/ccc`) | the successful read classified by the reader's success (`return conversation, "source", …`), and the empty provenance accepted as a source read | `continue_test.go:1039: the report's provenance = "source" beside fidelity "archive", want both to state the archive` with `:1046`/`:1050` the boundary hashed over the file the run never opened and `:1053` the comparison "unchanged" over it; the empty-provenance mutation: `:1067: a document whose fidelity states no provenance converted` |
 | D2 exact classification | the same test | the fidelity read with its padding trimmed (`strings.TrimSpace` reintroduced in `readForConversion`) | `continue_test.go:1083: a document whose fidelity pads its provenance converted: the classification must read the fidelity exactly, as the binding and the boundary checks do` |
-| D2c writer input | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | the freeze dropped in `frozenConversation` (the read's message slice shared with the snapshot), and the snapshot copy dropped (`snapshot` returning `b.document`) | `continue_test.go:2613: the writer's bytes moved with the read's own document after the pass: the writer did not lower from the keep-all snapshot ( vs ; canonicalising codex: the two runs' bytes differ outside the minted identifiers; canonicalising codex: the two runs' bytes differ outside the minted identifiers)` and `:2634: the writer's snapshot is not the read's own document:`; the snapshot arm: `:2639: a consumer editing the snapshot moved the binding's own record:` |
+| D2c writer input | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | the freeze dropped in `frozenConversation` (the read's message slice shared with the snapshot), and the snapshot copy dropped (`snapshot` returning `b.document`) | `continue_test.go:2635: the writer's bytes moved with the read's own document after the pass: the writer did not lower from the keep-all snapshot ( vs ; canonicalising codex: the two runs' bytes differ outside the minted identifiers; canonicalising codex: the two runs' bytes differ outside the minted identifiers)` and `:2692: the writer's snapshot is not the read's own document:`; the snapshot arm: `:2697: a consumer editing the snapshot moved the binding's own record:` (re-measured, review round 11) |
 | D2c keep-all keeps every record | `TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses` | the early return placed before the record handles (a dialect this increment does not characterize minting none, the review head's shape) | `binding_test.go:686: a provider dialect this increment does not characterize kept 0 record(s), want the read's 2 (the pass keeps every record)` (re-located; the rule's code is unchanged this round) |
 | D2 declared limit | `TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory` | a rule keyed off the source's bytes instead of the read's records (a file-size threshold standing in for any out-of-read signal): `if conversation.Source.FileSize > 700 { … }` in `keepAll` | `binding_test.go:935: a read's binding holds no records: pruned 0, siblingless 3` (re-located; the rule's code is unchanged this round) |
-| D2-seam wiring | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | an empty binding at the production boundary (`route.Convert(sourceBinding{}, in)` in `convertWithBinding`) | `continue_test.go:2617: the binding handed to the writer does not characterize the Claude read` |
+| D2-seam wiring | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | an empty binding at the production boundary (`route.Convert(sourceBinding{}, in)` in `convertWithBinding`) | `continue_test.go:2643: the writer's handle set holds 0 record(s) for the read's 5 message(s)` (re-measured, review round 11: the assertion that answers first is now the handle set's) |
+| D2c handle set | `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` | `recordHandles` answering nothing; answering the minted handles in reverse order; answering a cached slice the binding keeps (a consumer's edit then moves the binding's own order) | `continue_test.go:2643` (the nil arm above); `:2653: the handle set is not the read's own order: handle 0 answers {… SourceUUID:uuuuuuuu-0000-4000-8000-000000000005 …}, want {… SourceUUID:uuuuuuuu-0000-4000-8000-000000000001 …}`; `:2687: a consumer editing the handle set moved the binding's own: [{occurrence:<nil> index:0} {occurrence:0x… index:1} …]` |
+| D2c writer facts | the same test | the record identity materialisation skipped (`_ = identity` in place of the fact assignment); the per-result answer written as the zero facts | `continue_test.go:2677: the handed snapshot answers the prompt's identity as ("", false), want "uuuuuuuu-0000-4000-8000-000000000001" established` beside `:2681: the handed snapshot answers the prompt's membership as (false, false), want it established on the selected line`; the result arm: `:2663: the result of record 4 links to {MessageID: Call:0} (linked false), want the recorded call occurrence` beside `:2667: the result of record 4 states ("", false), want the recorded status` |
+| D2-seam entry | `TestContinueWithHandsThePassProductToTheRouteWriter` | `continueWith` calling `route.Convert(sourceBinding{document: conversation}, …)` in place of `convertWithBinding` | `continue_test.go:2735: the production entry handed its writer 0 record handle(s) for the read's 8 message(s)`; the whole suite otherwise stays green under this mutation (the arm is what pins the production entry's own crossing) |
 | D2 writer surface | the compile boundary at `targets.go`'s route table; `TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter` observes the handed value | one conversion entry reverted to the concrete binding (`func convertToPiTarget(bound sourceBinding, …)`) | `targets.go:484: cannot use convertToPiTarget (value of type func(bound sourceBinding, in targetConvertInput) (convertedTarget, error)) as func(bound boundSource, in targetConvertInput) (convertedTarget, error) value in struct literal` (build rc=1; the restored build rc=0) |
 
 T2 and T3 are the discriminating pair the clause demands: two inputs whose **projected message graph is the
@@ -1016,7 +1052,7 @@ The changed paths this increment owns, in the shape the clause names them:
   files (`0009b-citations.tsv`, `0009b-probe/`).
 
 `git diff --numstat 20ff43f…` on the working tree at this record's refresh — the whole increment as it
-stands (committed through the round-7 fix, plus the round-8, round-9 and round-10 fix stages' edits, uncommitted by
+stands (committed through the round-10 fix, plus the round-11 fix stage's edits, uncommitted by
 instruction); everything is tracked, so the new files appear as additions and the
 0009a archiving move as a rename, and this record's own row is its line count at measurement (after
 the operator's commit the same numbers come from `git diff --numstat 20ff43f <commit>`):
@@ -1026,12 +1062,12 @@ the operator's commit the same numbers come from `git diff --numstat 20ff43f <co
 62	15	ccc/cmd/ccc/main.go
 233	0	ccc/cmd/ccc/selection_route_test.go
 1	0	ccc/internal/ccc/archive.go
-344	0	ccc/internal/ccc/binding.go
-998	0	ccc/internal/ccc/binding_test.go
+360	0	ccc/internal/ccc/binding.go
+1017	0	ccc/internal/ccc/binding_test.go
 25	0	ccc/internal/ccc/claude_target.go
 29	3	ccc/internal/ccc/codex_target.go
 86	14	ccc/internal/ccc/continue.go
-168	0	ccc/internal/ccc/continue_test.go
+249	0	ccc/internal/ccc/continue_test.go
 25	0	ccc/internal/ccc/conversation.go
 1473	0	ccc/internal/ccc/keepall_compare_test.go
 28	0	ccc/internal/ccc/omp_target.go
@@ -1046,11 +1082,11 @@ the operator's commit the same numbers come from `git diff --numstat 20ff43f <co
 88	0	docs/decisions/OPEN-QUESTIONS.md
 1	1	docs/evidence/0009a-citations.tsv
 3	1	docs/evidence/0009a-native-oracle-v3.md
-47	0	docs/evidence/0009b-citations.tsv
+48	0	docs/evidence/0009b-citations.tsv
 94	0	docs/evidence/0009b-probe/after-tree-rerun.txt
 94	0	docs/evidence/0009b-probe/after-tree.txt
 94	0	docs/evidence/0009b-probe/before-20ff43f.txt
-1382	0	docs/evidence/0009b-source-binding.md
+1433	0	docs/evidence/0009b-source-binding.md
 139	16	docs/goals/0009b-source-binding.md
 2	2	docs/goals/README.md
 1	1	docs/goals/archive/0002-claude-to-codex-continuation.md
@@ -1059,7 +1095,7 @@ the operator's commit the same numbers come from `git diff --numstat 20ff43f <co
 68	8	docs/plans/0009-decomposition.md
 1	1	docs/plans/0009a-native-oracle-v3.md
 1	1	docs/plans/0009a-native-oracle.md
-187	8	docs/plans/0009b-source-binding.md
+190	8	docs/plans/0009b-source-binding.md
 ```
 
 ## 6. The gate
@@ -1352,6 +1388,21 @@ differing line, verbatim (12-line run; the run's log is `/tmp/r10probe/gate-r10-
 
 ```
   PASS     selftest    Ran 489 tests in 8.254s (rc=0)
+GATE: PASS
+```
+
+Re-run at the round-11 fix stage (2026-12-04, the round the review at
+`3e46f4731a88861a62da63de3ad855e078e78e6d` dispatched), on the settled tree — the accepted finding
+applied, the enumeration entry on the writer surface, the interface-only seam walk, the production
+entry's own crossing pin, the receipts re-measured and this refresh's edits in place — exit code `0`,
+`GATE: PASS`, run twice on the tree with every edit but this block's own final quotation; every line of
+the round-8 transcript above repeats verbatim in both runs (same `gofmt` file count, same parity walk,
+same secrets scan), apart from the selftest's duration and the citations row count (25: the
+D2-seam-entry row added), which the differing lines carry verbatim (12-line runs):
+
+```
+  PASS     selftest    Ran 489 tests in 8.299s (rc=0)
+  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified
 GATE: PASS
 ```
 

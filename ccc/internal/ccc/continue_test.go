@@ -2586,15 +2586,20 @@ func TestContinueDisclosesARetryableRead(t *testing.T) {
 
 // TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter pins the production route boundary: the
 // conversion entry continueWith calls must hand the writer the binding materialised over the document
-// the read returned -- and the writer must write from that snapshot alone. The instrumented route edits
-// the read's own document *after* the pass and before the real writer runs; identical bytes still come
-// out, which is what separates a writer consuming the pass's frozen snapshot from one writing the
-// caller's mutable copy. Substituting an empty binding for the pass's product leaves the snapshot empty
-// and turns this red, and dropping the freeze (sharing the read's slices with the snapshot) turns the
-// byte comparison red too.
+// the read returned, and everything a writer can ask that binding -- the ordered record handles, a
+// record's identity and membership, and the facts of the results attached to a record -- is reachable
+// through the boundSource surface alone, never by naming the concrete binding. The instrumented route
+// edits the read's own document *after* the pass and before the real writer runs; identical bytes still
+// come out, which is what separates a writer consuming the pass's frozen snapshot from one writing the
+// caller's mutable copy. Substituting an unminted binding for the pass's product answers no handle and
+// turns this red, and dropping the freeze (sharing the read's slices with the snapshot) turns the byte
+// comparison red too.
 func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
-	conversation := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
-	pristine := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
+	files := craftedClaudeDagFiles()
+	transcript := files["-work-project/"+craftedClaudeSession+".jsonl"]
+	files["-work-project/"+craftedClaudeSession+".jsonl"] = transcript + craftedClaudeToolCallEntry() + craftedClaudeToolResultEntry()
+	conversation := readCraftedClaude(t, craftedClaudeSession, files)
+	pristine := readCraftedClaude(t, craftedClaudeSession, files)
 	if !reflect.DeepEqual(conversation.Messages, pristine.Messages) {
 		t.Fatalf("the two reads of one crafted transcript differ: %+v vs %+v",
 			conversation.Messages, pristine.Messages)
@@ -2605,13 +2610,9 @@ func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 		t.Fatalf("converting the pristine read: %v", err)
 	}
 	inner := route.Convert
-	var handed sourceBinding
+	var handed boundSource
 	route.Convert = func(bound boundSource, in targetConvertInput) (convertedTarget, error) {
-		concrete, ok := bound.(sourceBinding)
-		if !ok {
-			t.Fatalf("the writer was handed %T, not the keep-all pass's own binding", bound)
-		}
-		handed = concrete
+		handed = bound
 		conversation.Messages[1].Content = "an edit after the keep-all pass"
 		conversation.Messages[1].Dialogue = "an edit after the keep-all pass"
 		return inner(bound, in)
@@ -2634,22 +2635,58 @@ func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 		t.Errorf("the writer's bytes moved with the read's own document after the pass: the writer did "+
 			"not lower from the keep-all snapshot (%s vs %s; %v; %v)", editedForm, controlForm, editedErr, controlErr)
 	}
-	if !handed.characterized {
-		t.Fatalf("the binding handed to the writer does not characterize the Claude read")
+	if handed == nil {
+		t.Fatal("the production route boundary handed the writer no binding")
 	}
-	if len(handed.records) != len(pristine.Messages) {
-		t.Fatalf("the writer received %d bound record(s) for the read's %d message(s)",
-			len(handed.records), len(pristine.Messages))
+	handles := handed.recordHandles()
+	if len(handles) != len(pristine.Messages) {
+		t.Fatalf("the writer's handle set holds %d record(s) for the read's %d message(s)",
+			len(handles), len(pristine.Messages))
 	}
-	prompt := handed.records[1]
-	if id, established := handed.occurrenceIdentity(prompt.id); !established || id != craftedClaudeEnvelopeUUID {
+	var results int
+	for index, handle := range handles {
+		record, held := handed.record(handle)
+		if !held {
+			t.Fatalf("the writer's own handle for record %d answers not-held", index)
+		}
+		if !reflect.DeepEqual(record.message, pristine.Messages[index]) {
+			t.Fatalf("the handle set is not the read's own order: handle %d answers %+v, want %+v",
+				index, record.message, pristine.Messages[index])
+		}
+		for _, result := range record.results {
+			results++
+			facts, held := handed.result(result)
+			if !held {
+				t.Fatalf("the writer's own handle for a result of record %d answers not-held", index)
+			}
+			if !facts.Linked || facts.Call != (callOccurrence{MessageID: craftedClaudeToolCallUUID, Call: 0}) {
+				t.Errorf("the result of record %d links to %+v (linked %v), want the recorded call "+
+					"occurrence", index, facts.Call, facts.Linked)
+			}
+			if !facts.Stated || facts.Status != "errored" {
+				t.Errorf("the result of record %d states (%q, %v), want the recorded status",
+					index, facts.Status, facts.Stated)
+			}
+		}
+	}
+	if results == 0 {
+		t.Fatal("the seam document holds no result occurrence, so the walk proves nothing about result facts")
+	}
+	prompt := handles[1]
+	if id, established := handed.occurrenceIdentity(prompt); !established || id != craftedClaudeEnvelopeUUID {
 		t.Errorf("the handed snapshot answers the prompt's identity as (%q, %v), want %q established",
 			id, established, craftedClaudeEnvelopeUUID)
 	}
-	if onLine, established := handed.onSourceLine(prompt.id); !established || !onLine {
+	if onLine, established := handed.onSourceLine(prompt); !established || !onLine {
 		t.Errorf("the handed snapshot answers the prompt's membership as (%v, %v), want it established "+
 			"on the selected line", onLine, established)
 	}
+	minted := handles[0]
+	handles[0] = recordHandle{}
+	if fresh := handed.recordHandles(); len(fresh) != len(pristine.Messages) || fresh[0] != minted {
+		t.Errorf("a consumer editing the handle set moved the binding's own: %+v", fresh)
+	}
+	handles[0] = minted
 	snapshot := handed.snapshot()
 	if !reflect.DeepEqual(snapshot.Messages, pristine.Messages) {
 		t.Fatalf("the writer's snapshot is not the read's own document:\n%+v\nwant\n%+v",
@@ -2660,4 +2697,48 @@ func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 		t.Errorf("a consumer editing the snapshot moved the binding's own record:\n%+v\nwant\n%+v",
 			again.Messages, pristine.Messages)
 	}
+}
+
+// TestContinueWithHandsThePassProductToTheRouteWriter pins the production entry's own crossing: the
+// function Continue calls (continueWith) must hand its route writer the binding the keep-all pass
+// materialised over the document the read returned -- not a raw conversation and not an unminted copy
+// of one. The seam test pins convertWithBinding in isolation; this arm pins that the production entry
+// goes through it, so a route.Convert call standing in its place answers no handle set and turns this
+// red.
+func TestContinueWithHandsThePassProductToTheRouteWriter(t *testing.T) {
+	cfg := fixtureConfig(t)
+	read := readFixtureConversation(t, claudeFixtureRef)
+	route := codexRoute()
+	inner := route.Convert
+	var handed boundSource
+	route.Convert = func(bound boundSource, in targetConvertInput) (convertedTarget, error) {
+		handed = bound
+		return inner(bound, in)
+	}
+	_, err := continueWith(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       cfg,
+		Reader:       NewSourceReader(cfg),
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		Verify:       VerifyNone,
+	}, route, VerifyNone)
+	if err != nil {
+		t.Fatalf("continuing through the production entry: %v", err)
+	}
+	if handed == nil {
+		t.Fatal("the production entry handed its route writer no binding")
+	}
+	handles := handed.recordHandles()
+	if len(handles) != len(read.Messages) {
+		t.Fatalf("the production entry handed its writer %d record handle(s) for the read's %d message(s)",
+			len(handles), len(read.Messages))
+	}
+	for _, handle := range handles {
+		if id, established := handed.occurrenceIdentity(handle); established && id != "" {
+			return
+		}
+	}
+	t.Fatal("the production entry's binding established no record identity")
 }
