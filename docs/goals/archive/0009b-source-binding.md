@@ -1,20 +1,20 @@
 # 0009b — Source binding and route isolation (re-cut: established-only)
 
-**Status:** Ready 2026-11-21 (owner fork A2: goal 0009 decomposed into four ordered increments — the
+**Status:** **Accepted: merged onto `main` as `0e32b01`; archived.** Ready 2026-11-21 (owner fork A2: goal 0009 decomposed into four ordered increments — the
 native oracle frozen first, so the verifier can never again be co-mutated with the implementation it judges).
 **Re-cut 2026-12-03** — the first attempt (`feat/0009b-source-binding`, head tag
 `archive/0009b-source-binding-r2`) tripped the bounded-review rule at round 2 and was re-decomposed instead
-of re-budgeted; the account is in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md),
+of re-budgeted; the account is in [`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md),
 "A2-2 re-cut, reduced".
 **Contract closure 2026-12-03** — on the review at head `1637b5a3` (findings r4) and the operator's ruling
 recorded in the dispatch, D2's subject is the read's **surfaced document** (not the raw transcript), the
 pre-projection raw-transcript ambiguity of the carried Claude parser is a declared limit, and D2c states the
 handle-keyed occurrence representation.
-**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](0009-selective-context.md); the
+**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](../0009-selective-context.md); the
 decomposition's rationale, the two cross-family consults it came from, and the per-increment proof obligations
-are in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
+are in [`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md).
 
-**Prerequisite:** [0009a](archive/0009a-native-oracle.md) (its freeze is read-only for the rest of goal 0009).
+**Prerequisite:** [0009a](0009a-native-oracle.md) (its freeze is read-only for the rest of goal 0009).
 
 ## Intended advance
 

@@ -2,7 +2,7 @@
 
 Increment branch `feat/0009b-source-binding` at base `20ff43f7747eadc24dae165872591dfaecce83dd`; the
 increment is **uncommitted** by instruction (the operator does the mechanical git work). Contract:
-[`docs/goals/0009b-source-binding.md`](../goals/0009b-source-binding.md) (re-cut 2026-12-03, the operator
+[`docs/goals/0009b-source-binding.md`](../goals/archive/0009b-source-binding.md) (re-cut 2026-12-03, the operator
 ruling the dispatch carried); plan: [`docs/plans/0009b-source-binding.md`](../plans/0009b-source-binding.md);
 citations: [`0009b-citations.tsv`](0009b-citations.tsv). Host `linux x64`, Go `1.27.4` (the gate's own line
 names it), Python `3.15.2`, the carried AgentsView pin `83195c8a6861b8c74a4b6cb87512817fed6f8584`

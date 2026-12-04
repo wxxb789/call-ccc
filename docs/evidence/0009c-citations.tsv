@@ -1,0 +1,37 @@
+# 0009c — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# D3's property check is a gate-runnable Go test (the row below), and the ∀-shaped claim it stands for is
+#   discharged by the check's own run, not by this table: the run's counts and the mutation sweep that
+#   turns the properties red live in docs/evidence/0009c-selection-closure.md.
+# The umbrella's closure-eligibility refusal ("a counterpart the source's line leaves inactive") has no
+#   code path this increment can hold: the read's own answers establish no off-line membership, and the
+#   walk that produced one is the writers' line lowering (0009b's D2b). Where it lands is recorded as
+#   Q-0009c-01 in docs/decisions/OPEN-QUESTIONS.md, not as a test here.
+# The default path's byte identity is 0009b's T1b (TestKeepAllConversionsMatchTheBeforeArmReceipts); this
+#   increment changes no writer and no production entry, and the record quotes that test's re-run.
+# The binding's provenance rules, its ambiguity arms and the CLI refusal matrix are 0009b's rows; this
+#   increment updates one 0009b arm (the handle-keyed call occurrence) and the record says so.
+#
+rule_id	test	package	artifact
+D1-ordinals	TestSelectMatchesTheOrdinalValuesTheReadSupplied	./internal/ccc	D1 — the selection matches the read's own ordinal values (0-based, Shelley's 1..5, and a gapped space), reads a comma-separated specification as the union of its regions and `N-` as every value from N up (literal expectations, never re-derived through the production parser), never positions, and the report states the space the read supplied
+D1-malformed	TestSelectRefusesABadSpecificationByName	./internal/ccc	D1 — a malformed specification (empty, non-numeric, inverted range, duplicated region) is refused with the core's own sentence, answered before the read is consulted
+D1-space	TestSelectRefusesAnOrdinalOutsideTheReadsSpace	./internal/ccc	D1 — a literal ordinal below the minimum or above the maximum is refused naming the space the read produced
+D1-nothing	TestSelectRefusesASpecThatSelectsNothing	./internal/ccc	D1 — a well-formed, in-space specification whose ordinals all fall in a gap is refused naming the same space
+D1-empty	TestSelectRefusesAReadWithNoRecords	./internal/ccc	D1 — a read with no records is refused: a specification has no ordinal to name
+D1-contiguity	TestOrdinalSpaceCountsDistinctValues	./internal/ccc	D1 — the reported space counts contiguity over the distinct ordinal values the read supplied (a duplicate hides no gap and adds no width) while Records stays the occurrence count, over literal whole-struct arms
+D2-pair	TestSelectCarriesTheCounterpartOfASeparatedPair	./internal/ccc	D2 — a split recorded pair is carried whole from either direction, each necessity names the ordinal that pulled it in, and the obligation names both occurrences by handle
+D2-chain	TestSelectClosesAChainOfPairs	./internal/ccc	D2 — the closure walks a chain to its fixed point, each addition naming the carried record whose recorded pair required it
+D2-chain-fixed-point	TestSelectClosesAChainFromItsLastRecord	./internal/ccc	D2 — the same chain selected from its last record: the additions propagate against the read's own order (one forward sweep would leave the far end behind), and the units are exactly the read's two recorded pairs, named by handle
+D2-facts	TestSelectCarriesTheReadsOwnFactsPerOccurrence	./internal/ccc	D2 — each carried decision's established element is the binding's own answer for the occurrence (identity, membership, link, recorded lifecycle word)
+D2-handoff	TestSelectClosesAPairOnARecordWithNoAttributableIdentity	./internal/ccc	D2/Q-0009b-05 — a call the read recorded on a record whose identity it did not attribute is still named by the carrier's handle, so the closure obligation names this call
+D4-strict	TestSelectRefusesASeparatedPairUnderStrictSelection	./internal/ccc	D4 — the same valid selection is refused by name under strict (both occurrences typed, both ordinals named) while its default arm closes the pair
+D3-order	TestSelectRefusesAResultThatPrecedesItsCall	./internal/ccc	D3 — a carried pair the read ordered result-before-call is refused by name in both arms (the typed refusal names both occurrences and both ordinals, and a selection carrying neither record still succeeds)
+D3-empty	TestRecordCarriesNothingPinsTheEmptyContainerShapes	./internal/ccc	D3 — the empty-container predicate's shapes pinned by literal whole-value arms (an explicitly empty projection, whitespace bytes, a recorded trace, a call, a linked result)
+IDless	TestSelectOmitsAnUnlinkedResultExplicitly	./internal/ccc	D6(a)/non-scope — a result the read's own answers link to no call is explicitly omitted and counted, never inferred into a pair; the record's own text still travels where it has any, and a record whose result was its whole payload is explicitly omitted rather than delivered as an empty container
+D6-undischarged	TestSelectCountsUndischargedCallsAndKeepsThemOutOfUnits	./internal/ccc	D6(b) — a carried call with no linked result travels as the source's own undischarged state and is counted
+D6-spelled-once	TestSelectSpellsARepeatedOccurrenceOnce	./internal/ccc	D6 — the report's classes count their own unit (two undischarged calls, two unpaired results) while their regions spell each record ordinal once
+D3-property	TestSelectClosurePropertiesOverSmallEventGraphs	./internal/ccc	D3 — the four closure properties over a generated catalogue of small event graphs (no orphan half, no empty container, no illegal adjacency, exact conservation), with the strict arm asserted beside them and the run's counts in the record

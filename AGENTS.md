@@ -281,11 +281,27 @@ in that increment's `<goal>-citations.tsv`, which the required `citations` gate 
   container of records is reported by its digest and size with no offset claimed for it.
 - **A selection carries its dispositions across the read→selection seam, once** (goal 0009, owner fork A,
   2026-11-20). A selection deletes the positional context a writer needs, so the seam must carry, per kept
-  record, the answers the reduced stream can no longer supply: call↔result identity (including ID-less),
-  operation lifecycle finality, *omitted by selection* versus *absent in source*, the calls **and** results a
-  compaction boundary accounts for, and retained-versus-already-written ancestry. **No target writer and no
+  record, the answers the reduced stream can no longer supply: call↔result identity (an ID-less or
+  ambiguous shape carried as the read's own *unestablished* answer and refused or explicitly omitted,
+  never inferred into an owner), operation lifecycle finality, *omitted by selection* versus *absent in
+  source*, the calls **and** results a compaction boundary accounts for, and retained-versus-already-
+  written ancestry. **No target writer and no
   read-back verifier may infer a cross-record fact from the reduced stream** — an inference reconstructed
-  after the cut is the defect class this rule exists to keep out, not a local bug to patch.
+  after the cut is the defect class this rule exists to keep out, not a local bug to patch. **The closure
+  is by construction** (0009c, 2026-12-04): `selection.go` resolves every recorded invocation's
+  obligation **before any writer sees the stream** — a carried call's linked results and a carried
+  result's call cross together, the obligation names **both occurrences** (*this call* and *this
+  result*) — and a result the read's own answers link to no call is explicitly omitted and counted. A
+  required record whose plan holds nothing (no dialogue the shared rule establishes, no call, no linked
+  result, no recorded trace) is explicitly omitted too, never delivered as an empty container, and a
+  linked pair the read's own order records result-first is refused by name in both arms
+  (`ErrUnrepresentableOrder`, the pair and both ordinals), because the carried stream keeps the read's own
+  order and no target holds a result standing before the call it answers. The
+  carried decision is one typed triple per source occurrence (what the read established / what the
+  selection requires / what the conversion plans: emit or omit), and the selector wires no route and no
+  CLI surface: `--select`/`--strict-selection` stay refused by name on every pair until 0009d exposes
+  them, and a counterpart's membership travels exactly as the read answered it — established-on-line or
+  unestablished — never upgraded.
 - **The read→binding seam carries only what the read established** (0009b re-cut, operator ruling 2026-12-03,
   on two converging cross-family consults). For the one source this series has characterized — the **Claude
   Code transcript's surfaced document** (what the carried reader returns, not the raw transcript it walked,
@@ -310,7 +326,7 @@ in that increment's `<goal>-citations.tsv`, which the required `citations` gate 
   establishes nothing), and a record the read's own selection did not surface — a same-uuid retry sibling the
   branch walk superseded, a record a chunk merge collapsed, a replayed prefix a lineage trim dropped, or a
   pre-projection collision the reader discarded or merged before it produced `ParseResult` — is a
-  **declared limit** (`docs/goals/0009b-source-binding.md`): the authoritative answer needs the carried
+  **declared limit** (`docs/goals/archive/0009b-source-binding.md`): the authoritative answer needs the carried
   reader to expose its entry inventory, never a rule that inspects the source outside the read, and the
   boundary is pinned by a pair of reads asserted identical. Any other provider dialect is
   `unestablished` until its own route increment (0018–0021) characterizes it at the read boundary: **a
@@ -361,7 +377,8 @@ in `docs/` or a design doc, not in a source header; and never add filler comment
 relax that rule where the increment can, and flag it where it cannot.
 
 - The continuation core and its per-harness target writers live in `ccc/internal/ccc` — the route table
-  `targets.go`, the install/verify/probe machinery the routes share (`route_shared.go`), and the
+  `targets.go`, the selection/closure pass `selection.go`, the install/verify/probe machinery the routes
+  share (`route_shared.go`), and the
   writers/installers/verifiers `codex_target.go`, `codex_install.go`,
   `codex_verify.go`, `claude_target.go`, `claude_install.go`, `claude_verify.go`, `pi_target.go`,
   `pi_install.go`, `pi_verify.go`, `omp_target.go`, `omp_install.go`,

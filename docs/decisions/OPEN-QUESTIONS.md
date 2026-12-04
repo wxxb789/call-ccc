@@ -3249,3 +3249,36 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   before any verification-option error.
 - **Settled by:** the round-12 finding and the increment's frozen-file bound (D4), accepted under the
   owner's exception merge authorization.
+
+## Q-0009c-01 — Where the umbrella's closure-eligibility refusal lands under the established-only re-cut
+
+- **Status:** settled (default taken by the 0009c implement stage, 2026-12-04, on the re-cut's own doctrine)
+- **Question:** the umbrella contract's D3 states that a counterpart "the source's line leaves *inactive* is
+  never activated to satisfy closure", and that where the route cannot carry a counterpart truthfully the
+  whole selection is refused by name (the pair and both ordinals) by default as well as under
+  `--strict-selection`. After the 0009b re-cut (established-only, scoped to the read's surfaced document),
+  can the selector evaluate "the source's line leaves it inactive" at all — and if not, which increment
+  owns that refusal?
+- **Options:** (a) evaluate it in 0009c over the binding's `onSourceLine` answers — impossible as the seam
+  stands: the read's own answers place every attributed record of a resolved read **on** its selected line
+  (the branch walk surfaces that line; off-line records live in separate `ParseResult`s the read does not
+  return), a fallback or joined read establishes no membership at all, and the walk that produced an
+  `inactive` verdict on the superseded attempt (PR #14/#16's local `readLineAnswers`) is exactly what 0009b
+  named **unflagged writer lowering** and forbade every other consumer to read — so (a) means either a dead
+  branch or the per-dialect inference the re-cut classifies as an abstraction-boundary failure; (b) leave
+  the route-truthfulness refusal with the route's own writer in **0009d**, whose D1 is exactly "every
+  required occurrence has a truthful native representation, or the conversion refuses before installation —
+  no third outcome", and have 0009c's carried decision state membership exactly as the read answered it
+  (established-on-line / unestablished), never upgraded.
+- **Default taken:** (b). `selection.go`'s decisions carry the read's own membership answer per occurrence;
+  the closure carries counterparts for every linked pair the read states (refusing only under
+  `--strict-selection`, by name, or when the spec is bad); a counterpart the read did not place on its line
+  travels with `unestablished` membership and no claim. The alternative — treating *unestablished* as
+  ineligible — would refuse every selection on a fallback/joined/other-dialect read and is a stronger
+  rule than the contract's ("leaves inactive" is stated, not merely unanswered).
+- **Reversal:** the carried reader exposes a per-record line verdict (an upstream read; the same change
+  that would retire the writer-lowering debt), or the operator rules that unestablished membership must
+  refuse a counterpart by default; the selector then gains the branch and its own red mutation.
+- **Settled by:** the re-cut's declared-limits doctrine ("facts the source never recorded cannot be
+  established by `ccc`; `unestablished` is the complete answer") and 0009d's D1, which is the increment
+  that can see the route.
