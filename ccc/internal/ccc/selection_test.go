@@ -581,8 +581,9 @@ func TestSelectSpellsARepeatedOccurrenceOnce(t *testing.T) {
 }
 
 // TestSelectCarriesTheReadsOwnFactsPerOccurrence is D2's first element: the carried decision's
-// `established` is the binding's own answer for the occurrence -- identity and membership for records,
-// the link and the recorded lifecycle word for the result -- copied once, never re-derived.
+// `established` is the binding's own answer for the occurrence -- identity and membership for records
+// and the calls they carry, the link and the recorded lifecycle word for the result -- copied once,
+// never re-derived.
 func TestSelectCarriesTheReadsOwnFactsPerOccurrence(t *testing.T) {
 	conversation := selectionPairConversation()
 	conversation.Branch = &BranchRead{Resolved: true}
@@ -604,6 +605,26 @@ func TestSelectCarriesTheReadsOwnFactsPerOccurrence(t *testing.T) {
 			t.Errorf("record %d's decision names handle %+v, whose binding answer is (%q, %v), want %q",
 				ordinal, decision.record, bound, held, want)
 		}
+	}
+	carrier := selectionRecordDecision(t, product, 1)
+	callDecisions := selectionDecisionsOf(t, product, occurrenceCall, 1)
+	if len(callDecisions) != 1 {
+		t.Fatalf("%d call decision(s) at ordinal 1, want 1", len(callDecisions))
+	}
+	call := callDecisions[0]
+	if call.call != 0 || call.record != carrier.record {
+		t.Errorf("the call decision names call %d on %+v, want call 0 on the carrier record %+v",
+			call.call, call.record, carrier.record)
+	}
+	identity, attributed := product.binding.occurrenceIdentity(carrier.record)
+	onLine, onLineKnown := product.binding.onSourceLine(carrier.record)
+	wantCallEstablished := establishedOccurrence{
+		Identity: identity, Attributed: attributed,
+		OnSourceLine: onLine, OnLineKnown: onLineKnown,
+	}
+	if call.established != wantCallEstablished {
+		t.Errorf("the call decision's established facts = %+v, its carrier record's binding facts = %+v",
+			call.established, wantCallEstablished)
 	}
 	resultDecisions := selectionDecisionsOf(t, product, occurrenceResult, 2)
 	if len(resultDecisions) != 1 {
@@ -729,7 +750,7 @@ func smallEventGraphs() []Conversation {
 	return graphs
 }
 
-// assertClosedSelection asserts D3's four properties over one successful selection, computed from the
+// assertClosedSelection asserts D3's properties over one successful selection, computed from the
 // product (and the binding the product's handles name), never from a second walk of the closure's own
 // output.
 func assertClosedSelection(t *testing.T, spec string, product closedSelection, report SelectionReport) {
@@ -779,6 +800,37 @@ func assertClosedSelection(t *testing.T, spec string, product closedSelection, r
 	if len(recordDecisions) != len(handles) || len(callDecisions) != totalCalls || len(resultDecisions) != totalResults {
 		t.Fatalf("the decisions are not one per source occurrence: %d/%d records, %d/%d calls, %d/%d results",
 			len(recordDecisions), len(handles), len(callDecisions), totalCalls, len(resultDecisions), totalResults)
+	}
+	for _, decision := range product.decisions {
+		record, held := binding.record(decision.record)
+		if !held {
+			t.Fatalf("a decision names a record the read does not hold: %+v", decision)
+		}
+		want := establishedOccurrence{
+			Identity:     record.facts.Identity,
+			Attributed:   record.facts.Attributed,
+			OnSourceLine: record.facts.OnLine,
+			OnLineKnown:  record.facts.OnLineKnown,
+		}
+		if decision.kind == occurrenceResult {
+			facts, held := binding.result(decision.result)
+			if !held {
+				t.Fatalf("a result decision names a result the read does not hold: %+v", decision)
+			}
+			want.Call, want.Linked = facts.Call, facts.Linked
+			want.Status, want.StatusStated = facts.Status, facts.Stated
+		}
+		if decision.established != want {
+			t.Errorf("a %v decision's established facts = %+v, the binding's own answer = %+v",
+				decision.kind, decision.established, want)
+		}
+		if decision.kind != occurrenceRecord {
+			carrier, known := recordDecisions[decision.record]
+			if !known || decision.required != carrier.required {
+				t.Errorf("a %v decision's requirement = %v, its carrier record's = %v",
+					decision.kind, decision.required, carrier.required)
+			}
+		}
 	}
 	carried := make(map[recordHandle]bool)
 	for _, record := range product.records {

@@ -9,18 +9,9 @@ import (
 	"strings"
 )
 
-// A selection is which of a read's records cross into the target, named by the ordinal values the read
-// supplied (Message.Ordinal) rather than by position: one specification is a comma-separated list of
-// regions -- "0-5,9,12-" -- where a bare ordinal names one record, "N-M" is a closed range, and "N-"
-// names ordinal N and every higher ordinal the read holds. The whole matrix of the specification's rules
-// lives here as a pure function of the document the read returned, so an embedding caller and the CLI
-// are told the same sentence for the same mistake (selection_test.go).
-//
-// The selector is the read->target seam's closure pass: it resolves every recorded invocation's
-// obligation, from the binding's own answers, before a writer sees anything.
-
 // ErrBadSelection reports a selection specification this build refuses: one that is not a list of
-// ordinal values and regions, one that names an ordinal the read's own ordinals do not hold, or one that
+// ordinal values and regions, one that names an ordinal below or above the range the read's own ordinal
+// values span, or one that
 // would carry no record at all. A bad selection is refused, never repaired: a spec silently read as
 // something else would write a target session the caller did not ask for, and the caller's next move is
 // to write a different spec, not to inspect the source.
@@ -96,7 +87,6 @@ type SelectionReport struct {
 	UnpairedToolResults SelectionClass       `json:"unpaired_tool_results"`
 }
 
-// occurrenceKind names the three kinds of occurrence the seam's decisions are about.
 type occurrenceKind uint8
 
 const (
@@ -497,7 +487,6 @@ type selectionRegion struct {
 	last  int
 }
 
-// names answers whether the region names one ordinal value.
 func (r selectionRegion) names(ordinal int) bool {
 	if ordinal < r.first {
 		return false
@@ -562,7 +551,6 @@ func parseSelectionSpec(spec string) ([]selectionRegion, error) {
 	return regions, nil
 }
 
-// parseSelectionRegion reads one region token.
 func parseSelectionRegion(token string) (selectionRegion, error) {
 	parts := strings.Split(token, "-")
 	switch len(parts) {
@@ -597,7 +585,6 @@ func parseSelectionRegion(token string) (selectionRegion, error) {
 	}
 }
 
-// selectionOrdinal reads one non-negative ordinal value.
 func selectionOrdinal(text string) (int, error) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" || strings.Trim(trimmed, "0123456789") != "" {
@@ -613,12 +600,14 @@ func selectionOrdinal(text string) (int, error) {
 	return value, nil
 }
 
-// checkSelectionRegions refuses a specification against the space the read produced: each region has to
-// name ordinal values the space holds. An open region carries no upper number, so its own first is what
-// is checked: `n-` is fine whenever n is within the space and selects from n through the highest ordinal
-// present, while `0-` on a space of 1..5 is refused naming the space rather than read as "from the
-// beginning". spelled is the space's own ordinal values as regions, which a refusal quotes instead of a
-// min..max range that would claim values the read never recorded.
+// checkSelectionRegions refuses a specification against the space the read produced: a region's named
+// ordinal values have to lie inside the range the space spans (Min..Max) -- both ends of a closed range,
+// an open range's own first. A value inside that range the read recorded no record at is the read's own,
+// and a region spanning it is honoured over the records it names. An open region carries no upper number,
+// so its own first is what is checked: `n-` is fine whenever n is within the space and selects from n
+// through the highest ordinal present, while `0-` on a space of 1..5 is refused naming the space rather
+// than read as "from the beginning". spelled is the space's own ordinal values as regions, which a
+// refusal quotes instead of a min..max range that would claim values the read never recorded.
 func checkSelectionRegions(regions []selectionRegion, space OrdinalSpace, spelled string) error {
 	for _, region := range regions {
 		if err := checkSelectionOrdinal(region.first, space, spelled); err != nil {
@@ -633,7 +622,8 @@ func checkSelectionRegions(regions []selectionRegion, space OrdinalSpace, spelle
 	return nil
 }
 
-// checkSelectionOrdinal refuses one ordinal value outside the space the read produced, naming the space.
+// checkSelectionOrdinal refuses one ordinal value below the space's minimum or above its maximum, naming
+// the space.
 func checkSelectionOrdinal(ordinal int, space OrdinalSpace, spelled string) error {
 	if ordinal >= space.Min && ordinal <= space.Max {
 		return nil
@@ -644,7 +634,6 @@ func checkSelectionOrdinal(ordinal int, space OrdinalSpace, spelled string) erro
 		ErrBadSelection, ordinal, space.Records, spelled)
 }
 
-// regionsName answers whether any region names one ordinal value.
 func regionsName(regions []selectionRegion, ordinal int) bool {
 	for _, region := range regions {
 		if region.names(ordinal) {
@@ -654,8 +643,6 @@ func regionsName(regions []selectionRegion, ordinal int) bool {
 	return false
 }
 
-// ordinalSpaceOf answers the space a specification is written against: the minimum, the maximum, the
-// number of records, and whether the values are min..max with no gap.
 func ordinalSpaceOf(ordinals []int) OrdinalSpace {
 	space := OrdinalSpace{Records: len(ordinals)}
 	if len(ordinals) == 0 {

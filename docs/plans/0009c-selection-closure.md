@@ -124,9 +124,10 @@ binding alone:
    record, byte for byte; every unit's two occurrences exist in the decisions and are emitted; every record
    carried as a counterpart is named by at least one unit (the closure adds no record no obligation
    demands);
-3. **no illegal adjacency** — every result decision's link equals the binding's own answer (never a nearer
-   occurrence), the named call occurrence exists on its record at its own index, and the carried records
-   are a subsequence of the read's record handles in the read's order;
+3. **no illegal adjacency, no upgraded element** — every decision's `established` equals the binding's own
+   answer for that occurrence kind (a result's link included, never a nearer occurrence), every call/result
+   decision's `required` equals its carrier record's, the named call occurrence exists on its record at its
+   own index, and the carried records are a subsequence of the read's record handles in the read's order;
 4. **exact conservation** — exactly one decision per source occurrence; `included + necessities + excluded
    == the read's records`; the record requirements partition (selected/counterpart/excluded); the
    undischarged count is exactly the emitted calls with no linked result; the unpaired count is exactly the
