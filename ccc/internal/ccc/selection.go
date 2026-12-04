@@ -16,14 +16,8 @@ import (
 // lives here as a pure function of the document the read returned, so an embedding caller and the CLI
 // are told the same sentence for the same mistake (selection_test.go).
 //
-// The selector is the read->target seam's closure pass: it consumes the binding's own answers -- what
-// the read established about each occurrence, taken once by the keep-all pass -- and resolves every
-// recorded invocation's obligation before a writer sees anything, so the stream handed on cannot hold an
-// orphan call or output half, an empty container or an illegal adjacency. The closed unit's obligation
-// names both occurrences (this call and this result), never the records that contain them: "this record
-// produced history" cannot prove "this pair survived". Every fact the read did not state stays
-// unestablished in the carried decision, and a shape the read's own answers cannot close -- a result it
-// links to no call, an id-less or ambiguous id -- is explicitly omitted and counted, never inferred.
+// The selector is the read->target seam's closure pass: it resolves every recorded invocation's
+// obligation, from the binding's own answers, before a writer sees anything.
 
 // ErrBadSelection reports a selection specification this build refuses: one that is not a list of
 // ordinal values and regions, one that names an ordinal the read's own ordinals do not hold, or one that
@@ -157,8 +151,7 @@ type establishedOccurrence struct {
 // selectionDecision is the seam's typed per-occurrence triple: what the read established about one
 // occurrence, what the selection requires of it, and what the conversion plans for it. Exactly one
 // decision exists per occurrence the read surfaced -- every record, every call on every record, every
-// result -- so a writer asking the three questions is answered from the carried decision, never by
-// re-reading the reduced stream.
+// result.
 type selectionDecision struct {
 	kind        occurrenceKind
 	record      recordHandle
@@ -190,8 +183,7 @@ type closedUnit struct {
 
 // closedSelection is the selector's product: the read's own binding -- the referent the handles below
 // name -- the records it carries in the read's own order, one unit per recorded call/result link it
-// closed, and one decision per source occurrence. It is the whole input a writer on the reference route
-// lowers from (0009d); no writer re-derives a cross-record fact from it.
+// closed, and one decision per source occurrence.
 type closedSelection struct {
 	binding   boundSource
 	records   []closedRecord
@@ -204,13 +196,9 @@ type closedSelection struct {
 // closed selection and its report, or a refusal. It is pure -- no I/O, no clock, no globals -- and
 // matches ordinal values, never positions and never a target's post-write numbering.
 //
-// One recorded structure is carried whole or not at all: a result the read links to a call carries the
-// call's record and vice versa, to a fixed point, each addition named in NecessitiesAdded with the
-// ordinal that pulled it in. Under strict, a pair exactly one of whose sides the specification named is
-// refused by name instead. A result the read links to no call is explicitly omitted and counted
-// (UnpairedToolResults): the ID-less deferral -- an ambiguous shape is refused or explicitly omitted,
-// never inferred. A carried call with no linked result is the source's own undischarged state: it
-// travels and is counted.
+// One recorded structure is carried whole or not at all; a split pair is refused by name under strict.
+// A result the read links to no call is explicitly omitted and counted, never inferred into a pair; a
+// carried call with no linked result is the source's own undischarged state and is counted.
 func selectFrom(conversation Conversation, spec string, strict bool) (closedSelection, SelectionReport, error) {
 	trimmed := strings.TrimSpace(spec)
 	if trimmed == "" {
@@ -259,9 +247,8 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 	}
 
 	// The read's own links, gathered once from the binding in the read's own order (records first to
-	// last, each record's results in their own order): the closure's obligations, the report's counts and
-	// the carried decisions all read this one gathering, so they cannot disagree about which call a
-	// result answers.
+	// last, each record's results in their own order): the closure's obligations and the undischarged
+	// count read this one gathering, so they cannot disagree about which call a result answers.
 	type linkedResult struct {
 		record int
 		handle resultHandle

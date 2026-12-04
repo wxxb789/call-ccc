@@ -974,10 +974,11 @@ func TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache(t *testing.
 // read's branch walk can supersede a same-uuid retry sibling before the keep-all pass sees anything, and
 // nothing this side of the read separates that input from one whose transcript never held the sibling --
 // the two reads are asserted identical here -- so a file-level uniqueness answer is a declared limit
-// (docs/goals/0009b-source-binding.md): the binding's identity rule counts the records the read
-// surfaced, and the answer a source's own entry inventory could give arrives by the carried reader
-// exposing it upstream, never by a transcript heuristic here. The arms are replaced together when that
-// read lands: the pruned arm must then answer unestablished while this one keeps its identity.
+// (docs/goals/archive/0009b-source-binding.md): the binding's identity rule counts the records the
+// read surfaced, and the answer a source's own entry inventory could give arrives by the carried
+// reader exposing it upstream, never by a transcript heuristic here. The arms are replaced together
+// when that read lands: the pruned arm must then answer unestablished while this one keeps its
+// identity.
 func TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory(t *testing.T) {
 	sibling := craftedClaudeLine(`{"message":{"content":[{"text":"the retried answer","type":"text"}],"model":"claude-sonnet-4-5"},"timestamp":"2026-05-05T10:00:03.000Z","type":"assistant","uuid":"uuuuuuuu-0000-4000-8000-00000000d001","parentUuid":"` + craftedClaudeEnvelopeUUID + `"}`)
 	superseded := craftedClaudeLine(`{"message":{"content":[{"text":"the first attempt","type":"text"}],"model":"claude-sonnet-4-5"},"timestamp":"2026-05-05T10:00:02.000Z","type":"assistant","uuid":"uuuuuuuu-0000-4000-8000-00000000d001","parentUuid":"` + craftedClaudeEnvelopeUUID + `"}`)

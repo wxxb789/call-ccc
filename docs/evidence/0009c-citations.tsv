@@ -17,7 +17,7 @@
 #   increment updates one 0009b arm (the handle-keyed call occurrence) and the record says so.
 #
 rule_id	test	package	artifact
-D1-ordinals	TestSelectMatchesTheOrdinalValuesTheReadSupplied	./internal/ccc	D1 — the selection matches the read's own ordinal values (0-based, Shelley's 1..5, and a gapped space), never positions, and the report states the space the read supplied
+D1-ordinals	TestSelectMatchesTheOrdinalValuesTheReadSupplied	./internal/ccc	D1 — the selection matches the read's own ordinal values (0-based, Shelley's 1..5, and a gapped space), reads a comma-separated specification as the union of its regions and `N-` as every value from N up (literal expectations, never re-derived through the production parser), never positions, and the report states the space the read supplied
 D1-malformed	TestSelectRefusesABadSpecificationByName	./internal/ccc	D1 — a malformed specification (empty, non-numeric, inverted range, duplicated region) is refused with the core's own sentence, answered before the read is consulted
 D1-space	TestSelectRefusesAnOrdinalOutsideTheReadsSpace	./internal/ccc	D1 — a literal ordinal below the minimum or above the maximum is refused naming the space the read produced
 D1-nothing	TestSelectRefusesASpecThatSelectsNothing	./internal/ccc	D1 — a well-formed, in-space specification whose ordinals all fall in a gap is refused naming the same space
@@ -29,4 +29,5 @@ D2-handoff	TestSelectClosesAPairOnARecordWithNoAttributableIdentity	./internal/c
 D4-strict	TestSelectRefusesASeparatedPairUnderStrictSelection	./internal/ccc	D4 — the same valid selection is refused by name under strict (both occurrences typed, both ordinals named) while its default arm closes the pair
 IDless	TestSelectOmitsAnUnlinkedResultExplicitly	./internal/ccc	D6(a)/non-scope — a result the read's own answers link to no call is explicitly omitted and counted, never inferred into a pair
 D6-undischarged	TestSelectCountsUndischargedCallsAndKeepsThemOutOfUnits	./internal/ccc	D6(b) — a carried call with no linked result travels as the source's own undischarged state and is counted
+D6-spelled-once	TestSelectSpellsARepeatedOccurrenceOnce	./internal/ccc	D6 — the report's classes count their own unit (two undischarged calls, two unpaired results) while their regions spell each record ordinal once
 D3-property	TestSelectClosurePropertiesOverSmallEventGraphs	./internal/ccc	D3 — the four closure properties over a generated catalogue of small event graphs (no orphan half, no empty container, no illegal adjacency, exact conservation), with the strict arm asserted beside them and the run's counts in the record

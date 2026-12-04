@@ -123,6 +123,32 @@ func TestSelectMatchesTheOrdinalValuesTheReadSupplied(t *testing.T) {
 	if report.Space.Contiguous {
 		t.Errorf("a gapped space is reported contiguous: %+v", report.Space)
 	}
+
+	// The specification's regions are a union: each region contributes its own values, and the open
+	// region contributes every value from its first up. The expectations are literal, not re-derived
+	// through the production parser, so a matcher that stays self-consistent cannot co-mutate them.
+	for _, arm := range []struct {
+		spec        string
+		want        []int
+		wantRegions []string
+	}{
+		{spec: "2,5", want: []int{2, 5}, wantRegions: []string{"2", "5"}},
+		{spec: "2-", want: []int{2, 5}, wantRegions: []string{"2", "5"}},
+		{spec: "0-", want: []int{0, 2, 5}, wantRegions: []string{"0", "2", "5"}},
+	} {
+		product, report, err := selectFrom(gapped, arm.spec, false)
+		if err != nil {
+			t.Fatalf("selecting %q of a 0,2,5 space: %v", arm.spec, err)
+		}
+		if got := selectionCarriedOrdinals(product); !reflect.DeepEqual(got, arm.want) {
+			t.Errorf("selecting %q carried ordinals %v, want %v", arm.spec, got, arm.want)
+		}
+		if report.Included.Count != len(arm.want) ||
+			!reflect.DeepEqual(report.Included.Regions, arm.wantRegions) {
+			t.Errorf("selecting %q: included = %+v, want %d record(s) as %v",
+				arm.spec, report.Included, len(arm.want), arm.wantRegions)
+		}
+	}
 }
 
 // TestSelectRefusesABadSpecificationByName is D1's malformed arm: every ill-formed specification is
@@ -175,18 +201,16 @@ func TestSelectRefusesAnOrdinalOutsideTheReadsSpace(t *testing.T) {
 	conversation := arbitraryConversationWithOrdinals(0, 1, 2)
 	for _, spec := range []string{"3", "9", "3-", "0-9", "-9"} {
 		_, _, err := selectFrom(conversation, spec, false)
-		if spec == "-9" {
-			if !errors.Is(err, ErrBadSelection) {
-				t.Errorf("Select(%q): err = %v, want the malformed refusal", spec, err)
-			}
-			continue
-		}
 		if !errors.Is(err, ErrBadSelection) {
 			t.Errorf("Select(%q): err = %v, want ErrBadSelection", spec, err)
 			continue
 		}
-		if !strings.Contains(err.Error(), "returned 3 record(s) at ordinals 0-2") {
-			t.Errorf("Select(%q)'s refusal does not name the space: %v", spec, err)
+		want := "returned 3 record(s) at ordinals 0-2"
+		if spec == "-9" {
+			want = "is not an ordinal value"
+		}
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Select(%q)'s refusal does not say %q: %v", spec, want, err)
 		}
 	}
 }
@@ -527,6 +551,35 @@ func TestSelectCountsUndischargedCallsAndKeepsThemOutOfUnits(t *testing.T) {
 	}
 }
 
+// TestSelectSpellsARepeatedOccurrenceOnce: a record carrying two undischarged calls (or two unpaired
+// results) is counted as the class's own unit and spelled once at the ordinal those occurrences sit on.
+func TestSelectSpellsARepeatedOccurrenceOnce(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "assistant", Dialogue: "two calls", DialogueProjected: true, SourceUUID: "c1",
+			ToolCalls: []ToolCall{
+				{ToolUseID: "toolu_one", Name: "Bash"},
+				{ToolUseID: "toolu_two", Name: "Bash"},
+			}},
+		Message{Ordinal: 1, Role: "user", SourceUUID: "r2",
+			ToolResults: []ToolResult{
+				{ToolUseID: "", ContentRaw: "one"},
+				{ToolUseID: "", ContentRaw: "two"},
+			}},
+	)
+	_, report, err := selectFrom(conversation, "0-1", false)
+	if err != nil {
+		t.Fatalf("selecting both records: %v", err)
+	}
+	if report.CallsUndischarged.Count != 2 ||
+		!reflect.DeepEqual(report.CallsUndischarged.Regions, []string{"0"}) {
+		t.Errorf("calls_undischarged = %+v, want two calls at ordinal 0, spelled once", report.CallsUndischarged)
+	}
+	if report.UnpairedToolResults.Count != 2 ||
+		!reflect.DeepEqual(report.UnpairedToolResults.Regions, []string{"1"}) {
+		t.Errorf("unpaired_tool_results = %+v, want two results at ordinal 1, spelled once", report.UnpairedToolResults)
+	}
+}
+
 // TestSelectCarriesTheReadsOwnFactsPerOccurrence is D2's first element: the carried decision's
 // `established` is the binding's own answer for the occurrence -- identity and membership for records,
 // the link and the recorded lifecycle word for the result -- copied once, never re-derived.
@@ -695,15 +748,13 @@ func assertClosedSelection(t *testing.T, spec string, product closedSelection, r
 	callDecisions := make(map[callOccurrence]selectionDecision)
 	resultDecisions := make(map[resultHandle]selectionDecision)
 	totalCalls, totalResults := 0, 0
-	for index, handle := range handles {
+	for _, handle := range handles {
 		record, _ := binding.record(handle)
 		totalCalls += len(record.message.ToolCalls)
 		totalResults += len(record.results)
-		for resultIndex, resultHandle := range record.results {
+		for _, resultHandle := range record.results {
 			recordOf[resultHandle] = handle
-			_ = resultIndex
 		}
-		_ = index
 	}
 	for _, decision := range product.decisions {
 		switch decision.kind {
@@ -874,6 +925,9 @@ func assertClosedSelection(t *testing.T, spec string, product closedSelection, r
 			necessities++
 		default:
 			excluded++
+			if specNames(t, spec, decision.ordinal) {
+				t.Errorf("the spec names ordinal %d, whose record is not selected as such", decision.ordinal)
+			}
 		}
 		if decision.required == requirementNotRequired && carried[handle] {
 			t.Errorf("an uncarried requirement holds a carried record: %+v", decision)

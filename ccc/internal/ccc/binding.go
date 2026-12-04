@@ -125,8 +125,8 @@ type boundResult struct {
 // Every query takes a handle this snapshot minted; nothing maps a Message or ToolResult value, or a
 // digest of one, to facts. It answers facts only for the one source this increment characterizes and only
 // where the read states the fact; everything else is unestablished, permanently, and no per-dialect
-// inference may be added here (docs/goals/0009b-source-binding.md, the root AGENTS.md's established-only
-// rule).
+// inference may be added here (docs/goals/archive/0009b-source-binding.md, the root AGENTS.md's
+// established-only rule).
 type sourceBinding struct {
 	characterized bool
 	// document is the read's conversation as the read returned it, with every message frozen: what
