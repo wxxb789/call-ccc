@@ -241,6 +241,52 @@ func TestSelectRefusesAReadWithNoRecords(t *testing.T) {
 	}
 }
 
+// TestOrdinalSpaceCountsDistinctValues pins the space's contiguity over the distinct ordinal values the
+// read supplied: a repeated value adds no width and hides no gap, Records stays the occurrence count. The
+// expectations are literal, so a rule that compares the width with the occurrences (which reports
+// `0,1,2,2` gapped and `0,2,2` gapless) turns the whole-struct comparison red.
+func TestOrdinalSpaceCountsDistinctValues(t *testing.T) {
+	cases := []struct {
+		name     string
+		ordinals []int
+		want     OrdinalSpace
+	}{
+		{name: "consecutive values", ordinals: []int{0, 1, 2},
+			want: OrdinalSpace{Min: 0, Max: 2, Records: 3, Contiguous: true}},
+		{name: "a nonzero base", ordinals: []int{1, 2, 3, 4, 5},
+			want: OrdinalSpace{Min: 1, Max: 5, Records: 5, Contiguous: true}},
+		{name: "a duplicate inside a gapless run", ordinals: []int{0, 1, 2, 2},
+			want: OrdinalSpace{Min: 0, Max: 2, Records: 4, Contiguous: true}},
+		{name: "a duplicate beside a gap", ordinals: []int{0, 2, 2},
+			want: OrdinalSpace{Min: 0, Max: 2, Records: 3, Contiguous: false}},
+		{name: "a gap", ordinals: []int{0, 2, 5},
+			want: OrdinalSpace{Min: 0, Max: 5, Records: 3, Contiguous: false}},
+		{name: "a single value", ordinals: []int{7},
+			want: OrdinalSpace{Min: 7, Max: 7, Records: 1, Contiguous: true}},
+		{name: "one repeated value", ordinals: []int{2, 2},
+			want: OrdinalSpace{Min: 2, Max: 2, Records: 2, Contiguous: true}},
+		{name: "no values", ordinals: nil, want: OrdinalSpace{}},
+	}
+	for _, testCase := range cases {
+		if got := ordinalSpaceOf(testCase.ordinals); got != testCase.want {
+			t.Errorf("%s: ordinalSpaceOf(%v) = %+v, want %+v",
+				testCase.name, testCase.ordinals, got, testCase.want)
+		}
+	}
+	// The report states the space of a read that carries a duplicate ordinal and a record beyond it: the
+	// values are the read's own, and the duplicate hides no gap.
+	product, report, err := selectFrom(arbitraryConversationWithOrdinals(0, 1, 2, 2, 4), "0-4", false)
+	if err != nil {
+		t.Fatalf("selecting a read with a duplicate ordinal: %v", err)
+	}
+	if report.Space != (OrdinalSpace{Min: 0, Max: 4, Records: 5, Contiguous: false}) {
+		t.Errorf("the report's space = %+v, want the read's own values with the gap at 3", report.Space)
+	}
+	if got := selectionCarriedOrdinals(product); !reflect.DeepEqual(got, []int{0, 1, 2, 2, 4}) {
+		t.Errorf("carried ordinals = %v, want every record the region names", got)
+	}
+}
+
 // TestSelectCarriesTheCounterpartOfASeparatedPair is D2/D3's default arm: a selection that separates a
 // recorded call from its recorded result carries the counterpart by default, named as a necessity with
 // the ordinal that pulled it in, and the obligation names both occurrences -- the call occurrence and
@@ -310,12 +356,12 @@ func TestSelectCarriesTheCounterpartOfASeparatedPair(t *testing.T) {
 	}
 }
 
-// TestSelectClosesAChainOfPairs is the closure's fixed point: a selected call pulls in the record that
-// carries its result, which itself carries the next call, which pulls in the next result's record -- and
-// each addition names the pair that required it (a chain's puller is the carried record whose own pair
-// demanded it, not necessarily a record the specification named).
-func TestSelectClosesAChainOfPairs(t *testing.T) {
-	conversation := testConversation(
+// selectionChainConversation is a chain of two recorded pairs: the call at ordinal 0 is answered by the
+// result at ordinal 1, whose record's own call is answered by the result at ordinal 2. Selecting either
+// end of the chain carries all three records; an addition's puller is the carried record whose own pair
+// required it.
+func selectionChainConversation() Conversation {
+	return testConversation(
 		Message{Ordinal: 0, Role: "assistant", Dialogue: "first call", DialogueProjected: true,
 			SourceUUID: "c1", ToolCalls: []ToolCall{{ToolUseID: "toolu_one", Name: "Bash"}}},
 		Message{Ordinal: 1, Role: "user", SourceUUID: "r2",
@@ -324,6 +370,14 @@ func TestSelectClosesAChainOfPairs(t *testing.T) {
 		Message{Ordinal: 2, Role: "user", SourceUUID: "r3",
 			ToolResults: []ToolResult{{ToolUseID: "toolu_two", Status: "completed", ContentRaw: "two"}}},
 	)
+}
+
+// TestSelectClosesAChainOfPairs is the closure's fixed point: a selected call pulls in the record that
+// carries its result, which itself carries the next call, which pulls in the next result's record -- and
+// each addition names the pair that required it (a chain's puller is the carried record whose own pair
+// demanded it, not necessarily a record the specification named).
+func TestSelectClosesAChainOfPairs(t *testing.T) {
+	conversation := selectionChainConversation()
 	product, report, err := selectFrom(conversation, "0", false)
 	if err != nil {
 		t.Fatalf("selecting the chain's first record: %v", err)
@@ -352,6 +406,58 @@ func TestSelectClosesAChainOfPairs(t *testing.T) {
 		if !found {
 			t.Errorf("the unit %+v names a call with no decision", unit)
 		}
+	}
+}
+
+// TestSelectClosesAChainFromItsLastRecord is the fixed point read backwards, and the exact unit
+// conservation: the last record is selected, so the additions propagate against the read's own order --
+// a closure that swept the links once leaves the chain's first record behind -- and the units are
+// compared as the exact (call occurrence, result occurrence) pairs the binding holds, including the pair
+// both of whose records the specification named.
+func TestSelectClosesAChainFromItsLastRecord(t *testing.T) {
+	conversation := selectionChainConversation()
+	product, report, err := selectFrom(conversation, "2", false)
+	if err != nil {
+		t.Fatalf("selecting the chain's last record: %v", err)
+	}
+	if got := selectionCarriedOrdinals(product); !reflect.DeepEqual(got, []int{0, 1, 2}) {
+		t.Fatalf("carried ordinals = %v, want the whole chain", got)
+	}
+	want := []SelectionNecessity{{Ordinal: 0, PulledBy: 1}, {Ordinal: 1, PulledBy: 2}}
+	if report.NecessitiesAdded.Count != 2 || !reflect.DeepEqual(report.NecessitiesAdded.Added, want) {
+		t.Errorf("necessities_added = %+v, want %+v", report.NecessitiesAdded, want)
+	}
+	binding := product.binding
+	handles := binding.recordHandles()
+	if len(handles) != 3 {
+		t.Fatalf("the binding holds %d record handle(s), want 3", len(handles))
+	}
+	first, _ := binding.record(handles[0])
+	second, _ := binding.record(handles[1])
+	third, _ := binding.record(handles[2])
+	wantUnits := []closedUnit{
+		{call: callOccurrence{Record: handles[0], Call: 0}, result: second.results[0]},
+		{call: callOccurrence{Record: handles[1], Call: 0}, result: third.results[0]},
+	}
+	if len(product.units) != len(wantUnits) {
+		t.Fatalf("%d closed unit(s), want the chain's %d: %+v", len(product.units), len(wantUnits), product.units)
+	}
+	for _, wantUnit := range wantUnits {
+		found := false
+		for _, unit := range product.units {
+			if unit == wantUnit {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("the closed units %+v hold no unit for the recorded pair %+v", product.units, wantUnit)
+		}
+	}
+	if len(first.message.ToolCalls) != 1 || len(first.results) != 0 {
+		t.Fatalf("the arm's first record is not the shape it pins: %+v", first.message)
+	}
+	if got := product.records[0].requirement; got != requirementCounterpart {
+		t.Errorf("the chain's first record's requirement = %v, want the counterpart an addition carries", got)
 	}
 }
 
@@ -420,6 +526,75 @@ func TestSelectRefusesASeparatedPairUnderStrictSelection(t *testing.T) {
 	}
 }
 
+// TestSelectRefusesAResultThatPrecedesItsCall is the adjacency refusal: the read's own order holds a
+// linked result's record before its call's, so no stream that keeps the read's own order can hold the
+// pair -- an output standing before the call it answers is exactly the adjacency no target holds -- and
+// the whole selection is refused by name, in both arms, before a product exists. A selection that carries
+// neither record is no conflict, and a strict split of such a pair answers the strict refusal first.
+func TestSelectRefusesAResultThatPrecedesItsCall(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u1"},
+		Message{Ordinal: 1, Role: "user", SourceUUID: "r2",
+			ToolResults: []ToolResult{{ToolUseID: "toolu_rev", Status: "completed", ContentRaw: "out"}}},
+		Message{Ordinal: 2, Role: "assistant", Dialogue: "calling", DialogueProjected: true, SourceUUID: "c3",
+			ToolCalls: []ToolCall{{ToolUseID: "toolu_rev", Name: "Bash", InputJSON: `{"command":"true"}`}}},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "after", DialogueProjected: true, SourceUUID: "a4"},
+	)
+	for _, arm := range []struct {
+		spec   string
+		strict bool
+		why    string
+	}{
+		{spec: "0-3", why: "the spec names the whole read"},
+		{spec: "1", why: "the result's record pulls the call in"},
+		{spec: "2", why: "the call's record pulls the result in"},
+		{spec: "1-2", strict: true, why: "both records are named, so no side is split"},
+	} {
+		product, report, err := selectFrom(conversation, arm.spec, arm.strict)
+		if !errors.Is(err, ErrUnrepresentableOrder) {
+			t.Fatalf("Select(%q, strict=%v), %s: err = %v, want ErrUnrepresentableOrder",
+				arm.spec, arm.strict, arm.why, err)
+		}
+		if errors.Is(err, ErrBadSelection) || errors.Is(err, ErrStrictSelection) {
+			t.Errorf("Select(%q, strict=%v) answered a second sentinel: %v", arm.spec, arm.strict, err)
+		}
+		if len(product.records) != 0 || len(product.units) != 0 || len(product.decisions) != 0 ||
+			!reflect.DeepEqual(report, SelectionReport{}) {
+			t.Errorf("Select(%q, strict=%v) answered a product beside its refusal: %+v, %+v",
+				arm.spec, arm.strict, product, report)
+		}
+		refusal := assertReversedPairRefusal(t, err)
+		if refusal.callOrdinal != 2 || refusal.resultOrdinal != 1 {
+			t.Errorf("Select(%q, strict=%v): the refusal names ordinals (%d, %d), want (2, 1)",
+				arm.spec, arm.strict, refusal.callOrdinal, refusal.resultOrdinal)
+		}
+		if !strings.Contains(err.Error(), "ordinal 2") || !strings.Contains(err.Error(), "ordinal 1") {
+			t.Errorf("Select(%q, strict=%v)'s sentence does not name the pair's ordinals: %v",
+				arm.spec, arm.strict, err)
+		}
+	}
+	if _, _, err := selectFrom(conversation, "1", true); !errors.Is(err, ErrStrictSelection) {
+		t.Errorf("Select(1, strict): err = %v, want the strict split refusal for the pair the spec split", err)
+	}
+	for _, arm := range []struct {
+		spec string
+		want []int
+	}{
+		{spec: "0", want: []int{0}},
+		{spec: "3", want: []int{3}},
+		{spec: "0,3", want: []int{0, 3}},
+	} {
+		product, _, err := selectFrom(conversation, arm.spec, false)
+		if err != nil {
+			t.Fatalf("Select(%q), a selection that carries neither side of the reversed pair: %v",
+				arm.spec, err)
+		}
+		if got := selectionCarriedOrdinals(product); !reflect.DeepEqual(got, arm.want) {
+			t.Errorf("Select(%q) carried ordinals %v, want %v", arm.spec, got, arm.want)
+		}
+	}
+}
+
 // TestSelectClosesAPairOnARecordWithNoAttributableIdentity is the 0009b handoff (Q-0009b-05): the read
 // recorded the call's id on a record whose identity it did not attribute, and the closure obligation must
 // still name this call -- the record's handle does, where a Message identity cannot. The result's record
@@ -473,53 +648,129 @@ func TestSelectClosesAPairOnARecordWithNoAttributableIdentity(t *testing.T) {
 }
 
 // TestSelectOmitsAnUnlinkedResultExplicitly is the goal's ID-less deferral: a result the read's own
-// answers link to no call is explicitly omitted and counted -- the record's own text still travels, no
-// pairing is inferred from adjacency, order or id shape -- while its decision keeps the requirement the
-// caller's spec gave the record beside the plan that omits it.
+// answers link to no call is explicitly omitted and counted -- no pairing is inferred from adjacency,
+// order or id shape -- while its decision keeps the requirement the caller's spec gave the record beside
+// the plan that omits it. A record whose own text still travels keeps travelling with the result omitted;
+// a record whose result was its whole payload is an empty container and is explicitly omitted too, in the
+// report's excluded class, rather than delivered with nothing to hold.
 func TestSelectOmitsAnUnlinkedResultExplicitly(t *testing.T) {
-	for name, resultID := range map[string]string{
-		"a result naming no carried call": "toolu_elsewhere",
-		"a result with no recorded id":    "",
-	} {
+	arms := []struct {
+		name       string
+		resultID   string
+		carrier    Message
+		wantRecord bool
+	}{
+		{
+			name:     "a result naming no carried call, on a record the reader answered an empty projection for",
+			resultID: "toolu_elsewhere",
+			carrier:  Message{Ordinal: 1, Role: "user", SourceUUID: "r2", DialogueProjected: true},
+		},
+		{
+			name:       "a result naming no carried call, on a record whose own text still travels",
+			resultID:   "toolu_elsewhere",
+			carrier:    Message{Ordinal: 1, Role: "user", SourceUUID: "r2", Dialogue: "the tool said so", DialogueProjected: true},
+			wantRecord: true,
+		},
+		{
+			name:     "a result with no recorded id, on a record with nothing else",
+			resultID: "",
+			carrier:  Message{Ordinal: 1, Role: "user", SourceUUID: "r2"},
+		},
+	}
+	for _, arm := range arms {
 		conversation := testConversation(
 			Message{Ordinal: 0, Role: "assistant", Dialogue: "ran it", DialogueProjected: true, SourceUUID: "c1",
 				ToolCalls: []ToolCall{{ToolUseID: "toolu_kept", Name: "Bash"}}},
-			Message{Ordinal: 1, Role: "user", SourceUUID: "r2",
-				ToolResults: []ToolResult{{ToolUseID: resultID, ContentRaw: "orphan text"}}},
+			arm.carrier,
 		)
+		conversation.Messages[1].ToolResults = []ToolResult{{ToolUseID: arm.resultID, ContentRaw: "orphan text"}}
 		product, report, err := selectFrom(conversation, "0-1", false)
 		if err != nil {
-			t.Fatalf("%s: selecting both records: %v", name, err)
+			t.Fatalf("%s: selecting both records: %v", arm.name, err)
 		}
-		if got := selectionCarriedOrdinals(product); !reflect.DeepEqual(got, []int{0, 1}) {
-			t.Fatalf("%s: carried ordinals = %v, want both records", name, got)
+		wantCarried := []int{0}
+		if arm.wantRecord {
+			wantCarried = []int{0, 1}
+		}
+		if got := selectionCarriedOrdinals(product); !reflect.DeepEqual(got, wantCarried) {
+			t.Fatalf("%s: carried ordinals = %v, want %v", arm.name, got, wantCarried)
+		}
+		recordDecision := selectionRecordDecision(t, product, 1)
+		if recordDecision.required != requirementSelected {
+			t.Errorf("%s: the carrier record's requirement = %v, want the spec's own",
+				arm.name, recordDecision.required)
+		}
+		wantPlan := planOmit
+		if arm.wantRecord {
+			wantPlan = planEmit
+		}
+		if recordDecision.planned != wantPlan {
+			t.Errorf("%s: the carrier record's plan = %v, want %v", arm.name, recordDecision.planned, wantPlan)
+		}
+		if !arm.wantRecord &&
+			(report.Included.Count != 1 || !reflect.DeepEqual(report.Included.Regions, []string{"0"}) ||
+				report.Excluded.Count != 1 || !reflect.DeepEqual(report.Excluded.Regions, []string{"1"})) {
+			t.Errorf("%s: the empty container is not accounted: included = %+v, excluded = %+v",
+				arm.name, report.Included, report.Excluded)
 		}
 		resultDecisions := selectionDecisionsOf(t, product, occurrenceResult, 1)
 		if len(resultDecisions) != 1 {
-			t.Fatalf("%s: %d result decision(s) at ordinal 1, want 1", name, len(resultDecisions))
+			t.Fatalf("%s: %d result decision(s) at ordinal 1, want 1", arm.name, len(resultDecisions))
 		}
 		decision := resultDecisions[0]
 		if decision.planned != planOmit {
-			t.Errorf("%s: the unlinked result's plan = %v, want omitted", name, decision.planned)
+			t.Errorf("%s: the unlinked result's plan = %v, want omitted", arm.name, decision.planned)
 		}
 		if decision.required != requirementSelected {
 			t.Errorf("%s: the unlinked result's requirement = %v, want the spec's own (the caller named "+
-				"the record, the read cannot close the occurrence)", name, decision.required)
+				"the record, the read cannot close the occurrence)", arm.name, decision.required)
 		}
 		if decision.established.Linked || decision.established.Call != (callOccurrence{}) {
-			t.Errorf("%s: the unlinked result's established facts claim a link: %+v", name, decision.established)
+			t.Errorf("%s: the unlinked result's established facts claim a link: %+v", arm.name, decision.established)
 		}
 		if len(product.units) != 0 {
-			t.Errorf("%s: the unlinked result formed %d unit(s)", name, len(product.units))
+			t.Errorf("%s: the unlinked result formed %d unit(s)", arm.name, len(product.units))
 		}
 		if report.UnpairedToolResults.Count != 1 ||
 			!reflect.DeepEqual(report.UnpairedToolResults.Regions, []string{"1"}) {
-			t.Errorf("%s: unpaired_tool_results = %+v, want one at ordinal 1", name, report.UnpairedToolResults)
+			t.Errorf("%s: unpaired_tool_results = %+v, want one at ordinal 1", arm.name, report.UnpairedToolResults)
 		}
 		if report.CallsUndischarged.Count != 1 ||
 			!reflect.DeepEqual(report.CallsUndischarged.Regions, []string{"0"}) {
 			t.Errorf("%s: calls_undischarged = %+v, want the call the read establishes no result for",
-				name, report.CallsUndischarged)
+				arm.name, report.CallsUndischarged)
+		}
+	}
+}
+
+// TestRecordCarriesNothingPinsTheEmptyContainerShapes pins the predicate that decides whether a required
+// record's plan holds anything at all: literal arms, so a clause dropped from the predicate -- the
+// reasoning trace, the whitespace-is-bytes rule, the linked result -- turns the whole-output comparison
+// red rather than moving both sides of the property check together.
+func TestRecordCarriesNothingPinsTheEmptyContainerShapes(t *testing.T) {
+	cases := []struct {
+		name         string
+		message      Message
+		linkedResult bool
+		want         bool
+	}{
+		{name: "a record with nothing at all", message: Message{}, want: true},
+		{name: "the reader's explicitly empty projection beside an unlinked result",
+			message: Message{DialogueProjected: true}, want: true},
+		{name: "the record's own Content", message: Message{Content: "words"}, want: false},
+		{name: "whitespace Content is bytes the record carries",
+			message: Message{Content: "   "}, want: false},
+		{name: "only a recorded reasoning trace",
+			message: Message{Content: "[Thinking]\nstep\n[/Thinking]", ContentRendersThinking: true,
+				Thinking: "step"}, want: false},
+		{name: "a recorded call", message: Message{ToolCalls: []ToolCall{{ToolUseID: "toolu_1"}}}, want: false},
+		{name: "dialogue text", message: Message{Dialogue: "said", DialogueProjected: true}, want: false},
+		{name: "no dialogue of its own beside a result the read links to a call",
+			message: Message{}, linkedResult: true, want: false},
+	}
+	for _, testCase := range cases {
+		if got := recordCarriesNothing(testCase.message, testCase.linkedResult); got != testCase.want {
+			t.Errorf("%s: recordCarriesNothing = %v, want %v", testCase.name, got, testCase.want)
 		}
 	}
 }
@@ -646,23 +897,30 @@ func TestSelectCarriesTheReadsOwnFactsPerOccurrence(t *testing.T) {
 // TestSelectClosurePropertiesOverSmallEventGraphs is D3: closure is proved by property over small event
 // graphs, not by example. The catalogue is deterministic and spans the shapes the closure reasons about:
 // call sets and result sets over a small id alphabet (empty, duplicated and shared ids included), a
-// recorded status, two providers, ordinal bases 0 and 1, a gap and a duplicate ordinal, and every branch
-// verdict. For every successful selection the four properties below are asserted from the product and
-// the binding alone -- the read's own answers, never a re-walk of the reduced stream -- and the strict
-// arm is asserted beside it. Floors on the counts keep the check from passing vacuously.
+// recorded status, two providers, ordinal bases 0 and 1, a gap and a duplicate ordinal, every branch
+// verdict, and both payload orders (the result's record before its call's in half the catalogue). For
+// every successful selection the properties below are asserted from the product and the binding alone --
+// the read's own answers, never a re-walk of the reduced stream -- and the strict arm is asserted beside
+// it. Floors on the counts keep the check from passing vacuously.
 func TestSelectClosurePropertiesOverSmallEventGraphs(t *testing.T) {
 	graphs := smallEventGraphs()
 	specs := []string{"0-", "0", "1", "2", "1-2", "0-1", "3", "4"}
-	selections, strictRefusals, badRefusals := 0, 0, 0
+	selections, strictRefusals, orderRefusals, badRefusals := 0, 0, 0, 0
 	for _, graph := range graphs {
 		for _, spec := range specs {
 			product, report, err := selectFrom(graph, spec, false)
 			if err != nil {
-				if !errors.Is(err, ErrBadSelection) || errors.Is(err, ErrStrictSelection) {
-					t.Fatalf("the non-strict arm refused %q with %v: only a bad specification may refuse here",
+				switch {
+				case errors.Is(err, ErrUnrepresentableOrder):
+					orderRefusals++
+					assertReversedPairRefusal(t, err)
+				case errors.Is(err, ErrBadSelection) && !errors.Is(err, ErrStrictSelection) &&
+					!errors.Is(err, ErrUnrepresentableOrder):
+					badRefusals++
+				default:
+					t.Fatalf("the non-strict arm refused %q with %v: only a bad specification or a reversed pair may refuse here",
 						spec, err)
 				}
-				badRefusals++
 				continue
 			}
 			selections++
@@ -673,11 +931,17 @@ func TestSelectClosurePropertiesOverSmallEventGraphs(t *testing.T) {
 			}
 			strictProduct, _, strictErr := selectFrom(graph, spec, true)
 			if strictErr != nil {
-				if !errors.Is(strictErr, ErrStrictSelection) {
-					t.Fatalf("Select(%q, strict) refused with %v: want the strict refusal", spec, strictErr)
+				switch {
+				case errors.Is(strictErr, ErrStrictSelection):
+					strictRefusals++
+					assertStrictSplit(t, spec, strictErr)
+				case errors.Is(strictErr, ErrUnrepresentableOrder):
+					orderRefusals++
+					assertReversedPairRefusal(t, strictErr)
+				default:
+					t.Fatalf("Select(%q, strict) refused with %v: want the strict or the order refusal",
+						spec, strictErr)
 				}
-				strictRefusals++
-				assertStrictSplit(t, spec, strictErr)
 				continue
 			}
 			if !reflect.DeepEqual(product.records, strictProduct.records) ||
@@ -695,18 +959,24 @@ func TestSelectClosurePropertiesOverSmallEventGraphs(t *testing.T) {
 	if strictRefusals == 0 {
 		t.Errorf("no strict arm refused over %d graph(s): the strict half of the check is vacuous", len(graphs))
 	}
+	if orderRefusals == 0 {
+		t.Errorf("no reversed pair was refused over %d graph(s): the order half of the check is vacuous", len(graphs))
+	}
 	if badRefusals == 0 {
 		t.Errorf("no specification was refused over %d graph(s): the refusal half of the check is vacuous", len(graphs))
 	}
-	t.Logf("closure properties held over %d graph(s) × %d spec(s): %d successful selection(s), %d strict refusal(s), %d bad-spec refusal(s)",
-		len(graphs), len(specs), selections, strictRefusals, badRefusals)
+	t.Logf("closure properties held over %d graph(s) × %d spec(s): %d successful selection(s), %d strict refusal(s), %d order refusal(s), %d bad-spec refusal(s)",
+		len(graphs), len(specs), selections, strictRefusals, orderRefusals, badRefusals)
 }
 
-// smallEventGraphs is the deterministic catalogue the property check runs over. Every graph is four
-// records with a recorded identity and dialogue, ordinal base 0 or 1, a gap after the pair, and an
-// occasional duplicate ordinal (two records sharing one value); the id sets, status, provider and branch
-// verdict vary across it. Empty ids never link, a duplicated id refuses to link, and an id naming no
-// carried call leaves the result unlinked -- all three shapes are in the catalogue.
+// smallEventGraphs is the deterministic catalogue the property check runs over. Every graph is five
+// records with a recorded identity, ordinal base 0 or 1, a gap after the pair, and an occasional
+// duplicate ordinal (two records sharing one value); the id sets, status, provider and branch verdict
+// vary across it, half the graphs carry the pair in the reversed payload order (the result's record
+// before the call's) so the order refusal and the adjacency property have inputs, and the last record is
+// an empty container an arm that selects it must see omitted. Empty ids never link, a duplicated id
+// refuses to link, and an id naming no carried call leaves the result unlinked -- all three shapes are in
+// the catalogue.
 func smallEventGraphs() []Conversation {
 	callSets := [][]string{nil, {"c1"}, {"c1", "c2"}, {"c1", "c1"}, {""}}
 	resultSets := [][]string{nil, {"c1"}, {"c2"}, {"c1", "c2"}, {""}, {"c1", "c1"}}
@@ -718,31 +988,48 @@ func smallEventGraphs() []Conversation {
 		for _, results := range resultSets {
 			for _, status := range statuses {
 				for _, base := range []int{0, 1} {
-					last := base + 4
-					if len(graphs)%3 == 0 {
-						last = base + 2
+					for _, reversed := range []bool{false, true} {
+						last := base + 4
+						if len(graphs)%3 == 0 {
+							last = base + 2
+						}
+						graph := testConversation(
+							Message{Ordinal: base, Role: "user", Dialogue: "start", DialogueProjected: true,
+								SourceUUID: "u1"},
+							Message{Ordinal: base + 1, Role: "assistant", Dialogue: "working",
+								DialogueProjected: true, SourceUUID: "c2"},
+							Message{Ordinal: base + 2, Role: "user", Dialogue: "outcome",
+								DialogueProjected: true, SourceUUID: "r3"},
+							Message{Ordinal: last, Role: "assistant", Dialogue: "after",
+								DialogueProjected: true, SourceUUID: "d5"},
+							// The empty container: no dialogue, no call, and the one result names no call in
+							// the catalogue, so every graph an arm selects it in exercises the explicit
+							// omission the P2 property must see (the id `toolu_silent` is carried by no
+							// call set).
+							Message{Ordinal: base + 5, Role: "user", SourceUUID: "s6",
+								ToolResults: []ToolResult{{ToolUseID: "toolu_silent", ContentRaw: "no call names this"}}},
+						)
+						for _, id := range calls {
+							graph.Messages[1].ToolCalls = append(graph.Messages[1].ToolCalls,
+								ToolCall{ToolUseID: id, Name: "Bash", InputJSON: `{"command":"true"}`})
+						}
+						for _, id := range results {
+							graph.Messages[2].ToolResults = append(graph.Messages[2].ToolResults,
+								ToolResult{ToolUseID: id, Status: status, ContentRaw: "outcome text"})
+						}
+						if reversed {
+							graph.Messages[1].ToolCalls, graph.Messages[2].ToolCalls =
+								graph.Messages[2].ToolCalls, graph.Messages[1].ToolCalls
+							graph.Messages[1].ToolResults, graph.Messages[2].ToolResults =
+								graph.Messages[2].ToolResults, graph.Messages[1].ToolResults
+						}
+						// The provider and branch verdict are chosen by the combination's own index, not the
+						// graph's: with the graph index the reversed variants would inherit the other
+						// provider, and half the catalogue would establish no link at all.
+						graph.Source.Provider = providers[(len(graphs)/2)%len(providers)]
+						graph.Branch = branches[(len(graphs)/2)%len(branches)]
+						graphs = append(graphs, graph)
 					}
-					graph := testConversation(
-						Message{Ordinal: base, Role: "user", Dialogue: "start", DialogueProjected: true,
-							SourceUUID: "u1"},
-						Message{Ordinal: base + 1, Role: "assistant", Dialogue: "working",
-							DialogueProjected: true, SourceUUID: "c2"},
-						Message{Ordinal: base + 2, Role: "user", Dialogue: "outcome",
-							DialogueProjected: true, SourceUUID: "r3"},
-						Message{Ordinal: last, Role: "assistant", Dialogue: "after",
-							DialogueProjected: true, SourceUUID: "d5"},
-					)
-					for _, id := range calls {
-						graph.Messages[1].ToolCalls = append(graph.Messages[1].ToolCalls,
-							ToolCall{ToolUseID: id, Name: "Bash", InputJSON: `{"command":"true"}`})
-					}
-					for _, id := range results {
-						graph.Messages[2].ToolResults = append(graph.Messages[2].ToolResults,
-							ToolResult{ToolUseID: id, Status: status, ContentRaw: "outcome text"})
-					}
-					graph.Source.Provider = providers[len(graphs)%len(providers)]
-					graph.Branch = branches[len(graphs)%len(branches)]
-					graphs = append(graphs, graph)
 				}
 			}
 		}
@@ -843,15 +1130,39 @@ func assertClosedSelection(t *testing.T, spec string, product closedSelection, r
 			t.Errorf("a carried record's own decision is not emitted: %+v", recordDecisions[record.id])
 		}
 	}
+	// The emptiness rule restated from the binding's own record and result answers, independently of the
+	// production predicate: a required record is delivered exactly when it holds something -- a call, a
+	// linked result, a dialogue text or a trace -- and a required record that holds nothing is omitted
+	// rather than delivered as an empty container.
+	requiresRecordEmpty := func(handle recordHandle) bool {
+		record, _ := binding.record(handle)
+		if len(record.message.ToolCalls) > 0 {
+			return false
+		}
+		for _, resultHandle := range record.results {
+			if facts, _ := binding.result(resultHandle); facts.Linked {
+				return false
+			}
+		}
+		if strings.TrimSpace(record.message.Thinking) != "" {
+			return false
+		}
+		return dialogueOf(record.message).Text == ""
+	}
 	for handle, decision := range recordDecisions {
-		if (decision.planned == planEmit) != carried[handle] {
-			t.Errorf("record %+v is carried %v but planned %v", handle, carried[handle], decision.planned)
+		delivered := carried[handle]
+		if (decision.planned == planEmit) != delivered {
+			t.Errorf("record %+v is delivered %v but planned %v", handle, delivered, decision.planned)
 		}
-		if decision.required == requirementNotRequired && carried[handle] {
-			t.Errorf("a carried record is required by nothing: %+v", decision)
+		if decision.required == requirementNotRequired {
+			if delivered {
+				t.Errorf("a delivered record is required by nothing: %+v", decision)
+			}
+			continue
 		}
-		if decision.required != requirementNotRequired && !carried[handle] {
-			t.Errorf("a record required by the selection is not carried: %+v", decision)
+		empty := requiresRecordEmpty(handle)
+		if delivered != !empty {
+			t.Errorf("a required record holds nothing %v and is delivered %v: %+v", empty, delivered, decision)
 		}
 	}
 
@@ -894,7 +1205,9 @@ func assertClosedSelection(t *testing.T, spec string, product closedSelection, r
 	}
 
 	// P2: no empty container -- every carried record is the read's own record, every unit names two
-	// emitted occurrences, and every counterpart is named by a unit.
+	// emitted occurrences, every counterpart is named by a unit, and every linked pair whose two records
+	// are delivered has its unit -- compared as exact (call occurrence, result handle) pairs, so a unit
+	// omitted for a pair both of whose records the specification named is red.
 	for _, record := range product.records {
 		bound, held := binding.record(record.id)
 		if !held || !reflect.DeepEqual(record.message, bound.message) {
@@ -914,12 +1227,41 @@ func assertClosedSelection(t *testing.T, spec string, product closedSelection, r
 		if !carried[unit.call.Record] || !carried[recordOf[unit.result]] {
 			t.Errorf("a closed unit's occurrence record is not carried: %+v", unit)
 		}
+		callIndex, callHeld := indexOf[unit.call.Record]
+		resultIndex, resultHeld := indexOf[recordOf[unit.result]]
+		if !callHeld || !resultHeld {
+			t.Fatalf("a closed unit names an occurrence the read does not hold: %+v", unit)
+		}
+		if callIndex > resultIndex {
+			t.Errorf("a closed unit pairs a result whose record precedes its call: %+v", unit)
+		}
 		delete(counterparts, unit.call.Record)
 		delete(counterparts, recordOf[unit.result])
 	}
 	for handle := range counterparts {
 		if decision, ok := recordDecisions[handle]; ok && decision.required == requirementCounterpart {
 			t.Errorf("a counterpart record is named by no closed unit: %+v", handle)
+		}
+	}
+	wantUnits := map[closedUnit]int{}
+	for _, pair := range pairs {
+		if carried[pair.call.Record] && carried[recordOf[pair.result]] {
+			wantUnits[closedUnit{call: pair.call, result: pair.result}]++
+		}
+	}
+	gotUnits := map[closedUnit]int{}
+	for _, unit := range product.units {
+		gotUnits[unit]++
+	}
+	for unit, want := range wantUnits {
+		if gotUnits[unit] != want {
+			t.Errorf("the selection holds %d unit(s) for the read's linked pair %+v, want %d",
+				gotUnits[unit], unit, want)
+		}
+	}
+	for unit := range gotUnits {
+		if wantUnits[unit] == 0 {
+			t.Errorf("a closed unit names a pair the read did not link or the selection does not deliver: %+v", unit)
 		}
 	}
 
@@ -965,24 +1307,25 @@ func assertClosedSelection(t *testing.T, spec string, product closedSelection, r
 		t.Errorf("the report's space holds %d record(s), the read %d", report.Space.Records, len(handles))
 	}
 	included, necessities, excluded := 0, 0, 0
+	requiredRecords := map[recordHandle]bool{}
 	for handle, decision := range recordDecisions {
+		if decision.required == requirementSelected && !specNames(t, spec, decision.ordinal) {
+			t.Errorf("a record is required as selected at ordinal %d, which the spec does not name",
+				decision.ordinal)
+		}
+		if decision.required == requirementNotRequired && specNames(t, spec, decision.ordinal) {
+			t.Errorf("the spec names ordinal %d, whose record is not selected as such", decision.ordinal)
+		}
+		if decision.required != requirementNotRequired {
+			requiredRecords[handle] = true
+		}
 		switch {
-		case decision.required == requirementSelected:
+		case decision.required == requirementSelected && carried[handle]:
 			included++
-			if !specNames(t, spec, decision.ordinal) {
-				t.Errorf("a record is required as selected at ordinal %d, which the spec does not name",
-					decision.ordinal)
-			}
 		case decision.required == requirementCounterpart:
 			necessities++
 		default:
 			excluded++
-			if specNames(t, spec, decision.ordinal) {
-				t.Errorf("the spec names ordinal %d, whose record is not selected as such", decision.ordinal)
-			}
-		}
-		if decision.required == requirementNotRequired && carried[handle] {
-			t.Errorf("an uncarried requirement holds a carried record: %+v", decision)
 		}
 	}
 	if included != report.Included.Count || necessities != report.NecessitiesAdded.Count ||
@@ -1020,7 +1363,7 @@ func assertClosedSelection(t *testing.T, spec string, product closedSelection, r
 		}
 	}
 	for handle, decision := range resultDecisions {
-		if decision.planned == planOmit && carried[recordOf[handle]] && !decision.established.Linked {
+		if decision.planned == planOmit && requiredRecords[recordOf[handle]] && !decision.established.Linked {
 			unpaired++
 		}
 		if decision.planned == planEmit && !decision.established.Linked {
@@ -1070,6 +1413,50 @@ func assertStrictSplit(t *testing.T, spec string, err error) {
 	if refusal.selectedCall != selectedCall {
 		t.Fatalf("the strict refusal says selectedCall = %v, the spec names the call %v", refusal.selectedCall, selectedCall)
 	}
+}
+
+// assertReversedPairRefusal asserts that one order refusal is the read's own reversed pair: both
+// occurrences exist in the pass the refusal carries, the read links the result to exactly the named call,
+// and the result's record stands before the call's in the pass's own order.
+func assertReversedPairRefusal(t *testing.T, err error) unrepresentableOrderRefusal {
+	t.Helper()
+	var refusal unrepresentableOrderRefusal
+	if !errors.As(err, &refusal) {
+		t.Fatalf("the order refusal is not the typed pair: %v", err)
+	}
+	if refusal.source == nil {
+		t.Fatal("the order refusal carries no pass, so its occurrences name nothing")
+	}
+	binding := refusal.source
+	record, held := binding.record(refusal.call.Record)
+	if !held {
+		t.Fatalf("the order refusal names a call on a record the read does not hold: %+v", refusal.call)
+	}
+	if refusal.call.Call < 0 || refusal.call.Call >= len(record.message.ToolCalls) {
+		t.Fatalf("the order refusal names call index %d of a record with %d call(s)",
+			refusal.call.Call, len(record.message.ToolCalls))
+	}
+	facts, held := binding.result(refusal.result)
+	if !held || !facts.Linked || facts.Call != refusal.call {
+		t.Fatalf("the order refusal does not name the read's own linked pair: %+v vs %+v", facts, refusal.call)
+	}
+	callIndex, resultIndex := -1, -1
+	for index, handle := range binding.recordHandles() {
+		if handle == refusal.call.Record {
+			callIndex = index
+		}
+		carrier, _ := binding.record(handle)
+		for _, resultHandle := range carrier.results {
+			if resultHandle == refusal.result {
+				resultIndex = index
+			}
+		}
+	}
+	if callIndex < 0 || resultIndex < 0 || resultIndex >= callIndex {
+		t.Fatalf("the order refusal does not name a result whose record precedes its call: call record %d, result record %d",
+			callIndex, resultIndex)
+	}
+	return refusal
 }
 
 // specNames reparses the specification and answers whether it names one ordinal value.

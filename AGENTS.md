@@ -291,7 +291,12 @@ in that increment's `<goal>-citations.tsv`, which the required `citations` gate 
   is by construction** (0009c, 2026-12-04): `selection.go` resolves every recorded invocation's
   obligation **before any writer sees the stream** — a carried call's linked results and a carried
   result's call cross together, the obligation names **both occurrences** (*this call* and *this
-  result*) — and a result the read's own answers link to no call is explicitly omitted and counted. The
+  result*) — and a result the read's own answers link to no call is explicitly omitted and counted. A
+  required record whose plan holds nothing (no dialogue the shared rule establishes, no call, no linked
+  result, no recorded trace) is explicitly omitted too, never delivered as an empty container, and a
+  linked pair the read's own order records result-first is refused by name in both arms
+  (`ErrUnrepresentableOrder`, the pair and both ordinals), because the carried stream keeps the read's own
+  order and no target holds a result standing before the call it answers. The
   carried decision is one typed triple per source occurrence (what the read established / what the
   selection requires / what the conversion plans: emit or omit), and the selector wires no route and no
   CLI surface: `--select`/`--strict-selection` stay refused by name on every pair until 0009d exposes

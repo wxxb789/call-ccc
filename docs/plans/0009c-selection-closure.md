@@ -87,6 +87,22 @@ all inside the contract's clauses.
   pairing is invented from adjacency, order or id shape. The occurrence's decision keeps
   `required = selected/counterpart` beside `planned = omit`, which is the triple's own point: the caller
   asked, the read's answer cannot close it, and the plan says so.
+- **A required record whose plan holds nothing is an empty container, and it is explicitly omitted**
+  (`recordCarriesNothing`: no dialogue the shared rule establishes, no call, no linked result, no recorded
+  trace): its decision keeps its requirement beside `planned = omit`, its ordinal is counted in the
+  report's excluded class, and no writer is handed it. The review's R1-1 found the shape D3's "no empty
+  container" names: the carried Claude reader's explicitly empty projection on a tool_result-only record
+  (`agentsview/internal/parser/content.go:68`, `claude.go:1496`) crossed `planEmit` with its sole result
+  omitted. Omission -- not refusal -- preserves the ID-less deferral's own answer (the result was already
+  explicitly omitted and counted; refusing would turn one unpaired occurrence into a whole-selection
+  failure), and the record's ordinal stays reconcileable (included + excluded + necessities).
+- **A linked pair the read ordered result-before-call is refused by name in both arms**
+  (`ErrUnrepresentableOrder`, a typed `unrepresentableOrderRefusal` naming both occurrences by handle and
+  both ordinals): the carried records keep the read's own order, and no target holds a result standing
+  before its call it answers (the Codex writer's `toolResult` treats such an output as unpaired). Moving
+  the call up would leave the read's own order and dropping a side would state something the read did not,
+  so the whole selection is refused -- the review's R1-2, the umbrella D3's own disposition for a pair no
+  route can carry truthfully.
 - **A carried call with no linked result is not an orphan:** it is the source's own undischarged state, it
   travels (its decision plans `emit`), and it is counted (`calls_undischarged`).
 - **The carried decision never upgrades the read.** Every decision's `established` element is the binding's
@@ -112,10 +128,11 @@ default taken is recorded as Q-0009c-01 with its reversal.
 ### The property check (D3)
 
 `TestSelectClosurePropertiesOverSmallEventGraphs` enumerates a deterministic catalogue of small event
-graphs (records with call sets and result sets over a small id alphabet, empty and duplicated ids included;
-two providers; ordinal bases 0 and 1; recorded statuses; all four branch verdicts) and runs the selector
-over a spec set under both arms. For every successful selection it asserts, from the product and the
-binding alone:
+graphs (five records with call sets and result sets over a small id alphabet, empty and duplicated ids
+included, one record an empty container; two providers; ordinal bases 0 and 1; recorded statuses; all four
+branch verdicts; both payload orders -- half the graphs place the result's record before its call's) and
+runs the selector over a spec set under both arms. For every successful selection it asserts, from the
+product and the binding alone:
 
 1. **no orphan half** — for every linked pair the read answered, the two sides' records are carried or
    excluded together; every emitted result names its linked call and both are emitted; every emitted call's
@@ -123,19 +140,29 @@ binding alone:
 2. **no empty container** — every carried record's decision is `emit` and its value is the read's own
    record, byte for byte; every unit's two occurrences exist in the decisions and are emitted; every record
    carried as a counterpart is named by at least one unit (the closure adds no record no obligation
-   demands);
+   demands); and a required record is delivered exactly when it holds something -- a call, a linked result,
+   a dialogue text or a trace -- so the explicitly omitted empty container and a record omitted with
+   something to hold are both red (the emptiness rule is restated from the binding's own answers, not read
+   back from the production predicate);
 3. **no illegal adjacency, no upgraded element** — every decision's `established` equals the binding's own
    answer for that occurrence kind (a result's link included, never a nearer occurrence), every call/result
    decision's `required` equals its carrier record's, the named call occurrence exists on its record at its
-   own index, and the carried records are a subsequence of the read's record handles in the read's order;
-4. **exact conservation** — exactly one decision per source occurrence; `included + necessities + excluded
-   == the read's records`; the record requirements partition (selected/counterpart/excluded); the
-   undischarged count is exactly the emitted calls with no linked result; the unpaired count is exactly the
-   omitted results of carried records the read did not link; every remaining occurrence is omitted.
+   own index, the carried records are a subsequence of the read's record handles in the read's order, and
+   every closed unit's call record stands at or before its result's record;
+4. **exact conservation** — exactly one decision per source occurrence; the exact `(call occurrence,
+   result handle)` unit set equals the read's linked pairs whose two records the selection delivers (a unit
+   omitted for a pair both of whose records were selected is red); `included + necessities + excluded ==
+   the read's records` with included the delivered spec-named records and excluded everything else; the
+   record requirements partition (selected/counterpart/either absent); the undischarged count is exactly
+   the emitted calls with no linked result; the unpaired count is exactly the omitted results of required
+   records the read did not link; every remaining occurrence is omitted.
 
 The strict arm is asserted beside it: a refusal is exactly a refused pair (both occurrences exist, exactly
-one side spec-named) and a non-refusal's carried set is the default's (no additions happen under strict).
-Determinism is asserted by running each selection twice. Floors on the success and strict-refusal counts
-keep the check from passing vacuously; the record quotes the run's own counts, and the evidence's mutation
-sweep shows the properties turn red when the closure is broken (the fixed point removed; the call side
-never carried).
+one side spec-named) or a carried pair the read ordered result-first (the typed order refusal, both
+occurrences and the reversed order checked against the pass), and a non-refusal's carried set is the
+default's (no additions happen under strict). Determinism is asserted by running each selection twice.
+Floors on the success, strict-refusal and order-refusal counts keep the check from passing vacuously; the
+record quotes the run's own counts, and the evidence's mutation sweep shows the properties turn red when
+the closure is broken (the fixed point removed or reduced to one sweep; the call side never carried; a unit
+omitted for a both-selected pair; the order check removed; the empty-container omission removed; the
+predicate's linked-result clause dropped; contiguity counted over occurrences).

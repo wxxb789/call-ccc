@@ -24,13 +24,24 @@ var ErrBadSelection = errors.New("the selection cannot be honoured")
 var ErrStrictSelection = errors.New(
 	"the selection separates a recorded tool call from its recorded result")
 
+// ErrUnrepresentableOrder reports a selection the closure refuses: a recorded result the read links to a
+// call whose own record the read ordered after the result's. The carried records keep the read's own
+// order, and no target can hold a result that stands before the call it answers (the Codex writer treats
+// such an output as unpaired); moving the call up would leave the read's own order, and dropping either
+// side would state something the read did not. The whole selection is refused by name -- both
+// occurrences, both ordinals -- in both arms, before a product exists.
+var ErrUnrepresentableOrder = errors.New(
+	"the selection cannot be carried: the read orders a recorded result before the call it answers")
+
 // OrdinalSpace is the space a specification is written against and a refusal names: the ordinal values
 // the read itself supplied, which are the source's own numbering as the read preserved it rather than a
 // position in the read (a reader that assigns a serial counter produces 0..n-1, while one that preserves
 // a source field -- Shelley's `sequence_id` -- produces the source's own values, so 0 may name no record
-// and the last record may sit above n-1). Contiguous is true when the values are min..max with no gap; a
-// nonzero Min or a gap is what makes a spec written by position select the wrong records, which is why
-// the report states the space rather than leaving the caller to assume one.
+// and the last record may sit above n-1). Contiguous is true when the values are min..max with no gap,
+// counted over the distinct values the read supplied -- a repeated ordinal adds no width and hides no
+// gap -- while Records stays the occurrence count; a nonzero Min or a gap is what makes a spec written by
+// position select the wrong records, which is why the report states the space rather than leaving the
+// caller to assume one.
 type OrdinalSpace struct {
 	Min        int  `json:"min"`
 	Max        int  `json:"max"`
@@ -67,12 +78,15 @@ type SelectionNecessities struct {
 }
 
 // SelectionReport is what one selection did to the read, in the classes the goal names: the space the
-// spec was written against, the records it selected that the read holds, the records it left behind, the
-// counterparts carried because a recorded call and its recorded result are one structure, the calls the
-// read establishes no answering result for, and the result occurrences the read links to no call (which
-// are explicitly omitted rather than inferred into a pair). Included plus necessities are what a writer
-// is handed; included plus necessities plus excluded are exactly the records the read returned, so a
-// caller can reconcile the three counts with the source block's own message count.
+// spec was written against, the records it named that the selection delivers, the records it left
+// behind, the counterparts carried because a recorded call and its recorded result are one structure,
+// the calls the read establishes no answering result for, and the result occurrences the read links to
+// no call (which are explicitly omitted rather than inferred into a pair). Included plus necessities are
+// the delivered stream; included plus necessities plus excluded are exactly the records the read
+// returned, so a caller can reconcile the three counts with the source block's own message count. A
+// record the specification named whose plan holds nothing (no dialogue, no call and no linked result) is
+// explicitly omitted rather than delivered as an empty container, and is counted in the excluded class:
+// its own decision keeps the requirement the specification gave it beside the omission.
 type SelectionReport struct {
 	Spec   string       `json:"spec"`
 	Strict bool         `json:"strict"`
@@ -181,13 +195,35 @@ type closedSelection struct {
 	decisions []selectionDecision
 }
 
+// recordCarriesNothing answers whether a required record's plan leaves a writer nothing to hold: no
+// recorded call, no result the read links to a call, no recorded reasoning trace and no dialogue text the
+// one shared rule establishes (dialogueOf; an explicitly empty projection included, and exact, so
+// whitespace bytes count as text that travels to the writer's own whitespace rule). A record with
+// nothing to hold is explicitly omitted -- planned omit, its decision keeping the requirement the
+// selection gave it, its ordinal counted in the report's excluded class -- because a plan that emitted
+// it would hand a writer an empty container (D3): a record crosses the seam only where at least one of
+// its own occurrences does. Recording a trace keeps the record required where the plan emits it on a
+// target that holds a plaintext trace, and a linked result keeps it wherever the read answered the link.
+func recordCarriesNothing(message Message, linkedResult bool) bool {
+	if len(message.ToolCalls) > 0 || linkedResult {
+		return false
+	}
+	if strings.TrimSpace(message.Thinking) != "" {
+		return false
+	}
+	return dialogueOf(message).Text == ""
+}
+
 // selectFrom applies one selection specification to a read conversation: it runs the keep-all pass over
 // the document, resolves the specification against the ordinal values the read supplied, and answers the
 // closed selection and its report, or a refusal. It is pure -- no I/O, no clock, no globals -- and
 // matches ordinal values, never positions and never a target's post-write numbering.
 //
 // One recorded structure is carried whole or not at all; a split pair is refused by name under strict.
-// A result the read links to no call is explicitly omitted and counted, never inferred into a pair; a
+// A linked pair the read ordered result-before-call is refused by name in both arms: no stream that keeps
+// the read's own order can hold it (ErrUnrepresentableOrder). A result the read links to no call is
+// explicitly omitted and counted, never inferred into a pair, and a required record whose plan holds
+// nothing (recordCarriesNothing) is explicitly omitted rather than delivered as an empty container; a
 // carried call with no linked result is the source's own undischarged state and is counted.
 func selectFrom(conversation Conversation, spec string, strict bool) (closedSelection, SelectionReport, error) {
 	trimmed := strings.TrimSpace(spec)
@@ -245,6 +281,7 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 		facts  resultFacts
 	}
 	var linked []linkedResult
+	linkedResultCarrier := make([]bool, len(records))
 	for index := range records {
 		for _, handle := range records[index].results {
 			facts, held := binding.result(handle)
@@ -252,6 +289,9 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 				return closedSelection{}, SelectionReport{}, errBindingGap
 			}
 			linked = append(linked, linkedResult{record: index, handle: handle, facts: facts})
+			if facts.Linked {
+				linkedResultCarrier[index] = true
+			}
 		}
 	}
 	callIndexOf := func(call callOccurrence) (int, bool) {
@@ -282,7 +322,7 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 		}
 	}
 
-	carried := append([]bool(nil), selected...)
+	required := append([]bool(nil), selected...)
 	pulledBy := make([]int, len(records))
 	for index := range pulledBy {
 		pulledBy[index] = -1
@@ -298,19 +338,47 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 				return closedSelection{}, SelectionReport{}, errBindingGap
 			}
 			switch {
-			case carried[occurrence.record] && !carried[callIndex]:
-				carried[callIndex] = true
+			case required[occurrence.record] && !required[callIndex]:
+				required[callIndex] = true
 				if pulledBy[callIndex] < 0 {
 					pulledBy[callIndex] = ordinals[occurrence.record]
 				}
 				changed = true
-			case carried[callIndex] && !carried[occurrence.record]:
-				carried[occurrence.record] = true
+			case required[callIndex] && !required[occurrence.record]:
+				required[occurrence.record] = true
 				if pulledBy[occurrence.record] < 0 {
 					pulledBy[occurrence.record] = ordinals[callIndex]
 				}
 				changed = true
 			}
+		}
+	}
+	// A linked pair the read ordered result-before-call cannot cross as a unit: the carried records keep
+	// the read's own order, and a result standing before its call is exactly the adjacency no target
+	// holds. Both arms refuse the whole selection by name; moving the call up or dropping a side would
+	// state something the read did not.
+	for _, occurrence := range linked {
+		if !occurrence.facts.Linked || !required[occurrence.record] {
+			continue
+		}
+		callIndex, ok := callIndexOf(occurrence.facts.Call)
+		if !ok {
+			return closedSelection{}, SelectionReport{}, errBindingGap
+		}
+		if callIndex > occurrence.record {
+			return closedSelection{}, SelectionReport{}, unrepresentableOrderRefusal{
+				source:        binding,
+				call:          occurrence.facts.Call,
+				result:        occurrence.handle,
+				callOrdinal:   ordinals[callIndex],
+				resultOrdinal: ordinals[occurrence.record],
+			}
+		}
+	}
+	delivered := append([]bool(nil), required...)
+	for index := range records {
+		if delivered[index] && recordCarriesNothing(records[index].message, linkedResultCarrier[index]) {
+			delivered[index] = false
 		}
 	}
 
@@ -319,7 +387,7 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 	var necessities []SelectionNecessity
 	for index := range records {
 		switch {
-		case !carried[index]:
+		case !delivered[index]:
 			excludedOrdinals = append(excludedOrdinals, ordinals[index])
 		case selected[index]:
 			includedOrdinals = append(includedOrdinals, ordinals[index])
@@ -338,7 +406,14 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 		}
 	}
 	for _, occurrence := range linked {
-		if occurrence.facts.Linked && carried[occurrence.record] {
+		if !occurrence.facts.Linked {
+			continue
+		}
+		callIndex, ok := callIndexOf(occurrence.facts.Call)
+		if !ok {
+			return closedSelection{}, SelectionReport{}, errBindingGap
+		}
+		if delivered[occurrence.record] && delivered[callIndex] {
 			product.units = append(product.units, closedUnit{
 				call: occurrence.facts.Call, result: occurrence.handle,
 			})
@@ -354,7 +429,7 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 	var undischargedOrdinals, unpairedOrdinals []int
 	undischargedCount, unpairedCount := 0, 0
 	for index := range records {
-		if !carried[index] {
+		if !delivered[index] {
 			continue
 		}
 		for callIndex := range records[index].message.ToolCalls {
@@ -372,24 +447,26 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 			OnSourceLine: records[index].facts.OnLine,
 			OnLineKnown:  records[index].facts.OnLineKnown,
 		}
-		required := requirementNotRequired
+		requirement := requirementNotRequired
 		planned := planOmit
-		if carried[index] {
+		if required[index] {
 			if selected[index] {
-				required = requirementSelected
+				requirement = requirementSelected
 			} else {
-				required = requirementCounterpart
+				requirement = requirementCounterpart
 			}
+		}
+		if delivered[index] {
 			planned = planEmit
 		}
 		product.decisions = append(product.decisions, selectionDecision{
 			kind: occurrenceRecord, record: records[index].id, ordinal: ordinals[index],
-			established: recordEstablished, required: required, planned: planned,
+			established: recordEstablished, required: requirement, planned: planned,
 		})
 		for callIndex := range records[index].message.ToolCalls {
 			product.decisions = append(product.decisions, selectionDecision{
 				kind: occurrenceCall, record: records[index].id, call: callIndex, ordinal: ordinals[index],
-				established: recordEstablished, required: required, planned: planned,
+				established: recordEstablished, required: requirement, planned: planned,
 			})
 		}
 		for _, handle := range records[index].results {
@@ -401,14 +478,14 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 			resultEstablished.Call, resultEstablished.Linked = facts.Call, facts.Linked
 			resultEstablished.Status, resultEstablished.StatusStated = facts.Status, facts.Stated
 			resultPlanned := planOmit
-			if carried[index] && facts.Linked {
+			if delivered[index] && facts.Linked {
 				resultPlanned = planEmit
 			}
 			product.decisions = append(product.decisions, selectionDecision{
 				kind: occurrenceResult, record: records[index].id, result: handle, ordinal: ordinals[index],
-				established: resultEstablished, required: required, planned: resultPlanned,
+				established: resultEstablished, required: requirement, planned: resultPlanned,
 			})
-			if !facts.Linked && carried[index] {
+			if !facts.Linked && required[index] {
 				unpairedCount++
 				unpairedOrdinals = append(unpairedOrdinals, ordinals[index])
 			}
@@ -470,6 +547,29 @@ func (e strictSplitRefusal) Error() string {
 }
 
 func (e strictSplitRefusal) Unwrap() error { return ErrStrictSelection }
+
+// unrepresentableOrderRefusal is ErrUnrepresentableOrder as a value: the pair the closure refuses, named
+// by both occurrences -- the call occurrence (the handle the pass minted for its carrier, and the call's
+// index) and the result occurrence (its own handle), both resolvable against the pass the refusal
+// carries -- beside the ordinals the refusal's sentence quotes.
+type unrepresentableOrderRefusal struct {
+	source        boundSource
+	call          callOccurrence
+	result        resultHandle
+	callOrdinal   int
+	resultOrdinal int
+}
+
+func (e unrepresentableOrderRefusal) Error() string {
+	return fmt.Sprintf(
+		"%s: the tool call recorded at ordinal %d and the result recorded at ordinal %d that answers it "+
+			"are one recorded structure, and the read's own order holds the result's record before the "+
+			"call's: no stream that keeps the read's own order can hold the pair, so the whole selection "+
+			"is refused; name a region that carries neither record",
+		ErrUnrepresentableOrder, e.callOrdinal, e.resultOrdinal)
+}
+
+func (e unrepresentableOrderRefusal) Unwrap() error { return ErrUnrepresentableOrder }
 
 // emptySelectionRefusal words the refusal for an empty specification: the flag's presence with nothing
 // to act on is a request the caller has to complete, not the flag's absence.
@@ -658,7 +758,15 @@ func ordinalSpaceOf(ordinals []int) OrdinalSpace {
 			space.Max = ordinal
 		}
 	}
-	space.Contiguous = space.Max-space.Min+1 == space.Records
+	sorted := append([]int(nil), ordinals...)
+	sort.Ints(sorted)
+	distinct := 0
+	for index, value := range sorted {
+		if index == 0 || value != sorted[index-1] {
+			distinct++
+		}
+	}
+	space.Contiguous = space.Max-space.Min+1 == distinct
 	return space
 }
 
