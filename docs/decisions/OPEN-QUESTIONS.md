@@ -3205,3 +3205,47 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   source never recorded cannot be established by `ccc`; `unestablished` is the complete answer"), and the
   operator's second consult on this increment (2026-12-03 21:47), which lists duplicate-UUID/branch-pruning
   shapes among the residuals to declare as limits rather than to keep re-siting as binding defects.
+
+## Q-0009b-05 — Pairing a UUID-less Claude call with its result
+
+- **Status:** declared omission, handed to `0009c` (settled 2026-12-04 with the owner-authorized exception
+  merge of the increment's PR; machine-review round 12, P2)
+- **Question:** `keepAll` counts a call whose `ToolUseID` is unique but refuses to link its result when the
+  enclosing message carries no attributable `SourceUUID` (`ccc/internal/ccc/binding.go:202`). The read did
+  record the tool id on both the surfaced call and result, so does this increment owe that pairing?
+- **Options:** (a) offer the pairing now on the enclosing-message UUID as today's rule does; (b) **leave it
+  unoffered in `0009b`**, declare the limit and hand it to `0009c`; (c) add a binding-side pairing
+  heuristic for records with no enclosing UUID.
+- **Default taken:** (b), on the third consult's convergence (two cross-family lanes,
+  `~/claw/tasks/2026-12-03/call-ccc-0009b/consult3/`). It is representation lag, not this increment's
+  class: after the 2026-12-03 re-cut, `keepAll` mints a `recordHandle` for **every** surfaced record, so
+  naming the holding record needs no new inference — the read recorded the id, and the handle is the bound
+  snapshot's own name — while `callOccurrence{MessageID string, Call int}` was simply never updated when
+  the handles arrived. It is not patched here because `0009c`'s own contract ("the closed unit's obligation
+  names both occurrences") breaks on `Linked: false`: a selection splitting that call from its result would
+  emit an orphan half. `0009b`'s D4 does **not** freeze `binding.go` (it freezes `targets.go`,
+  `route_shared.go`, the three non-reference writers and `main.go`), so `0009c` may carry it; (c) is the
+  abstraction-boundary failure the contract names as a re-cut, never a patch.
+- **Reversal:** `0009c` keys `callOccurrence` by the `recordHandle` the bound snapshot already mints for
+  every surfaced record (no new inference), or the carried reader exposes an authoritative occurrence
+  identity for UUID-less records; the refusal then lifts for that pair with no new binding-side rule.
+- **Settled by:** the round-12 finding, the consult's independent agreement, and the owner's exception
+  merge authorization.
+
+## Q-0009b-06 — Must the selection refusal precede verification-option errors?
+
+- **Status:** hand-off to `0009d` (settled 2026-12-04 with the owner-authorized exception merge of the
+  increment's PR; machine-review round 12, P3)
+- **Question:** on `ccc --select 0- --verify resume` with no prompt, the verification error is raised before
+  the named selection refusal (`cmd/ccc/main.go:502`, `continue.go:400`) — a user-visible check ordering.
+  Which increment fixes it?
+- **Options:** (a) fix it inside `0009b`; (b) **hand it to `0009d`**, because `0009b`'s D4 states
+  `cmd/ccc/main.go` may be touched next only by `0009d`.
+- **Default taken:** (b). The defect is CLI/core **check-order**, not a binding fact, so it belongs on the
+  presentation/verify seam the later increment owns; fixing it here would move a file this increment's D4
+  holds frozen for its successor.
+- **Reversal:** `0009d` moves the selection check ahead of `CheckVerifyOptions` on both seams and pins it
+  for the reference pair, the non-reference pairs and invalid pairs; the refusal then names the selection
+  before any verification-option error.
+- **Settled by:** the round-12 finding and the increment's frozen-file bound (D4), accepted under the
+  owner's exception merge authorization.
