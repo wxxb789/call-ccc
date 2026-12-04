@@ -224,6 +224,32 @@ const (
 // defaultMaxToolNames bounds how many distinct tool names a report spells out by default.
 const defaultMaxToolNames = 12
 
+// convertToCodexTarget is this route's conversion entry; the selection increments (0009c/0009d) lower
+// from the binding it is handed.
+func convertToCodexTarget(bound boundSource, in targetConvertInput) (convertedTarget, error) {
+	conv := bound.snapshot()
+	rollout, err := ConvertToCodexRollout(conv, CodexTargetOptions{
+		CLIVersion:   in.CLIVersion,
+		Provider:     in.Provider,
+		Now:          in.Now,
+		MaxToolNames: in.MaxToolNames,
+	})
+	if err != nil {
+		return convertedTarget{}, err
+	}
+	return convertedTarget{
+		ID:        rollout.SessionID,
+		FileName:  rollout.FileName,
+		Directory: rollout.Directory,
+		Cwd:       rollout.Cwd,
+		StartedAt: rollout.StartedAt,
+		Data:      rollout.Data,
+		Carried:   rollout.Carried,
+		Losses:    rollout.Losses,
+		Raw:       rollout,
+	}, nil
+}
+
 // ConvertToCodexRollout turns a Conversation into a Codex rollout JSONL session: a fresh identity, one
 // envelope per record, and the report of what could not be carried. It writes no file; installation is
 // the caller's step (InstallCodexRollout).
@@ -414,11 +440,11 @@ func (b *codexRolloutBuilder) sessionMeta(startedAt time.Time) {
 // this conversion's reading rather than the read's, and the report counts it (unresolved_source_parents)
 // instead of presenting the line as the source's own by right.
 func (b *codexRolloutBuilder) writeConversation(conv Conversation) {
-	inactive, unresolved := inactiveSourceRecords(conv.Messages, conv.Source.Provider)
-	b.lossUnresolvedParents = unresolved
+	line := loweredLine(conv.Messages, conv.Source.Provider)
+	b.lossUnresolvedParents = line.unresolved
 	for index, message := range conv.Messages {
 		b.messageIndex = index
-		if inactive[index] {
+		if line.inactive[index] {
 			b.lossInactiveBranch++
 			continue
 		}

@@ -1,0 +1,48 @@
+# 0009b — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# T1's cross-revision receipts (docs/evidence/0009b-probe/) are not gate tests: the before arm ran on
+#   the base revision's worktree, which no gate run checks out. The gate-runnable halves of T1 are T1a
+#   (the comparator's sensitivity) and T1b (the current conversions against the before arm's receipts).
+# The keep-all probe itself (TestZZProbe0009b) is skipped unless CCC_0009B_PROBE is set, and is
+#   evidence machinery rather than a claim, so it gets no row.
+# The engine's no-flag control (TestTheEngineLeavesARunWithoutFlagsAlone) pins that the refusal is about
+#   the flags and not the pair alone; it is a control for T7c rather than an obligation of its own. Its
+#   typed-nil arm (a `var reader *SourceReader` handed as ContinueOptions.Reader still means "build the
+#   default reader") is the control for the reader-seam spelling the interface introduced, and is
+#   exercised there rather than as an obligation.
+# D2b (the unflagged writers' line-walk is named as writer lowering, not established source truth) is
+#   carried by inspection: it is a naming-and-separation rule over the writers' pre-existing walk, whose
+#   only executable consequence is that walk's byte-identical behaviour (D1's receipts).
+# D4 (route isolation) is carried by inspection: it is a property of this increment's changed-path list,
+#   which the diff shows and no gate step executes.
+#
+rule_id	test	package	artifact
+T1a	TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities	./internal/ccc	D1 — the comparator preserves the writer's own bytes outside the minted identifier spans (a changed parent edge, a changed dangling reference, a changed stable value, a changed whitespace, member order, number literal or title-slot byte each change or refuse the form), keeps a Codex function_call_output's call_id a reference to the call's own definition (a differing dangling output reference refuses while each run's minted call and a recorded call both canonicalise), and refuses both a rerun whose references disagree with the target's and an identifier correspondence that is not one-to-one
+T1b	TestKeepAllConversionsMatchTheBeforeArmReceipts	./internal/ccc	D1 — every route's conversion matches the before arm's receipts
+T1c	TestKeepAllCanonicalisationRefusesMalformedFraming	./internal/ccc	D1 — a record line (or the OpenCode document) holding a second value, a blank line in place of a record, an unterminated final record or a null value is refused, not canonicalised as the clean transcript
+T1d	TestKeepAllSchemasCoverEveryMintedValueInTheProbe	./internal/ccc	D1 — the explicit per-route schema names every slot two conversions of one probe input mint fresh in
+T2	TestBindingEstablishesTheResolvedLineAndLeavesTheSynthesizedRowUnestablished	./internal/ccc	D2 — resolvable-DAG arm: prompt established, synthesized row unestablished
+T2b	TestBindingEstablishesARecordedCompactionBoundary	./internal/ccc	D2 — a recorded compaction boundary's identity and membership are established
+T2c	TestBindingLeavesADeferredAttachmentsMembershipUnestablished	./internal/ccc	D2 — a deferred attachment keeps its recorded identity but its membership stays unestablished
+T3	TestBindingLeavesAFallbackReadsMembershipUnestablished	./internal/ccc	D2 — fallback arm over the same projected graph
+T4	TestBindingDoesNotExtendAHeadsVerdictToJoinedTranscripts	./internal/ccc	D2 — a joined read establishes no member's membership
+T5	TestBindingCarriesNoIdentityOriginForSynthesizedRows	./internal/ccc	D2 — both indistinguishable envelope shapes stay unestablished
+T5b	TestBindingRequiresAnUnambiguousOccurrence	./internal/ccc	D2 — a uuid two records name establishes no identity, membership or call occurrence
+T6	TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses	./internal/ccc	D2 — the linked call occurrence and the recorded status, positive then negative, with the read's ambiguity permanent across a cut; a dialect this increment does not characterize keeps its records but establishes nothing
+D2-archive	TestBindingWithholdsAnArchiveReadsFacts	./internal/ccc	D2 — only the carried reader's own transcript read (Fidelity.ReadFrom "source") is characterized; an archive projection of the same session establishes no identity, membership, link or status
+D2-readFrom	TestContinueReportsTheReadsOwnProvenance	./internal/ccc	D2 — a conversion's reported provenance is the document's own fidelity statement, never the reader's success: an archive projection answered by a caller-supplied reader reports archive in agreement with its fidelity block and no source file is measured, hashed or compared, while a document stating no provenance is refused by name
+T7a	TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened	./cmd/ccc	D3/T7 — the refusal matrix over every accepted source × every target
+T7b	TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad	./cmd/ccc	D3 — a configuration that cannot load cannot mask the refusal
+T7c	TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead	./internal/ccc	D3 — the core refuses before any read, reference diagnostic names 0009d
+T7d	TestTheRouteTablePinsTheReferencePair	./internal/ccc	D3/T7 — the route table's reference-pair designation: clearing it or moving it onto another target turns this and both refusal matrices red
+T8	TestSelectionIsStatedOnBothHelpSurfaces	./cmd/ccc	T8 — both help surfaces state no selection and name 0009d
+T9	TestBindingBindsFactsToSourceOccurrencesWithoutAPositionalCache	./internal/ccc	D2c/T9 — facts bound to source occurrences; a replacement row (fresh uuid, repeated uuid), an equal-valued result in another record, a result replaced on a record a consumer was handed, the returned record's result-handle slice replaced (asserted against the minted handle captured before the overwrite), and a write through the occurrence token that record carries (the snapshot answers under the handle's own slot) all leave the read's own answers in place while the snapshot stays frozen, no panic
+T10	TestBindingRefusesReconstructedOccurrenceTokens	./internal/ccc	D2c/T10 — occurrence tokens are minted per read occurrence; a fresh token carrying the minted slot's own index, a token minted by another read, and a handle naming the last uint32 index or the first slot past the snapshot (checked without a narrowing conversion, so a 32-bit build cannot pass it through) are answered not-held for records and results alike, while the minted token beside them answers
+T10b	TestBindingDoesNotCarryFactsAcrossReads	./internal/ccc	D2c/T10 — another read's binding answers none of the first read's handles, however equal the projected records
+D2-seam	TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter	./internal/ccc	D2c — the production route boundary hands the writer the keep-all snapshot as its whole input, and the writer's surface is enough to use it: the ordered record handles are obtained through boundSource alone, each record's and each attached result's facts are read through it, a document edited after the pass cannot move the bytes, and an edit through a returned snapshot or handle set cannot move the binding
+D2-seam-entry	TestContinueWithHandsThePassProductToTheRouteWriter	./internal/ccc	D2c — the production entry (continueWith, what Continue calls) hands its route writer the pass's binding, not a raw conversation and not an unminted copy: the ordered handle set spans the read's own records and a record identity is established through the surface; a route.Convert over an unminted binding answers no handle set and turns it red
+D2-limit	TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory	./internal/ccc	D2 declared limit — the two indistinguishable reads (branch-pruned retry sibling vs siblingless transcript) answer alike; the file-level uniqueness answer's replacement condition is pinned, not assumed

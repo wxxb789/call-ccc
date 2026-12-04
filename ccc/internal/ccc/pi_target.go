@@ -413,6 +413,31 @@ type piFamilyConversion struct {
 	Shape      piFamilyShape
 }
 
+// convertToPiTarget is this route's conversion entry; the selection increment (0018) lowers from the
+// binding it is handed.
+func convertToPiTarget(bound boundSource, in targetConvertInput) (convertedTarget, error) {
+	conv := bound.snapshot()
+	session, err := ConvertToPiSession(conv, PiTargetOptions{
+		CLIVersion:   in.CLIVersion,
+		Now:          in.Now,
+		MaxToolNames: in.MaxToolNames,
+	})
+	if err != nil {
+		return convertedTarget{}, err
+	}
+	return convertedTarget{
+		ID:        session.SessionID,
+		FileName:  session.FileName,
+		Directory: session.Directory,
+		Cwd:       session.Cwd,
+		StartedAt: session.StartedAt,
+		Data:      session.Data,
+		Carried:   session.Carried,
+		Losses:    session.Losses,
+		Raw:       session,
+	}, nil
+}
+
 // ConvertToPiSession turns a Conversation into a Pi session: a fresh identity, one entry per piece of
 // evidence the target can express, and the report of what it cannot. It writes no file; installation
 // is the caller's step (InstallPiSession).

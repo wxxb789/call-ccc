@@ -1,0 +1,94 @@
+=== RUN   TestZZProbe0009b
+PROBE-CANON claude/fixture-claude: sha256=e476bb6e0543243b249c2184ab11c7e3fdae92876ef333983f98cbd847ae3e08 bytes=3978
+PROBE-CARRIED claude/fixture-claude: {Messages:5 UserMessages:2 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:0 Bytes:3978}
+PROBE-LOSS claude/fixture-claude: [malformed_source_lines=1 message_model_attribution=2 pre_compaction_history=3 tool_name_vocabulary=1 tool_result_sources=1 unresolved_source_parents=1]
+PROBE-CANON claude/fixture-codex: sha256=b49e1c27a6aacca4ed48e3540f9910ee80c0beb88a0d755239806fffa23ac28a bytes=3402
+PROBE-CARRIED claude/fixture-codex: {Messages:4 UserMessages:2 AssistantMessages:2 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:0 Bytes:3402}
+PROBE-LOSS claude/fixture-codex: [message_model_attribution=5 pre_compaction_history=2 result_record_instants=1 tool_name_vocabulary=1 tool_result_sources=1]
+PROBE-CANON claude/fixture-pi: sha256=3e70fd3fec3c61d381117d22865d75f09f35b48d058547b76d201caa37fa3506 bytes=2761
+PROBE-CARRIED claude/fixture-pi: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:0 Turns:0 Bytes:2761}
+PROBE-LOSS claude/fixture-pi: [message_model_attribution=3 tool_name_vocabulary=1 unprojected_dialogue=1 unresolved_source_parents=1]
+PROBE-CANON claude/synthetic-branching: sha256=03f261731938ea635c16952ed0f5343bc39cd29559b50387ba9b2390ce3a1513 bytes=2237
+PROBE-CARRIED claude/synthetic-branching: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:0 ToolResults:0 CompactionBoundaries:1 Turns:0 Bytes:2237}
+PROBE-LOSS claude/synthetic-branching: [pre_compaction_history=4]
+PROBE-CANON claude/synthetic-linear: sha256=71f12223b3bccac3d22881fc2821f7f77a5312170336e969ed66ac3cb1b88257 bytes=3323
+PROBE-CARRIED claude/synthetic-linear: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:2 ToolResults:2 CompactionBoundaries:0 Turns:0 Bytes:3323}
+PROBE-LOSS claude/synthetic-linear: [generated_call_ids=2 result_completion_fallbacks=2 tool_name_vocabulary=2]
+PROBE-CANON claude/synthetic-projected: sha256=9accf51b3f3d11b97bda034d35f85d44862a08d3e6261e24031ece3b6ba1ecb2 bytes=2974
+PROBE-CARRIED claude/synthetic-projected: {Messages:3 UserMessages:0 AssistantMessages:3 ToolCalls:2 ToolResults:2 CompactionBoundaries:0 Turns:0 Bytes:2974}
+PROBE-LOSS claude/synthetic-projected: [empty_tool_inputs=1 generated_call_ids=2 result_completion_fallbacks=2 tool_name_vocabulary=2 unresolved_source_parents=1]
+PROBE-CANON codex/fixture-claude: sha256=dded3fe0402b52609643f8f0c60ed8a42f2eb27e9029b0c7810cfbf4ae900a15 bytes=3133
+PROBE-CARRIED codex/fixture-claude: {Messages:5 UserMessages:2 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:2 Bytes:3133}
+PROBE-LOSS codex/fixture-claude: [malformed_source_lines=1 pre_compaction_history=3 provider_binding=1 tool_name_vocabulary=1 tool_result_sources=1 unresolved_source_parents=1]
+PROBE-CANON codex/fixture-codex: sha256=b4ce4357da671d5690512b2f1fcb34cc2e726a19ae8f05988b27a5e3f12e0d15 bytes=2594
+PROBE-CARRIED codex/fixture-codex: {Messages:4 UserMessages:2 AssistantMessages:2 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:2 Bytes:2594}
+PROBE-LOSS codex/fixture-codex: [pre_compaction_history=2 provider_binding=1 result_record_instants=1 tool_name_vocabulary=1 tool_result_sources=1]
+PROBE-CANON codex/fixture-pi: sha256=cceb7260365658b8b568c39142c5691abffa8dec3719d39ab7939657c8407fb2 bytes=2263
+PROBE-CARRIED codex/fixture-pi: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:0 Turns:1 Bytes:2263}
+PROBE-LOSS codex/fixture-pi: [provider_binding=1 tool_name_vocabulary=1 unprojected_dialogue=1 unresolved_source_parents=1]
+PROBE-CANON codex/synthetic-branching: sha256=bc117d24478a71031f80beef1d030a8696f9201c08ae4ca7d04e9eb2490c5831 bytes=1390
+PROBE-CARRIED codex/synthetic-branching: {Messages:3 UserMessages:1 AssistantMessages:2 ToolCalls:0 ToolResults:0 CompactionBoundaries:1 Turns:1 Bytes:1390}
+PROBE-LOSS codex/synthetic-branching: [inactive_branch_records=1 pre_compaction_history=3 provider_binding=1]
+PROBE-CANON codex/synthetic-linear: sha256=3b7d9f4bfee1aad5a853fdf90350192fd2244a46ca70a765bffdafe13ec5cb90 bytes=1917
+PROBE-CARRIED codex/synthetic-linear: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:2 ToolResults:0 CompactionBoundaries:0 Turns:1 Bytes:1917}
+PROBE-LOSS codex/synthetic-linear: [generated_call_ids=1 inactive_branch_records=1 provider_binding=1 tool_name_vocabulary=2 unpaired_tool_results=1]
+PROBE-CANON codex/synthetic-projected: sha256=36c451ef522903c71811efc88c17fb7a822cff94b30a83f97a786e4654ca7c2b bytes=1867
+PROBE-CARRIED codex/synthetic-projected: {Messages:3 UserMessages:0 AssistantMessages:3 ToolCalls:2 ToolResults:2 CompactionBoundaries:0 Turns:1 Bytes:1867}
+PROBE-LOSS codex/synthetic-projected: [empty_tool_inputs=1 generated_call_ids=2 provider_binding=1 result_completion_fallbacks=2 tool_name_vocabulary=2 unresolved_source_parents=1]
+PROBE-CANON omp/fixture-claude: sha256=3df5cd21f201dbb08c64cacc725243802f14accca1d510c31b299047252ea808 bytes=3633
+PROBE-CARRIED omp/fixture-claude: {Messages:6 UserMessages:2 AssistantMessages:4 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:0 Bytes:3633}
+PROBE-LOSS omp/fixture-claude: [malformed_source_lines=1 message_model_attribution=4 pre_compaction_history=4 target_model_binding=1 title_slot_written=1 tool_name_vocabulary=1 tool_result_sources=1 unrecorded_token_usage=4 unresolved_source_parents=1]
+PROBE-CANON omp/fixture-codex: sha256=ac70e2cc531166902dfdbfb443448219f09a1b9645b1bb778a19b85b70855096 bytes=3043
+PROBE-CARRIED omp/fixture-codex: {Messages:5 UserMessages:2 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:0 Bytes:3043}
+PROBE-LOSS omp/fixture-codex: [message_model_attribution=3 pre_compaction_history=3 result_record_instants=1 target_model_binding=1 title_slot_written=1 tool_name_vocabulary=1 tool_result_sources=1 unrecorded_token_usage=3]
+PROBE-CANON omp/fixture-pi: sha256=f89a34450704406b34275a7a37b3ad688cd7886114fbf9e0da6341bfa88d1525 bytes=2673
+PROBE-CARRIED omp/fixture-pi: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:0 Turns:0 Bytes:2673}
+PROBE-LOSS omp/fixture-pi: [message_model_attribution=3 target_model_binding=1 title_slot_written=1 tool_name_vocabulary=1 unprojected_dialogue=1 unrecorded_token_usage=3 unresolved_source_parents=1]
+PROBE-CANON omp/synthetic-branching: sha256=45af6e8306ddf3e5ff1a4667736102c303e41da19bbb25e1642052da9f7bdc38 bytes=2269
+PROBE-CARRIED omp/synthetic-branching: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:0 ToolResults:0 CompactionBoundaries:1 Turns:0 Bytes:2269}
+PROBE-LOSS omp/synthetic-branching: [message_model_attribution=3 pre_compaction_history=4 target_model_binding=1 title_slot_written=1 unrecorded_token_usage=3]
+PROBE-CANON omp/synthetic-linear: sha256=2f4a73b8e4dde7f603095b53817ee6ef59bd9b62afc22c86ce8ac8a4876b160c bytes=2744
+PROBE-CARRIED omp/synthetic-linear: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:2 ToolResults:2 CompactionBoundaries:0 Turns:0 Bytes:2744}
+PROBE-LOSS omp/synthetic-linear: [generated_call_ids=2 message_model_attribution=3 result_completion_fallbacks=2 target_model_binding=1 title_slot_written=1 tool_name_vocabulary=2 unrecorded_token_usage=3]
+PROBE-CANON omp/synthetic-projected: sha256=54da564a77891d7921c7defb7fcd32ad4fb00b505e6ba10ea87e7c835c4e83e5 bytes=2555
+PROBE-CARRIED omp/synthetic-projected: {Messages:3 UserMessages:0 AssistantMessages:3 ToolCalls:2 ToolResults:2 CompactionBoundaries:0 Turns:0 Bytes:2555}
+PROBE-LOSS omp/synthetic-projected: [empty_tool_inputs=1 generated_call_ids=2 message_model_attribution=3 result_completion_fallbacks=2 target_model_binding=1 title_slot_written=1 tool_name_vocabulary=2 unrecorded_token_usage=3 unresolved_source_parents=1]
+PROBE-CANON opencode/fixture-claude: sha256=e3be6b6fc1208ebb92d141b8d3b6f8203fb65ce133bff05ad8f617cdeaa7f7be bytes=2292
+PROBE-CARRIED opencode/fixture-claude: {Messages:7 UserMessages:2 AssistantMessages:4 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:2 Bytes:2292}
+PROBE-LOSS opencode/fixture-claude: [assistant_completion_instant=4 compaction_reason=1 empty_user_messages=1 malformed_source_lines=1 message_model_attribution=4 pre_compaction_history=4 target_model_binding=1 target_model_id_attribution=2 tool_name_vocabulary=1 tool_result_sources=1 unresolved_source_parents=1 usage_zeroed=1]
+PROBE-CANON opencode/fixture-codex: sha256=90d9d3e33802e5fdcdc6ecf79a83558b55f0b2f48a2f9ac99b177be573c744bb bytes=1909
+PROBE-CARRIED opencode/fixture-codex: {Messages:6 UserMessages:2 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:2 Bytes:1909}
+PROBE-LOSS opencode/fixture-codex: [assistant_completion_instant=3 compaction_reason=1 message_model_attribution=3 pre_compaction_history=3 target_model_binding=1 tool_name_vocabulary=1 tool_result_sources=1 usage_zeroed=1]
+PROBE-CANON opencode/fixture-pi: sha256=ab6a2866a3f79bb5c04b5616266c12b9c1f768cf1c76ae864b4dd9cae25bfee5 bytes=1613
+PROBE-CARRIED opencode/fixture-pi: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:0 Turns:1 Bytes:1613}
+PROBE-LOSS opencode/fixture-pi: [assistant_completion_instant=3 empty_user_messages=1 message_model_attribution=3 target_model_binding=1 tool_name_vocabulary=1 unprojected_dialogue=1 unresolved_source_parents=1 usage_zeroed=1]
+PROBE-CANON opencode/synthetic-branching: sha256=9f99bc5c78ae2726eb52133c50df3c19d2c9708124876c455f050b6d3996c9d4 bytes=1082
+PROBE-CARRIED opencode/synthetic-branching: {Messages:4 UserMessages:1 AssistantMessages:2 ToolCalls:0 ToolResults:0 CompactionBoundaries:1 Turns:1 Bytes:1082}
+PROBE-LOSS opencode/synthetic-branching: [assistant_completion_instant=2 compaction_reason=1 inactive_branch_records=1 message_model_attribution=2 pre_compaction_history=3 target_model_binding=1 target_model_id_attribution=2 usage_zeroed=1]
+PROBE-CANON opencode/synthetic-linear: sha256=5e7ab30d4c0ec382553309dad1ad13a2a46d80ec992ab6f6cd5be8a8b40644da bytes=1394
+PROBE-CARRIED opencode/synthetic-linear: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:0 Turns:1 Bytes:1394}
+PROBE-LOSS opencode/synthetic-linear: [assistant_completion_instant=3 generated_call_ids=1 inactive_branch_records=1 message_model_attribution=3 result_completion_fallbacks=1 target_model_binding=1 target_model_id_attribution=3 tool_name_vocabulary=1 unpaired_tool_calls=1 usage_zeroed=1]
+PROBE-CANON opencode/synthetic-projected: sha256=703b1ec4d039c43433ec172e57d525c2c1369267e192917e61c56c864ba74e43 bytes=1460
+PROBE-CARRIED opencode/synthetic-projected: {Messages:3 UserMessages:0 AssistantMessages:3 ToolCalls:2 ToolResults:2 CompactionBoundaries:0 Turns:0 Bytes:1460}
+PROBE-LOSS opencode/synthetic-projected: [assistant_completion_instant=3 empty_tool_inputs=1 empty_user_messages=2 generated_call_ids=1 message_model_attribution=3 result_completion_fallbacks=2 target_model_binding=1 target_model_id_attribution=3 tool_name_vocabulary=2 unresolved_source_parents=1 usage_zeroed=1]
+PROBE-CANON pi/fixture-claude: sha256=5bd2b3c9c32d537a02e2501b3ca7d917106d0cde4435fbb6c11329384854cd78 bytes=3051
+PROBE-CARRIED pi/fixture-claude: {Messages:6 UserMessages:2 AssistantMessages:4 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:0 Bytes:3051}
+PROBE-LOSS pi/fixture-claude: [malformed_source_lines=1 message_model_attribution=2 pre_compaction_history=4 tool_name_vocabulary=1 tool_result_sources=1 unrecorded_token_usage=4 unresolved_source_parents=1]
+PROBE-CANON pi/fixture-codex: sha256=e2e89977a0cc03d392ad2002de443b7a1047200aa500c13a0e279874c0a89ee3 bytes=2533
+PROBE-CARRIED pi/fixture-codex: {Messages:5 UserMessages:2 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:1 Turns:0 Bytes:2533}
+PROBE-LOSS pi/fixture-codex: [message_model_attribution=3 pre_compaction_history=3 result_record_instants=1 tool_name_vocabulary=1 tool_result_sources=1 unrecorded_token_usage=3]
+PROBE-CANON pi/fixture-pi: sha256=4ffc05df54e2afdc840b759d7780431f5e330becada44e7814a4c540d6081904 bytes=2163
+PROBE-CARRIED pi/fixture-pi: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:1 ToolResults:1 CompactionBoundaries:0 Turns:0 Bytes:2163}
+PROBE-LOSS pi/fixture-pi: [message_model_attribution=3 tool_name_vocabulary=1 unprojected_dialogue=1 unrecorded_token_usage=3 unresolved_source_parents=1]
+PROBE-CANON pi/synthetic-branching: sha256=080673f19fd7631ac03889a93b381a172bea7aaa522b7c50cb8a9254c23bc842 bytes=1693
+PROBE-CARRIED pi/synthetic-branching: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:0 ToolResults:0 CompactionBoundaries:1 Turns:0 Bytes:1693}
+PROBE-LOSS pi/synthetic-branching: [pre_compaction_history=4 unrecorded_token_usage=3]
+PROBE-CANON pi/synthetic-linear: sha256=448a3a59054b29bf8283c9b8f204d076bf52e80bee73759693080472beb04500 bytes=2168
+PROBE-CARRIED pi/synthetic-linear: {Messages:4 UserMessages:1 AssistantMessages:3 ToolCalls:2 ToolResults:2 CompactionBoundaries:0 Turns:0 Bytes:2168}
+PROBE-LOSS pi/synthetic-linear: [generated_call_ids=2 result_completion_fallbacks=2 tool_name_vocabulary=2 unrecorded_token_usage=3]
+PROBE-CANON pi/synthetic-projected: sha256=39535fb8ae2b4c1776b8ef497183c6bcb4e748f4aadaba24fdd2221fdd4cd37a bytes=1979
+PROBE-CARRIED pi/synthetic-projected: {Messages:3 UserMessages:0 AssistantMessages:3 ToolCalls:2 ToolResults:2 CompactionBoundaries:0 Turns:0 Bytes:1979}
+PROBE-LOSS pi/synthetic-projected: [empty_tool_inputs=1 generated_call_ids=2 result_completion_fallbacks=2 tool_name_vocabulary=2 unrecorded_token_usage=3 unresolved_source_parents=1]
+--- PASS: TestZZProbe0009b (0.10s)
+PASS
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.116s

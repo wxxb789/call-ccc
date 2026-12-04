@@ -3117,3 +3117,135 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** the owner's word on whether the Windows claim should be widened (it costs runner
   minutes and changes what a green Windows run proves), or an increment that lands (b) with its own
   measured run.
+
+## Q-0009b-01 — How far does the source binding's claim reach?
+
+- **Status:** settled (operator ruling 2026-12-03, on two converging cross-family consults)
+- **Question:** does the binding owe *every* cross-record fact the inherited read could be asked about —
+  finality, ownership, active-line membership — for **every** provider `agentsview` can parse, or only for
+  the source whose record semantics this increment actually characterizes?
+- **Options:** (a) universal: any parser's shape must yield a positive answer, adding a rule per dialect as
+  reviewers name them; (b) **established-only, scoped to the characterized source** — facts the read states
+  are carried, everything else is `unknown`/`unestablished` until that dialect's own route increment
+  (0018–0021) characterizes it.
+- **Default taken:** (b). The first attempt took (a) and tripped the bounded-review rule: findings
+  `3 → 7 → 7` across three rounds, the class migrating to a new parser each round (archive summary →
+  Copilot's pairing-only row → Pi's projected parent), with the fix round adding two defects of its own. Both
+  consults independently classified that as an abstraction-boundary failure and named (b) as the remedy.
+- **Reversal:** widen the contract to a named provider list, one provider per increment, each with its own
+  record-semantics characterization and its own goal file — never by adding a rule inside the shared binding.
+- **Settled by:** the consults' verdict plus the flag-acceptance question below; a later increment that needs
+  a dialect's facts must instead characterize that dialect at the read boundary.
+
+## Q-0009b-02 — What does the CLI do with the selection flags before the capability exists?
+
+- **Status:** settled (2026-12-03, PR #26 review finding #1 — the papers disagreed, so one reading had to win)
+- **Question:** the decomposition carries *"the flags are not exposed before A2-4; `--select`/
+  `--strict-selection` remain refused by name on every pair but the reference one"*, while `0009d`'s Bounds
+  say the flags **are exposed at that increment**. Does 0009b accept the flags on the reference pair under a
+  keep-all pass that filters nothing, or refuse them everywhere until 0009d?
+- **Options:** (a) accept on the reference pair and disclose the keep-all behaviour; (b) **refuse by name on
+  every pair, including the reference one**, with the reference pair's refusal naming that the capability
+  arrives with 0009d.
+- **Default taken:** (b) — the first attempt took (a) and its help text promised strict refusal the build did
+  not implement, which a reviewer filed (correctly) as a defect; and (a) leaves a caller able to install an
+  unfiltered transcript while asking for a filter. (b) makes the refusal surface total and provable, keeps
+  `cmd/ccc/main.go`'s refusal surface frozen while 0009d adds the acceptance surface its own contract names,
+  and matches 0009d's `Bounds`.
+- **Reversal:** (a) — accept on the reference pair under keep-all, with the run report itself (not only the
+  help) stating that nothing was filtered.
+- **Settled by:** this entry plus the goal file's D3/D4 and the decomposition's carried line, which were
+  aligned in the same change.
+
+## Q-0009b-03 — Which simplify findings does the apply stage apply when the named findings file is stale?
+
+- **Status:** settled (default taken by the apply stage, 2026-12-03)
+- **Question:** the apply dispatch for this increment names a findings file under its task tree
+  (`goals/0009b/simplify-findings.md`) as the accepted set, but the content written there at dispatch time
+  is the **closed first attempt's** simplify report over `20ff43f..e4c6e24` — its targets
+  (`boundLine.stepUnresolved`, `bindPairings`, a 414-line `binding.go`) do not exist at the dispatched head
+  `e9bbeb9` — while the range-matching report (`20ff43f..e9bbeb9`, the dispatch's own range) exists beside
+  it in the task directory.
+- **Options:** (a) apply the named file's set — inapplicable, its revision was closed unmerged and the code
+  it reviews is absent at the head; (b) apply the range-matching report's findings, re-derive every number
+  they move, and report the mismatch; (c) stop and ask.
+- **Default taken:** (b). The named file's eleven findings are each dispositioned in the apply stage's
+  report as inapplicable to `e9bbeb9`; the range-matching report's five findings are all default-ACCEPT
+  under the findings file's own disposition paragraph, and are applied with their evidence refreshed (the
+  record's §1/§2/§5/§6, both probe arms re-run, the line citations re-located).
+- **Reversal:** re-dispatch the apply stage against whichever findings set the operator intended; the
+  pre-stage tree is `e9bbeb9`, and the apply stage's hunks are the only uncommitted changes.
+- **Settled by:** the operator confirming the intended set and why the superseded answer was copied into
+  the findings file; either set's disposition can then be re-run.
+
+## Q-0009b-04 — Does the binding owe a source-level uniqueness answer a read cannot state?
+
+- **Status:** settled (default taken by the review-round-4 fix stage, 2026-12-03, on a measured proof)
+- **Question:** the round-3 review demands that "a UUID made unique by branch pruning" stay
+  `unestablished` — the read's branch walk supersedes a same-uuid retry sibling, so the document holds one
+  record where the source file holds two, and `keepAll`'s uniqueness count reads the document. Can the
+  binding detect that, or must it leave identity unknown where the read cannot supply an answer?
+- **Options:** (a) add a ccc-side rule that inspects the source's bytes, the dropped-sibling shape, or any
+  other out-of-read signal; (b) **answer only over the records the read surfaced** and declare a
+  file-level uniqueness answer a limit whose replacement is the carried reader exposing its entry
+  inventory (an upstream change with its own parity procedure); (c) demote every identity answer to
+  `unestablished` (which no read can avoid: a chunk merge and a lineage trim drop records too).
+- **Default taken:** (b), on the measurement that decides the options: the pruned input and a transcript
+  that never held the sibling produce **message-for-message identical reads** (asserted by
+  `TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory`), so no deterministic rule over
+  the read can separate them; (a) is the per-dialect heuristic the contract forbids and (c) would
+  contradict T2/T2b/T6 and the operator's established-only scope. The limit is written into the goal
+  file's declared-limits section, the plan's departure record and the binding's own contract text; the
+  sibling class the read *can* state (a replacement that repeats a recorded uuid, an equal-valued result in
+  another record) is closed by the record-occurrence binding and pinned by mutations.
+- **Reversal:** land the upstream read that exposes the read's entry inventory (or any authoritative
+  per-uuid occurrence count); the pinned pair then flips exactly as its replacement condition states —
+  the pruned arm's identity becomes `unestablished` while the other arm keeps it.
+- **Settled by:** the round-3 finding's own measurement, the contract's declared-limit doctrine ("facts the
+  source never recorded cannot be established by `ccc`; `unestablished` is the complete answer"), and the
+  operator's second consult on this increment (2026-12-03 21:47), which lists duplicate-UUID/branch-pruning
+  shapes among the residuals to declare as limits rather than to keep re-siting as binding defects.
+
+## Q-0009b-05 — Pairing a UUID-less Claude call with its result
+
+- **Status:** declared omission, handed to `0009c` (settled 2026-12-04 with the owner-authorized exception
+  merge of the increment's PR; machine-review round 12, P2)
+- **Question:** `keepAll` counts a call whose `ToolUseID` is unique but refuses to link its result when the
+  enclosing message carries no attributable `SourceUUID` (`ccc/internal/ccc/binding.go:202`). The read did
+  record the tool id on both the surfaced call and result, so does this increment owe that pairing?
+- **Options:** (a) offer the pairing now on the enclosing-message UUID as today's rule does; (b) **leave it
+  unoffered in `0009b`**, declare the limit and hand it to `0009c`; (c) add a binding-side pairing
+  heuristic for records with no enclosing UUID.
+- **Default taken:** (b), on the third consult's convergence (two cross-family lanes,
+  `~/claw/tasks/2026-12-03/call-ccc-0009b/consult3/`). It is representation lag, not this increment's
+  class: after the 2026-12-03 re-cut, `keepAll` mints a `recordHandle` for **every** surfaced record, so
+  naming the holding record needs no new inference — the read recorded the id, and the handle is the bound
+  snapshot's own name — while `callOccurrence{MessageID string, Call int}` was simply never updated when
+  the handles arrived. It is not patched here because `0009c`'s own contract ("the closed unit's obligation
+  names both occurrences") breaks on `Linked: false`: a selection splitting that call from its result would
+  emit an orphan half. `0009b`'s D4 does **not** freeze `binding.go` (it freezes `targets.go`,
+  `route_shared.go`, the three non-reference writers and `main.go`), so `0009c` may carry it; (c) is the
+  abstraction-boundary failure the contract names as a re-cut, never a patch.
+- **Reversal:** `0009c` keys `callOccurrence` by the `recordHandle` the bound snapshot already mints for
+  every surfaced record (no new inference), or the carried reader exposes an authoritative occurrence
+  identity for UUID-less records; the refusal then lifts for that pair with no new binding-side rule.
+- **Settled by:** the round-12 finding, the consult's independent agreement, and the owner's exception
+  merge authorization.
+
+## Q-0009b-06 — Must the selection refusal precede verification-option errors?
+
+- **Status:** hand-off to `0009d` (settled 2026-12-04 with the owner-authorized exception merge of the
+  increment's PR; machine-review round 12, P3)
+- **Question:** on `ccc --select 0- --verify resume` with no prompt, the verification error is raised before
+  the named selection refusal (`cmd/ccc/main.go:502`, `continue.go:400`) — a user-visible check ordering.
+  Which increment fixes it?
+- **Options:** (a) fix it inside `0009b`; (b) **hand it to `0009d`**, because `0009b`'s D4 states
+  `cmd/ccc/main.go` may be touched next only by `0009d`.
+- **Default taken:** (b). The defect is CLI/core **check-order**, not a binding fact, so it belongs on the
+  presentation/verify seam the later increment owns; fixing it here would move a file this increment's D4
+  holds frozen for its successor.
+- **Reversal:** `0009d` moves the selection check ahead of `CheckVerifyOptions` on both seams and pins it
+  for the reference pair, the non-reference pairs and invalid pairs; the refusal then names the selection
+  before any verification-option error.
+- **Settled by:** the round-12 finding and the increment's frozen-file bound (D4), accepted under the
+  owner's exception merge authorization.

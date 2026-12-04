@@ -158,6 +158,11 @@ type Message struct {
 	IsSystem          bool `json:"is_system,omitempty"`
 	IsSidechain       bool `json:"is_sidechain,omitempty"`
 	IsCompactBoundary bool `json:"is_compact_boundary,omitempty"`
+	// SourceSubtype is the reader's own record classification (parser.ParsedMessage.SourceSubtype), as
+	// the read wrote it down: empty where the provider records none. The binding asks it to tell the
+	// rows a reader repackaged (a Claude IDE-context envelope) from the source's own records, and a
+	// target writer may carry a classification its format has a seat for.
+	SourceSubtype string `json:"source_subtype,omitempty"`
 	// SourceUUID is the provider's own identity for this record and SourceParentUUID the record it
 	// hangs off, both empty where the provider records neither (a Codex rollout has no per-message
 	// identity). They are the read's own answer about the source's structure, not a second parse: a
@@ -215,6 +220,26 @@ type Conversation struct {
 	Source   SourceIdentity `json:"source"`
 	Messages []Message      `json:"messages"`
 	Fidelity Fidelity       `json:"fidelity"`
+	// Branch is what the reader itself answered about the source's branch, where the read path states
+	// it at all (reader.go's conversationFromParse): the branch selection the reader performed, and
+	// whether it joined several transcripts into one session. Nil is "the read path states neither"
+	// (an archive read of stored rows), which is not "the branch is unresolved": nothing is claimed
+	// either way. The binding (binding.go) is its one consumer; a writer reads the binding, never this.
+	Branch *BranchRead `json:"branch,omitempty"`
+}
+
+// BranchRead is what the reader itself answered about the source's own line. Neither fact is visible in
+// the projected messages -- two transcripts with the same projected graph can be read one as a resolved
+// branch and one as a linear fallback -- which is why they travel beside them rather than being
+// re-derived downstream.
+type BranchRead struct {
+	// Resolved says the reader resolved the branch the source's named parent links select (the
+	// inherited Claude reader's DAG walk), rather than falling back to the source's file order
+	// (parseLinear).
+	Resolved bool `json:"resolved"`
+	// Joined says the read appended companion transcripts of one sub-agent session. The head's verdict
+	// is then no verdict for the appended members, so a joined read establishes no membership at all.
+	Joined bool `json:"joined,omitempty"`
 }
 
 // fidelityWarnings names what the provider itself said about the completeness of one read, in the words

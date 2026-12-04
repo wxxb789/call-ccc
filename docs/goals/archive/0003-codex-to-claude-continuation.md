@@ -1,6 +1,6 @@
 # 0003 — Continue a Codex session in Claude Code
 
-**Status:** Ready  
+**Status:** Accepted: merged onto `main` as `18d50b2`; archived  
 **Prerequisite:** [0002 — Continue a Claude Code session in Codex](0002-claude-to-codex-continuation.md).
 
 ## Intended advance

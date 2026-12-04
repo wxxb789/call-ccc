@@ -2,7 +2,7 @@
 #
 # One row per clause of this increment that a gate-runnable Go test discharges, in the increment's own id
 # spaces:
-#   D1–D5   the goal's five `Done when` clauses, in order (docs/goals/0009a-native-oracle.md);
+#   D1–D5   the goal's five `Done when` clauses, in order (docs/goals/archive/0009a-native-oracle.md);
 #   B1–B2   the goal's two `Bounds` clauses, in order.
 #
 # scripts/obligation-citations.py is the arbiter: the `citations` step re-runs the rows of every manifest

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -995,6 +996,95 @@ func TestContinueFallsBackToTheArchiveWhenTheSourceCannotBeRead(t *testing.T) {
 			t.Errorf("the archive's ambiguity is also reported as absence: %v", err)
 		}
 	})
+}
+
+// fixedCoreReads answers one fixed conversation for every reference: the shape a caller-supplied reader
+// has when it adapts a store of its own (an adapter around Archive.Read answers the projection whose
+// fidelity states the archive).
+type fixedCoreReads struct{ conversation Conversation }
+
+func (r fixedCoreReads) Read(context.Context, Ref) (Conversation, error) {
+	return r.conversation, nil
+}
+
+// TestContinueReportsTheReadsOwnProvenance pins the read->report boundary against a caller-supplied
+// reader: what a conversion reports as its provenance is the document's own fidelity statement, never
+// the reader's success. A reader that answers an archive projection -- the shape an adapter around
+// Archive.Read has -- names a file the run never opened as the projection's own path; the report must
+// say "archive" in agreement with its fidelity block, and the boundary and the source comparison must
+// not measure, hash or compare that file. A document that states no provenance is refused by name
+// rather than presented as one of the two this build reports.
+func TestContinueReportsTheReadsOwnProvenance(t *testing.T) {
+	projection := readFixtureConversation(t, claudeFixtureRef)
+	projection.Fidelity.ReadFrom = archiveRead
+	planted := filepath.Join(t.TempDir(), "not-the-source.jsonl")
+	if err := os.WriteFile(planted, []byte("this file is not the conversation's transcript\n"), 0o600); err != nil {
+		t.Fatalf("planting the file the projection names: %v", err)
+	}
+	projection.Source.SourcePath = planted
+
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       fixtureConfig(t),
+		Reader:       fixedCoreReads{conversation: projection},
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		Verify:       VerifyNone,
+	})
+	if err != nil {
+		t.Fatalf("continuing from a reader that answered an archive projection: %v", err)
+	}
+	if result.Conversion.ReadFrom != archiveRead || result.Conversion.SourceFidelity.ReadFrom != archiveRead {
+		t.Errorf("the report's provenance = %q beside fidelity %q, want both to state the archive",
+			result.Conversion.ReadFrom, result.Conversion.SourceFidelity.ReadFrom)
+	}
+	if result.Source == nil || result.Source.Boundary == nil {
+		t.Fatalf("the report carries no source boundary block: %+v", result.Source)
+	}
+	if result.Source.Boundary.State != SourceBoundaryNotTaken {
+		t.Errorf("the boundary = %+v, want it not taken: no source file was open under this read",
+			result.Source.Boundary)
+	}
+	if result.Source.Boundary.Path != "" || result.Source.Boundary.SHA256 != "" || result.Source.Boundary.Bytes != 0 {
+		t.Errorf("the boundary measured a file the read never opened: %+v", result.Source.Boundary)
+	}
+	if result.Installation.SourceCheckState != SourceCheckNotVerified {
+		t.Errorf("installation = %+v, want a source comparison that did not run", result.Installation)
+	}
+
+	unstated := readFixtureConversation(t, claudeFixtureRef)
+	unstated.Fidelity.ReadFrom = ""
+	if _, err := Continue(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       fixtureConfig(t),
+		Reader:       fixedCoreReads{conversation: unstated},
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		Verify:       VerifyNone,
+	}); err == nil {
+		t.Fatalf("a document whose fidelity states no provenance converted")
+	} else if !strings.Contains(err.Error(), "provenance") {
+		t.Errorf("the refusal %q does not name the document's provenance as the reason", err)
+	}
+
+	padded := readFixtureConversation(t, claudeFixtureRef)
+	padded.Fidelity.ReadFrom = " source "
+	if _, err := Continue(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       fixtureConfig(t),
+		Reader:       fixedCoreReads{conversation: padded},
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		Verify:       VerifyNone,
+	}); err == nil {
+		t.Fatalf("a document whose fidelity pads its provenance converted: the classification must " +
+			"read the fidelity exactly, as the binding and the boundary checks do")
+	} else if !strings.Contains(err.Error(), "provenance") {
+		t.Errorf("the refusal %q does not name the document's provenance as the reason", err)
+	}
 }
 
 // TestContinueReportsTheArchivesAmbiguityInsteadOfAbsence pins which failure a conversion reports when
@@ -2492,4 +2582,163 @@ func TestContinueDisclosesARetryableRead(t *testing.T) {
 		strings.TrimSpace(loss.Detail) == "" {
 		t.Errorf("source_needs_retry = %+v, want a zero count that still says what the category is", loss)
 	}
+}
+
+// TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter pins the production route boundary: the
+// conversion entry continueWith calls must hand the writer the binding materialised over the document
+// the read returned, and everything a writer can ask that binding -- the ordered record handles, a
+// record's identity and membership, and the facts of the results attached to a record -- is reachable
+// through the boundSource surface alone, never by naming the concrete binding. The instrumented route
+// edits the read's own document *after* the pass and before the real writer runs; identical bytes still
+// come out, which is what separates a writer consuming the pass's frozen snapshot from one writing the
+// caller's mutable copy. Substituting an unminted binding for the pass's product answers no handle and
+// turns this red, and dropping the freeze (sharing the read's slices with the snapshot) turns the byte
+// comparison red too.
+func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
+	files := craftedClaudeDagFiles()
+	transcript := files["-work-project/"+craftedClaudeSession+".jsonl"]
+	files["-work-project/"+craftedClaudeSession+".jsonl"] = transcript + craftedClaudeToolCallEntry() + craftedClaudeToolResultEntry()
+	conversation := readCraftedClaude(t, craftedClaudeSession, files)
+	pristine := readCraftedClaude(t, craftedClaudeSession, files)
+	if !reflect.DeepEqual(conversation.Messages, pristine.Messages) {
+		t.Fatalf("the two reads of one crafted transcript differ: %+v vs %+v",
+			conversation.Messages, pristine.Messages)
+	}
+	route := codexRoute()
+	control, err := convertWithBinding(route, pristine, targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)})
+	if err != nil {
+		t.Fatalf("converting the pristine read: %v", err)
+	}
+	inner := route.Convert
+	var handed boundSource
+	route.Convert = func(bound boundSource, in targetConvertInput) (convertedTarget, error) {
+		handed = bound
+		conversation.Messages[1].Content = "an edit after the keep-all pass"
+		conversation.Messages[1].Dialogue = "an edit after the keep-all pass"
+		return inner(bound, in)
+	}
+	target, err := convertWithBinding(route, conversation, targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)})
+	if err != nil {
+		t.Fatalf("converting through the production route boundary: %v", err)
+	}
+	if len(target.Data) == 0 {
+		t.Fatal("the boundary wrote no target bytes")
+	}
+	// Two conversions mint fresh identities, so equality is structural: both directions of the
+	// comparator pair the same slots and assign the same aliases, and equal forms mean the edited arm
+	// wrote the read's own record. A writer reading the caller's mutable document would carry the edit
+	// and turn the forms apart -- or, the two runs' bytes then differing outside the minted identifiers,
+	// make the comparison refuse; either is the writer having moved.
+	editedForm, editedErr := keepAllCanonicalForm(TargetCodex, target.Data, control.Data)
+	controlForm, controlErr := keepAllCanonicalForm(TargetCodex, control.Data, target.Data)
+	if editedErr != nil || controlErr != nil || editedForm != controlForm {
+		t.Errorf("the writer's bytes moved with the read's own document after the pass: the writer did "+
+			"not lower from the keep-all snapshot (%s vs %s; %v; %v)", editedForm, controlForm, editedErr, controlErr)
+	}
+	if handed == nil {
+		t.Fatal("the production route boundary handed the writer no binding")
+	}
+	handles := handed.recordHandles()
+	if len(handles) != len(pristine.Messages) {
+		t.Fatalf("the writer's handle set holds %d record(s) for the read's %d message(s)",
+			len(handles), len(pristine.Messages))
+	}
+	var results int
+	for index, handle := range handles {
+		record, held := handed.record(handle)
+		if !held {
+			t.Fatalf("the writer's own handle for record %d answers not-held", index)
+		}
+		if !reflect.DeepEqual(record.message, pristine.Messages[index]) {
+			t.Fatalf("the handle set is not the read's own order: handle %d answers %+v, want %+v",
+				index, record.message, pristine.Messages[index])
+		}
+		for _, result := range record.results {
+			results++
+			facts, held := handed.result(result)
+			if !held {
+				t.Fatalf("the writer's own handle for a result of record %d answers not-held", index)
+			}
+			if !facts.Linked || facts.Call != (callOccurrence{MessageID: craftedClaudeToolCallUUID, Call: 0}) {
+				t.Errorf("the result of record %d links to %+v (linked %v), want the recorded call "+
+					"occurrence", index, facts.Call, facts.Linked)
+			}
+			if !facts.Stated || facts.Status != "errored" {
+				t.Errorf("the result of record %d states (%q, %v), want the recorded status",
+					index, facts.Status, facts.Stated)
+			}
+		}
+	}
+	if results == 0 {
+		t.Fatal("the seam document holds no result occurrence, so the walk proves nothing about result facts")
+	}
+	prompt := handles[1]
+	if id, established := handed.occurrenceIdentity(prompt); !established || id != craftedClaudeEnvelopeUUID {
+		t.Errorf("the handed snapshot answers the prompt's identity as (%q, %v), want %q established",
+			id, established, craftedClaudeEnvelopeUUID)
+	}
+	if onLine, established := handed.onSourceLine(prompt); !established || !onLine {
+		t.Errorf("the handed snapshot answers the prompt's membership as (%v, %v), want it established "+
+			"on the selected line", onLine, established)
+	}
+	minted := handles[0]
+	handles[0] = recordHandle{}
+	if fresh := handed.recordHandles(); len(fresh) != len(pristine.Messages) || fresh[0] != minted {
+		t.Errorf("a consumer editing the handle set moved the binding's own: %+v", fresh)
+	}
+	handles[0] = minted
+	snapshot := handed.snapshot()
+	if !reflect.DeepEqual(snapshot.Messages, pristine.Messages) {
+		t.Fatalf("the writer's snapshot is not the read's own document:\n%+v\nwant\n%+v",
+			snapshot.Messages, pristine.Messages)
+	}
+	snapshot.Messages[1].SourceUUID = "an-edit-through-the-snapshot"
+	if again := handed.snapshot(); !reflect.DeepEqual(again.Messages, pristine.Messages) {
+		t.Errorf("a consumer editing the snapshot moved the binding's own record:\n%+v\nwant\n%+v",
+			again.Messages, pristine.Messages)
+	}
+}
+
+// TestContinueWithHandsThePassProductToTheRouteWriter pins the production entry's own crossing: the
+// function Continue calls (continueWith) must hand its route writer the binding the keep-all pass
+// materialised over the document the read returned -- not a raw conversation and not an unminted copy
+// of one. The seam test pins convertWithBinding in isolation; this arm pins that the production entry
+// goes through it, so a route.Convert call standing in its place answers no handle set and turns this
+// red.
+func TestContinueWithHandsThePassProductToTheRouteWriter(t *testing.T) {
+	cfg := fixtureConfig(t)
+	read := readFixtureConversation(t, claudeFixtureRef)
+	route := codexRoute()
+	inner := route.Convert
+	var handed boundSource
+	route.Convert = func(bound boundSource, in targetConvertInput) (convertedTarget, error) {
+		handed = bound
+		return inner(bound, in)
+	}
+	_, err := continueWith(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       cfg,
+		Reader:       NewSourceReader(cfg),
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		Verify:       VerifyNone,
+	}, route, VerifyNone)
+	if err != nil {
+		t.Fatalf("continuing through the production entry: %v", err)
+	}
+	if handed == nil {
+		t.Fatal("the production entry handed its route writer no binding")
+	}
+	handles := handed.recordHandles()
+	if len(handles) != len(read.Messages) {
+		t.Fatalf("the production entry handed its writer %d record handle(s) for the read's %d message(s)",
+			len(handles), len(read.Messages))
+	}
+	for _, handle := range handles {
+		if id, established := handed.occurrenceIdentity(handle); established && id != "" {
+			return
+		}
+	}
+	t.Fatal("the production entry's binding established no record identity")
 }

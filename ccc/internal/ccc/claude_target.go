@@ -136,6 +136,31 @@ type ClaudeTranscript struct {
 	Losses     []Loss       `json:"losses"`
 }
 
+// convertToClaudeTarget is this route's conversion entry; the selection increments (0009c/0009d) lower
+// from the binding it is handed.
+func convertToClaudeTarget(bound boundSource, in targetConvertInput) (convertedTarget, error) {
+	conv := bound.snapshot()
+	transcript, err := ConvertToClaudeTranscript(conv, ClaudeTargetOptions{
+		CLIVersion:   in.CLIVersion,
+		Now:          in.Now,
+		MaxToolNames: in.MaxToolNames,
+	})
+	if err != nil {
+		return convertedTarget{}, err
+	}
+	return convertedTarget{
+		ID:        transcript.SessionID,
+		FileName:  transcript.FileName,
+		Directory: transcript.Directory,
+		Cwd:       transcript.Cwd,
+		StartedAt: transcript.StartedAt,
+		Data:      transcript.Data,
+		Carried:   transcript.Carried,
+		Losses:    transcript.Losses,
+		Raw:       transcript,
+	}, nil
+}
+
 // ConvertToClaudeTranscript turns a Conversation into a Claude Code transcript: a fresh identity, one
 // record per piece of evidence the target can express, and the report of what it cannot. It writes no
 // file; installation is the caller's step (InstallClaudeTranscript).

@@ -95,6 +95,14 @@ continuation options:
   --to NAME          target harness to write (codex, claude, pi, omp, opencode)
   --json             write the result as one JSON object on stdout (diagnostics stay on stderr)
   --dry-run          convert and verify without writing anything into the target's data directory
+  --select SPEC      no selection is performed by this build: the flag is refused by name on every
+                     pair, the reference pair included, before the source is opened, and the capability
+                     arrives with goal 0009d (selection and closure) on claude:… --to codex. SPEC would
+                     name the ordinal values the read supplied, as regions like 0-5,9,12-; this build
+                     accepts nothing and filters nothing.
+  --strict-selection the strict arm of a selection, refused with --select by name on every pair; this
+                     build accepts nothing and filters nothing, and the capability arrives with the same
+                     goal 0009d.
   --target-home DIR  that harness's data directory (codex: $CODEX_HOME, else ~/.codex; claude:
                      $CLAUDE_CONFIG_DIR, else ~/.claude; pi: $PI_CODING_AGENT_DIR, else ~/.pi/agent;
                      omp: $PI_CODING_AGENT_DIR, else ~/.omp/agent; opencode: $XDG_DATA_HOME/opencode,
@@ -351,7 +359,7 @@ func splitFlags(args []string) (optionArgs, operands []string, err error) {
 // misspelled option is refused by the flag set instead of swallowing the reference.
 func takesValue(name string) bool {
 	switch name {
-	case "data-dir", "to", "target-home", "target-binary", "verify", "resume-prompt":
+	case "data-dir", "to", "select", "target-home", "target-binary", "verify", "resume-prompt":
 		return true
 	default:
 		return false
@@ -437,17 +445,24 @@ func writeHuman(out io.Writer, inspection ccc.Inspection) {
 	writeCarried(out)
 }
 
-// continueUsage is the one-line usage `ccc continue` prints for `-h`, for a usage error and for a
-// missing operand.
+// continueUsage is the usage `ccc continue` prints for `-h`, for a usage error and for a missing
+// operand.
 const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode [--json] [--dry-run]\n" +
+	"                         [--select SPEC] [--strict-selection]\n" +
 	"                         [--target-home DIR] [--target-binary PATH] [--data-dir DIR]\n" +
-	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n"
+	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n" +
+	"                         (no selection is performed by this build: --select and --strict-selection are\n" +
+	"                         refused by name on every pair, the reference pair included, before the source is\n" +
+	"                         opened, and the capability arrives with goal 0009d on claude:… --to codex; this\n" +
+	"                         build accepts nothing and filters nothing)\n"
 
 func runContinue(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("continue", flag.ContinueOnError)
 	asJSON := flags.Bool("json", false, "write the result as JSON")
 	dryRun := flags.Bool("dry-run", false, "convert without installing")
 	target := flags.String("to", "", "target harness to write")
+	selectFlag := flags.String("select", "", "ordinal regions a selection will name (refused by this build)")
+	strictSelection := flags.Bool("strict-selection", false, "the strict arm of a selection (refused by this build)")
 	targetHome := flags.String("target-home", "", "the target harness's data directory")
 	targetBinary := flags.String("target-binary", "", "the target harness's executable")
 	dataDir := flags.String("data-dir", "", "data directory whose sessions.db is consulted")
@@ -461,6 +476,17 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, continueUsage)
 		return exitUsage
 	}
+	// The flags' presence is tracked separately from their values, so an empty or false spelling is
+	// answered as the flag's presence rather than read as its absence.
+	selectionSupplied, strictSupplied := false, false
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "select":
+			selectionSupplied = true
+		case "strict-selection":
+			strictSupplied = true
+		}
+	})
 	if strings.TrimSpace(*target) == "" {
 		fmt.Fprint(stderr, continueUsage)
 		fmt.Fprintf(stderr, "ccc: --to names the target harness (%s)\n", strings.Join(ccc.Targets(), ", "))
@@ -483,25 +509,41 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	cfg, err := readConfiguration(*dataDir)
-	if err != nil {
-		fmt.Fprintf(stderr, "ccc: %v\n", err)
-		return exitFailure
-	}
-
-	result, err := continueRun(context.Background(), ccc.ContinueOptions{
+	options := ccc.ContinueOptions{
 		Ref:          ref,
 		Target:       *target,
-		Config:       cfg,
-		Reader:       ccc.NewSourceReader(cfg),
-		ArchivePath:  cfg.DBPath,
 		TargetHome:   *targetHome,
 		TargetBinary: *targetBinary,
 		DryRun:       *dryRun,
 		Verify:       *verify,
 		ResumePrompt: *resumePrompt,
 		Stderr:       stderr,
-	})
+	}
+	if selectionSupplied {
+		options.Selection = selectFlag
+	}
+	if strictSupplied {
+		options.StrictSelection = strictSelection
+	}
+	// The selection request is refused before the configuration is loaded: a configuration that cannot
+	// be read must not mask the named refusal of a command line this build would not run (the core asks
+	// the same question again, identically, before it resolves a home or opens anything).
+	if err := ccc.CheckSelectionRequest(options); err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		if ccc.IsSelectionRefusal(err) {
+			return exitUsage
+		}
+		return exitFailure
+	}
+
+	cfg, err := readConfiguration(*dataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		return exitFailure
+	}
+	options.Config, options.Reader, options.ArchivePath = cfg, newContinueReader(cfg), cfg.DBPath
+
+	result, err := continueRun(context.Background(), options)
 	if err != nil {
 		// A run that failed after the conversion is not a run without an answer: the report it came back
 		// with carries what completed — once the session is published, the identity it can be resumed by
@@ -544,6 +586,11 @@ func writesTarget(target string) bool {
 // beside a report still writes the report, and still fails the run), and the default is the real
 // conversion.
 var continueRun = ccc.Continue
+
+// newContinueReader builds the reader a continue run reads sources through. It is a package-level seam
+// so a case can observe that a refused command line opens no source (the selection refusal's
+// zero-reader-call assertion); the default is the real reader.
+var newContinueReader = func(cfg config.Config) ccc.SourceReads { return ccc.NewSourceReader(cfg) }
 
 // writeContinueReport writes one conversion report in the shape the caller asked for, and answers whether
 // it was written.

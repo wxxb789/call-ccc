@@ -767,10 +767,22 @@ func conversationFromParse(
 			}
 		}
 	}
+	// The reader's own answers about the source's line travel with the document where it states them:
+	// the branch verdict (the Claude reader's DAG walk against its parseLinear fallback) and whether it
+	// joined several transcripts of one sub-agent session into this read. The binding is their one
+	// consumer; the projected messages cannot show either (binding.go).
+	var branch *BranchRead
+	if session.ClaudeLinearParse != nil {
+		branch = &BranchRead{
+			Resolved: !*session.ClaudeLinearParse,
+			Joined:   len(session.ClaudeSubagentSources) > 1,
+		}
+	}
 	return Conversation{
 		Source:   identity,
 		Messages: messages,
 		Fidelity: fidelity,
+		Branch:   branch,
 	}
 }
 
@@ -788,6 +800,7 @@ func messageFromParsed(parsed parser.ParsedMessage, rendersThinkingTrace bool) M
 		IsSystem:          parsed.IsSystem,
 		IsSidechain:       parsed.IsSidechain,
 		IsCompactBoundary: parsed.IsCompactBoundary,
+		SourceSubtype:     parsed.SourceSubtype,
 		// The reader that produced Content renders this record's own trace into it (`[Thinking]…[/Thinking]`,
 		// a block no dialogue projection covers), and the flag is the read's own answer that Content is not
 		// this record's text: where the read answered no projection, such a record's dialogue is not

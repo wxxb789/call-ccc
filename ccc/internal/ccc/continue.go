@@ -205,6 +205,17 @@ func CheckVerifyOptions(verify, resumePrompt string) error {
 	return nil
 }
 
+// SourceReads is the reading a continue run needs from a source reader: one recorded session by its
+// reference. *SourceReader is this build's implementation; the interface exists so a caller can hand in
+// a reader that observes whether a run read anything at all -- the selection refusal's zero-reader-call
+// assertion is made through one. Where the reader also carries answers this build's own reader can give
+// (the configuration it was built with, a provider's line-record declaration), they are asked through a
+// type assertion, and a reader that carries neither is read conservatively rather than answered by a
+// guess.
+type SourceReads interface {
+	Read(ctx context.Context, ref Ref) (Conversation, error)
+}
+
 // ContinueOptions configures one conversion: what to read, where to write it, and how far to verify.
 type ContinueOptions struct {
 	// Ref identifies the source session, exactly as Inspect does.
@@ -217,10 +228,18 @@ type ContinueOptions struct {
 	// Config supplies the provider roots and enabled agents, as in InspectOptions.
 	Config config.Config
 	// Reader, when set, is used instead of building one from Config.
-	Reader *SourceReader
+	Reader SourceReads
 	// ArchivePath is an AgentsView archive consulted when the source session is not readable from its
 	// own file. Empty means "source only".
 	ArchivePath string
+
+	// Selection and StrictSelection carry the `--select`/`--strict-selection` request: a non-nil field is
+	// the flag's presence, whatever value it holds (an empty or false spelling is still the caller
+	// asking). This build performs no selection and refuses every request by name before anything is
+	// read (selection_gate.go); the capability arrives with goal 0009d. Both fields exist so the refusal
+	// is the core's own and a request handed to the engine cannot be silently ignored.
+	Selection       *string
+	StrictSelection *bool
 
 	// TargetHome is the target harness's data directory. Empty means "resolve it from the environment,
 	// the way the target's own route resolves it": $CODEX_HOME, else ~/.codex for Codex;
@@ -381,11 +400,24 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 	if err := CheckVerifyOptions(opts.Verify, opts.ResumePrompt); err != nil {
 		return ContinueResult{}, err
 	}
+	// A selection request is refused by name before anything is opened, and before the home is resolved
+	// (selection_gate.go): the refusal is the core's own, not the CLI's.
+	if err := CheckSelectionRequest(opts); err != nil {
+		return ContinueResult{}, err
+	}
 	level := strings.ToLower(strings.TrimSpace(opts.Verify))
 	if level == "" {
 		level = VerifyLoad
 	}
 	return continueWith(ctx, opts, route, level)
+}
+
+// convertWithBinding runs the keep-all pass (binding.go) over the document the read returned and hands
+// its product to the route's conversion entry: it is the production route boundary every conversion
+// crosses between the read and its writer, and the pass's frozen snapshot is the writer's whole input --
+// the writer receives the binding and no other copy of the document.
+func convertWithBinding(route targetRoute, conversation Conversation, in targetConvertInput) (convertedTarget, error) {
+	return route.Convert(keepAll(conversation), in)
 }
 
 // continueWith runs one conversion along a target's route.
@@ -480,7 +512,10 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		facts.CLIVersionSource = "writer-pin"
 	}
 
-	session, err := route.Convert(conversation, targetConvertInput{
+	// The keep-all pass every conversion runs between the read and its writer (binding.go): it keeps
+	// every record and materialises the read's established cross-record facts once, which the route's
+	// conversion entry receives beside the document. The writer's bytes are the unflagged ones (D1).
+	session, err := convertWithBinding(route, conversation, targetConvertInput{
 		CLIVersion:     facts.CLIVersion,
 		Provider:       facts.ModelProvider,
 		Model:          facts.Model,
@@ -873,12 +908,16 @@ func reportAfterFailure(
 
 // resolveContinueConfig answers the configuration and reader a conversion reads with, the same way
 // Inspect does: a caller-supplied reader's own configuration wins over the caller's zero value.
-func resolveContinueConfig(opts ContinueOptions) (config.Config, *SourceReader, error) {
+func resolveContinueConfig(opts ContinueOptions) (config.Config, SourceReads, error) {
 	cfg := opts.Config
-	reader := opts.Reader
+	reader := resetReader(opts.Reader)
 	switch {
 	case cfg.AgentDirs == nil && reader != nil:
-		cfg = reader.cfg
+		if concrete, ok := reader.(*SourceReader); ok {
+			cfg = concrete.cfg
+			break
+		}
+		fallthrough
 	case cfg.AgentDirs == nil:
 		loaded, err := config.LoadReadOnly()
 		if err != nil {
@@ -892,10 +931,31 @@ func resolveContinueConfig(opts ContinueOptions) (config.Config, *SourceReader, 
 	return cfg, reader, nil
 }
 
+// resetReader answers the reader a caller handed with the one spelling a zero *SourceReader has: while
+// ContinueOptions.Reader was a *SourceReader, a typed-nil pointer meant "unset" and the engine built
+// the default reader, so an interface holding that pointer must not be read as a reader that panics on
+// first use -- and a reader exercise asserts on *SourceReader (sourceRecordsAreLines) must not
+// dereference it.
+func resetReader(reader SourceReads) SourceReads {
+	if concrete, ok := reader.(*SourceReader); ok && concrete == nil {
+		return nil
+	}
+	return reader
+}
+
 // readForConversion reads the source session, falling back to an archive when the source side cannot
 // answer a reference an archive holds. The fallback is what makes a conversion possible for a session
 // whose file is gone, and it is reported: an archive read is a projection, and its fidelity block says
 // what it could not show.
+//
+// The provenance a successful read is reported under is the document's own fidelity statement, never
+// the reader's success: a caller-supplied reader's answer is classified by what it says it read (an
+// adapter around Archive.Read returns a document whose fidelity states the archive), so the report
+// cannot label an archive projection a native source read and the boundary pass cannot measure a file
+// the run never opened. The classification is exact -- the same comparison the binding and the boundary
+// checks make -- so a padded spelling is neither of the two provenances this build reports and stops the
+// run by name, rather than being read here as a source read that the binding then withholds every fact
+// of.
 //
 // Which failure a caller sees is decided by the archive, not by the source: the source's own error is
 // answered only when the archive holds no match for the reference (the two sides then say the same
@@ -903,11 +963,20 @@ func resolveContinueConfig(opts ContinueOptions) (config.Config, *SourceReader, 
 // could not complete, a query that failed -- is reported as that, because "the source session was not
 // found" would hide the very candidates a caller needs to name the session.
 func readForConversion(
-	ctx context.Context, reader *SourceReader, cfg config.Config, ref Ref, archivePath string,
+	ctx context.Context, reader SourceReads, cfg config.Config, ref Ref, archivePath string,
 ) (Conversation, string, []string, error) {
 	conversation, err := reader.Read(ctx, ref)
 	if err == nil {
-		return conversation, "source", nil, nil
+		readFrom := conversation.Fidelity.ReadFrom
+		switch readFrom {
+		case transcriptRead, archiveRead:
+			return conversation, readFrom, nil, nil
+		}
+		return Conversation{}, "", nil, fmt.Errorf(
+			"the read answered a conversation whose fidelity states its provenance is %q, which this "+
+				"build cannot report: a conversion reports %q (a read of the source's own bytes) or %q "+
+				"(an archive projection), and presents no other provenance as one of them",
+			conversation.Fidelity.ReadFrom, transcriptRead, archiveRead)
 	}
 	// The classifications that leave an archive in reach: the source side failed to answer a reference
 	// an archive can still hold. ErrProviderFailed covers both of the shapes it has -- a parse outcome
@@ -948,7 +1017,7 @@ func readForConversion(
 	warning := fmt.Sprintf(
 		"the source session was read from the archive at %s, not from its own file (%v); an archive read "+
 			"is a projection, and the reported fidelity says what it could not show", archivePath, err)
-	return archived, "archive", []string{warning}, nil
+	return archived, archiveRead, []string{warning}, nil
 }
 
 // sourceFile answers where one conversation's own bytes are: the file a read resolved (`path`), or why no
@@ -999,8 +1068,8 @@ func sourceFileOf(conversation Conversation) sourceFile {
 // source file open, and a container member's bytes are the container's, not this conversation's
 // (sourceFileOf). Only a file that cannot be read stops the run, the way the pre-conversion digest already
 // did.
-func takeSourceBoundary(reader *SourceReader, conversation Conversation, readFrom string) (SourceBoundary, error) {
-	if readFrom != "source" {
+func takeSourceBoundary(reader SourceReads, conversation Conversation, readFrom string) (SourceBoundary, error) {
+	if readFrom != transcriptRead {
 		return SourceBoundary{
 			State:  SourceBoundaryNotTaken,
 			Detail: "the conversion read an archive row, so no source file was open at all",
@@ -1092,11 +1161,14 @@ func fillReadCoverage(boundary *SourceBoundary, readBytes int64) {
 // record boundary, because that claim is the provider's to make and never this build's guess about a
 // format. A provider whose format is line-recorded but that declares nothing therefore gets no byte-level
 // record boundary, which is a narrowing this build states rather than a claim it invents.
-func sourceRecordsAreLines(reader *SourceReader, provider string) bool {
-	if reader == nil {
+func sourceRecordsAreLines(reader SourceReads, provider string) bool {
+	concrete, ok := resetReader(reader).(*SourceReader)
+	if !ok {
+		// A reader this build did not build carries no provider declarations to ask: the conservative
+		// answer claims no record boundary rather than guessing at one.
 		return false
 	}
-	_, factory, err := reader.resolveFactory(provider)
+	_, factory, err := concrete.resolveFactory(provider)
 	if err != nil {
 		return false
 	}
@@ -1333,7 +1405,7 @@ func sourceFilePath(conversation Conversation) string {
 // A read whose identity is no file's name is the other answer: the turn that would have compared it was
 // never taken, and the state names the member identity instead (sourceFileOf).
 func sourceCheckAfter(conversation Conversation, readFrom, before string) (string, string, error) {
-	if readFrom != "source" {
+	if readFrom != transcriptRead {
 		return SourceCheckNotVerified, "the conversion read an archive row, so no source file was open at all", nil
 	}
 	file := sourceFileOf(conversation)
