@@ -2644,6 +2644,23 @@ func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 			len(handles), len(pristine.Messages))
 	}
 	var results int
+	wantCall, callCarrier := callOccurrence{}, false
+	for _, handle := range handles {
+		record, held := handed.record(handle)
+		if !held {
+			t.Fatalf("the writer's own handle answers not-held")
+		}
+		if record.message.SourceUUID != craftedClaudeToolCallUUID {
+			continue
+		}
+		for callIndex := range record.message.ToolCalls {
+			wantCall, callCarrier = callOccurrence{Record: handle, Call: callIndex}, true
+		}
+	}
+	if !callCarrier {
+		t.Fatal("the read holds no record under the crafted call's uuid, so the walk proves nothing " +
+			"about result facts")
+	}
 	for index, handle := range handles {
 		record, held := handed.record(handle)
 		if !held {
@@ -2659,9 +2676,9 @@ func TestConvertWithBindingHandsTheKeepAllSnapshotToTheWriter(t *testing.T) {
 			if !held {
 				t.Fatalf("the writer's own handle for a result of record %d answers not-held", index)
 			}
-			if !facts.Linked || facts.Call != (callOccurrence{MessageID: craftedClaudeToolCallUUID, Call: 0}) {
+			if !facts.Linked || facts.Call != wantCall {
 				t.Errorf("the result of record %d links to %+v (linked %v), want the recorded call "+
-					"occurrence", index, facts.Call, facts.Linked)
+					"occurrence %+v", index, facts.Call, facts.Linked, wantCall)
 			}
 			if !facts.Stated || facts.Status != "errored" {
 				t.Errorf("the result of record %d states (%q, %v), want the recorded status",

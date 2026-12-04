@@ -466,10 +466,12 @@ func TestBindingCarriesNoIdentityOriginForSynthesizedRows(t *testing.T) {
 }
 
 // TestBindingRequiresAnUnambiguousOccurrence is T5b: a recorded uuid establishes a fact only where the
-// read holds exactly one record naming it, and a call occurrence only where its containing record's
-// identity is that unambiguous recorded one. Two arms: a derived envelope value that a real child also
-// records (the reader mints the derived value after branch selection, so the native DAG holds no
-// duplicate), and a fallback read whose two call-bearing rows share one uuid.
+// read holds exactly one record naming it, and a call occurrence is named by the record's own handle --
+// so a colliding uuid leaves both rows' identities and memberships unestablished while the exact call
+// occurrence a recorded id belongs to stays answerable (0009c's handoff, Q-0009b-05). Two arms: a derived
+// envelope value that a real child also records (the reader mints the derived value after branch
+// selection, so the native DAG holds no duplicate), and a fallback read whose two call-bearing rows share
+// one uuid.
 func TestBindingRequiresAnUnambiguousOccurrence(t *testing.T) {
 	t.Run("a recorded uuid colliding with a derived envelope value", func(t *testing.T) {
 		conversation := readCraftedClaude(t, craftedClaudeSession, map[string]string{
@@ -534,8 +536,19 @@ func TestBindingRequiresAnUnambiguousOccurrence(t *testing.T) {
 			if !held {
 				t.Fatalf("the result %q is not held by its own read's binding", id)
 			}
-			if facts.Linked {
-				t.Errorf("the result %q linked to %+v, want unestablished: its call rides a uuid two rows share", id, facts.Call)
+			want := occurrenceOfCall(t, binding, id)
+			if !facts.Linked || facts.Call != want {
+				t.Errorf("the result %q links to %+v (linked %v), want the exact call occurrence %+v: the "+
+					"carriers' shared uuid makes an identity ambiguous, not the call occurrence the read "+
+					"recorded the id on", id, facts.Call, facts.Linked, want)
+			}
+			carrier := boundRecordByHandle(t, binding, want.Record)
+			if carrier.message.SourceUUID != sharedUUID {
+				t.Fatalf("the arm is not the shape it pins: the carrier's uuid is %q, want %q",
+					carrier.message.SourceUUID, sharedUUID)
+			}
+			if _, established := binding.occurrenceIdentity(carrier.id); established {
+				t.Errorf("the carrier of %q has an established identity although two records name its uuid", id)
 			}
 		}
 	})
@@ -593,7 +606,7 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	if !facts.Linked {
 		t.Fatalf("the errored result's call link is unestablished")
 	}
-	if want := occurrenceOfCall(t, conversation.Messages, erroredID); facts.Call != want {
+	if want := occurrenceOfCall(t, binding, erroredID); facts.Call != want {
 		t.Errorf("the errored result links to %+v, want the exact call occurrence %+v", facts.Call, want)
 	}
 	if !facts.Stated || facts.Status != "errored" {
@@ -607,7 +620,7 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	if !cleanFacts.Linked {
 		t.Fatalf("the clean result's call link is unestablished")
 	}
-	if want := occurrenceOfCall(t, conversation.Messages, cleanID); cleanFacts.Call != want {
+	if want := occurrenceOfCall(t, binding, cleanID); cleanFacts.Call != want {
 		t.Errorf("the clean result links to %+v, want %+v", cleanFacts.Call, want)
 	}
 	if cleanFacts.Stated {
@@ -640,8 +653,10 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 		return facts
 	}
 	baseline := pair()
-	if facts := linkOf(read(baseline)); !facts.Linked || facts.Call != (callOccurrence{MessageID: "a1", Call: 0}) {
-		t.Fatalf("the baseline pair's link = %+v, want the call at {a1 0}", facts)
+	baselineBound := read(baseline)
+	if facts := linkOf(baselineBound); !facts.Linked ||
+		facts.Call != (callOccurrence{Record: baselineBound.records[0].id, Call: 0}) {
+		t.Fatalf("the baseline pair's link = %+v, want the call on the carrier's own handle at index 0", facts)
 	}
 	// The read's answers are frozen once: a status word a caller writes into the document afterwards is
 	// no longer the occurrence the read held, and the handle still answers the read's own stored facts,
@@ -997,21 +1012,29 @@ func TestBindingAnswersTheRecordsTheReadSurfacedNotTheSourcesEntryInventory(t *t
 	}
 }
 
-func occurrenceOfCall(t *testing.T, messages []Message, id string) callOccurrence {
+func boundRecordByHandle(t *testing.T, binding sourceBinding, id recordHandle) boundRecord {
+	t.Helper()
+	for _, record := range binding.records {
+		if record.id == id {
+			return record
+		}
+	}
+	t.Fatalf("the binding holds no record under handle %+v", id)
+	return boundRecord{}
+}
+
+func occurrenceOfCall(t *testing.T, binding sourceBinding, id string) callOccurrence {
 	t.Helper()
 	found, count := callOccurrence{}, 0
-	for _, message := range messages {
-		for callIndex, call := range message.ToolCalls {
+	for _, record := range binding.records {
+		for callIndex, call := range record.message.ToolCalls {
 			if call.ToolUseID == id {
-				found, count = callOccurrence{MessageID: message.SourceUUID, Call: callIndex}, count+1
+				found, count = callOccurrence{Record: record.id, Call: callIndex}, count+1
 			}
 		}
 	}
 	if count == 0 {
 		t.Fatalf("no call carries id %q", id)
-	}
-	if found.MessageID == "" {
-		t.Fatalf("the call carrying id %q travels on a message with no recorded identity", id)
 	}
 	return found
 }

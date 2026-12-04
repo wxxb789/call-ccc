@@ -1,6 +1,6 @@
 # Plan — 0009b — Source binding and route isolation (re-cut: established-only)
 
-Contract: [`docs/goals/0009b-source-binding.md`](../goals/0009b-source-binding.md).
+Contract: [`docs/goals/0009b-source-binding.md`](../goals/archive/0009b-source-binding.md).
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).
 

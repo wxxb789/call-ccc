@@ -64,21 +64,23 @@ type resultOccurrence struct {
 	index uint32
 }
 
-// callOccurrence names one recorded call occurrence by the identity the read recorded for the message the
-// call travels on and the call's index in that message's own ToolCalls.
+// callOccurrence names one recorded call occurrence by the record occurrence the call travels on -- the
+// handle this pass minted for it -- and the call's index in that record's own ToolCalls. The handle, not
+// the record's identity, is what names the carrier: a record whose identity the read did not attribute
+// (no recorded uuid, a uuid two rows share) is still a surfaced occurrence, and a call the read recorded
+// on it is still this call.
 type callOccurrence struct {
-	MessageID string
-	Call      int
+	Record recordHandle
+	Call   int
 }
 
 // resultFacts is what the read established about one recorded result occurrence.
 type resultFacts struct {
 	// Call is the call occurrence the result's own recorded id names, and Linked says the read
 	// established that answer: the id is non-empty, spelled exactly as the call records it, and exactly
-	// one call occurrence in the read carries it on a record whose identity the read attributed. An id
-	// the read answered none for, one several calls share, one no carried call names, and one whose only
-	// carrier is a record the read did not attribute leave it unestablished -- the read states no other
-	// link, and none is inferred.
+	// one call occurrence in the read carries it. An id the read answered none for, one several calls
+	// share and one no carried call names leave it unestablished -- the read states no other link, and
+	// none is inferred.
 	Call   callOccurrence
 	Linked bool
 	// Status is the word the result's own status field states where the read held this result
@@ -186,28 +188,18 @@ func keepAll(conversation Conversation) sourceBinding {
 			named[message.SourceUUID]++
 		}
 	}
-	attributed := make(map[string]struct{}, len(binding.document.Messages))
-	for _, message := range binding.document.Messages {
-		identity, attribute := attributedIdentity(message)
-		if !attribute || named[identity] != 1 {
-			continue
-		}
-		attributed[identity] = struct{}{}
-	}
 	branch := binding.document.Branch
 	membershipEstablished := branch != nil && branch.Resolved && !branch.Joined
 	callCounts := make(map[string]int)
 	places := make(map[string]callOccurrence)
-	for _, message := range binding.document.Messages {
-		_, attributable := attributed[message.SourceUUID]
-		for callIndex, call := range message.ToolCalls {
+	for index := range binding.records {
+		record := binding.records[index]
+		for callIndex, call := range record.message.ToolCalls {
 			if call.ToolUseID == "" {
 				continue
 			}
 			callCounts[call.ToolUseID]++
-			if attributable {
-				places[call.ToolUseID] = callOccurrence{MessageID: message.SourceUUID, Call: callIndex}
-			}
+			places[call.ToolUseID] = callOccurrence{Record: record.id, Call: callIndex}
 		}
 	}
 	for index := range binding.records {
