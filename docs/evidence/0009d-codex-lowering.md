@@ -175,21 +175,23 @@ from a bare `python scripts/gate.py` on this host; the toolchain is disclosed in
 ```
 gate: Q:\wd\orca\workspaces\call-ccc\hogfish
 gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3633 file(s) gofmt-clean
+  PASS     gofmt       3635 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
-  SKIP     portability portability: INCOMPLETE — no pinned checkout is available: git checkout --detach 83195c8a6861b8c74a4b6cb87512817fed6f8584 failed (rc=128): fatal: cannot create directory at 'internal/parser/testdata/data-version-corpus/cowork/org/ws/local_50000000-0000-4000-8000-000000000001/.claude/projects/-sessions-demo/c0000000-0000-4000-8000-000000000001': Filename too long — not checked: fetch 83195c8a6861b8c74a4b6cb87512817fed6f8584 into C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 by hand, or pass --upstream DIR with a clean checkout of it
-  PASS     selftest    Ran 496 tests in 63.617s (rc=0)
+  SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
+  PASS     selftest    Ran 496 tests in 60.652s (rc=0)
   PASS     parity      …[this record's elision] files seen by git: 5800 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 | symlinks hashed by their link target: 4 | carried link(s) matched in this platform's own spelling: 3 | owner-executable bits not verified for 5576 file(s): this platform has no POSIX mode bits | declared stored bytes verified: …
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified
   PASS     secrets     no leaks found in 227 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
-`portability` is the gate's optional network step. It did not run because checking the pinned upstream
-revision out on this host hits the platform's path-length limit in a carried test-data directory
-(`Filename too long`), not because the repository failed anything; the gate reports it as a disclosed
-partial verdict, and `docs/harness.md` documents that `portability` is optional. The three required
-steps (`parity`, `citations`, `selftest`) passed, and the Go steps ran on this host rather than reporting
-the C-compiler boundary.
+The run quoted is the one on commit `453d846a41d29b318da96360770712962f5984c0` (this record's own
+gate block was the only edit after it, and no code or test changed). `portability` is the gate's optional
+network step: its cached upstream checkout is at `f5020ef6…`, not the pinned `83195c8a…`, and the step
+refuses to delete a directory it did not create; an earlier attempt on this host also hit the platform's
+path-length limit in a carried test-data directory. Neither is a repository failure — the gate reports a
+disclosed partial verdict, and `docs/harness.md` documents that `portability` is optional. The three
+required steps (`parity`, `citations`, `selftest`) passed, and the Go steps ran on this host rather than
+reporting the C-compiler boundary.
