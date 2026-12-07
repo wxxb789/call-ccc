@@ -540,7 +540,7 @@ func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecor
 		// the record's text. So the text alone is suppressed; the tool evidence travels exactly as a
 		// dialogue record's would, because a call and its output carry no role of their own.
 		b.lossSystemRecords++
-		if plan != nil && message.Content != "" {
+		if plan != nil && (message.Content != "" || dialogueOf(message).Text != "") {
 			b.selectionDroppedText = true
 		}
 		b.writeToolEvidence(message, plan)
