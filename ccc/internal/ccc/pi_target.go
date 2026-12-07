@@ -415,6 +415,9 @@ type piFamilyConversion struct {
 	PinVersion string
 	ProjectDir func(cwd string) string
 	Shape      piFamilyShape
+	// RouteName is the route's own display name in a selected conversion's refusals ("Pi", "OMP"), so a
+	// refusal answers which route could not carry the selection rather than the family's name.
+	RouteName string
 }
 
 // convertToPiTarget is this route's conversion entry; the selection increment (0018) lowers from the
@@ -454,6 +457,7 @@ func ConvertToPiSession(conv Conversation, opts PiTargetOptions) (PiSession, err
 	return convertToPiFamilySession(conv, opts, piFamilyConversion{
 		PinVersion: PiFormatVersion,
 		ProjectDir: PiProjectDir,
+		RouteName:  "Pi",
 	})
 }
 

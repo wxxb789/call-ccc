@@ -1,6 +1,6 @@
 # Plan — 0018 — Fan the selection seam out to Pi
 
-Contract: [`docs/goals/0018-pi-selection-seam.md`](../goals/0018-pi-selection-seam.md).
+Contract: [`docs/goals/0018-pi-selection-seam.md`](../goals/archive/0018-pi-selection-seam.md).
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 Reference-route implementation this fans out: [`docs/plans/0009d-codex-lowering.md`](0009d-codex-lowering.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).

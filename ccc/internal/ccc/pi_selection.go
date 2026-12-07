@@ -40,8 +40,20 @@ func convertSelectedToPiTarget(selection closedSelection, in targetConvertInput)
 // record the selection omits therefore keeps the place the unflagged writer gives it, and a child never
 // falls back to the entry before it on the reduced stream.
 func ConvertSelectedToPiSession(selection closedSelection, opts PiTargetOptions) (PiSession, error) {
+	return convertSelectedToFamilySession(selection, opts, piFamilyConversion{
+		PinVersion: PiFormatVersion,
+		ProjectDir: PiProjectDir,
+		RouteName:  "Pi",
+	})
+}
+
+// convertSelectedToFamilySession is the one lowering both family routes run: the route's own family
+// conversion decides the records around the conversation (OMP's title slot and model binding, its
+// provider and model answers) and the shared walk lowers the closure's records into the family's tree.
+func convertSelectedToFamilySession(
+	selection closedSelection, opts PiTargetOptions, family piFamilyConversion,
+) (PiSession, error) {
 	conv := selection.binding.snapshot()
-	family := piFamilyConversion{PinVersion: PiFormatVersion, ProjectDir: PiProjectDir}
 	identity, err := newPiSessionIdentity(conv, opts, family)
 	if err != nil {
 		return PiSession{}, err
@@ -49,7 +61,7 @@ func ConvertSelectedToPiSession(selection closedSelection, opts PiTargetOptions)
 	builder := newPiSessionBuilder(conv, identity, opts, family)
 	builder.selected = true
 	builder.writePreamble()
-	if _, _, err := builder.writeClosedSelection(selection); err != nil {
+	if _, _, err := builder.writeClosedSelection(selection, family.RouteName); err != nil {
 		return PiSession{}, err
 	}
 	if builder.idErr != nil {
@@ -78,7 +90,9 @@ func leafMembershipRefusal(binding boundSource, handle recordHandle, ordinal, po
 // records are the places their children and relatives resolve against -- while only the closure's records
 // produce entries, so the tree is the source's and the selection is the seam's. It answers the record
 // handle whose entry was written last, and whether any entry was written at all.
-func (b *piSessionBuilder) writeClosedSelection(selection closedSelection) (recordHandle, bool, error) {
+func (b *piSessionBuilder) writeClosedSelection(
+	selection closedSelection, route string,
+) (recordHandle, bool, error) {
 	var lastWritten recordHandle
 	wroteAnything := false
 	delivered := make(map[recordHandle]closedRecord, len(selection.records))
@@ -155,7 +169,7 @@ func (b *piSessionBuilder) writeClosedSelection(selection closedSelection) (reco
 			continue
 		}
 		return lastWritten, wroteAnything, unrepresentableSelectionRefusal{
-			route:   "Pi",
+			route:   route,
 			ordinal: callRecord.message.Ordinal, position: positionOf[unit.call.Record],
 			pulledBy: callRecord.pulledBy,
 			reason: "the record's closed call/result unit has one side on a compaction boundary, " +
@@ -216,7 +230,7 @@ func (b *piSessionBuilder) writeClosedSelection(selection closedSelection) (reco
 			(b.lossCompactionCalls - boundaryCallsBefore)
 		if accountedCalls != len(bound.message.ToolCalls) {
 			return lastWritten, wroteAnything, unrepresentableSelectionRefusal{
-				route:   "Pi",
+				route:   route,
 				ordinal: decision.ordinal, position: position, pulledBy: record.pulledBy,
 				reason: fmt.Sprintf("the writer wrote or counted %d of the record's %d recorded "+
 					"call(s), so a recorded invocation has no target record and no counted omission [%s]",
@@ -228,7 +242,7 @@ func (b *piSessionBuilder) writeClosedSelection(selection closedSelection) (reco
 		accountedResults := writtenResults + (b.lossCompactionResults - boundaryResultsBefore)
 		if accountedResults != planned {
 			return lastWritten, wroteAnything, unrepresentableSelectionRefusal{
-				route:   "Pi",
+				route:   route,
 				ordinal: decision.ordinal, position: position, pulledBy: record.pulledBy,
 				reason: fmt.Sprintf("the writer wrote or counted %d of the closure's %d planned "+
 					"result(s), so a closed unit did not cross whole [%s]", accountedResults, planned,
@@ -237,7 +251,7 @@ func (b *piSessionBuilder) writeClosedSelection(selection closedSelection) (reco
 		}
 		if len(recordItems) == 0 {
 			return lastWritten, wroteAnything, unrepresentableSelectionRefusal{
-				route:   "Pi",
+				route:   route,
 				ordinal: decision.ordinal, position: position, pulledBy: record.pulledBy,
 				reason: "the writer placed no record the conversion can account for it by (" +
 					strings.Join(changedLossCategories(beforeLosses, afterLosses), ", ") + "); a " +
@@ -253,10 +267,10 @@ func (b *piSessionBuilder) writeClosedSelection(selection closedSelection) (reco
 
 	if len(b.items) == 0 {
 		return lastWritten, wroteAnything, unrepresentableSelectionRefusal{
-			route:   "Pi",
+			route:   route,
 			ordinal: firstOrdinal, position: 0, pulledBy: -1,
-			reason: "no record the selection delivered has a truthful Pi record, so the conversion " +
-				"refuses rather than install an empty session",
+			reason: fmt.Sprintf("no record the selection delivered has a truthful %s record, so the "+
+				"conversion refuses rather than install an empty session", route),
 		}
 	}
 	// The entry written last is where the target's own loader starts walking. Two questions are asked of

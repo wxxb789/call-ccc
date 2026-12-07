@@ -63,7 +63,7 @@ docs/decisions/     append-only record of decisions taken and defaults chosen
 scripts/            harness entry points (gate, knobs, carry importer, parity, comparison,
                     codex-native-check, codex-selected-native-check (0009d's selected arm),
                     claude-native-check, pi-native-check (whose --selection arm is 0018's),
-                    omp-native-check and opencode-native-check,
+                    omp-native-check (whose --selection arm is 0019's) and opencode-native-check,
                     whose two directions are 0007's claude-to-opencode and 0008's opencode-to-codex: the
                     native verifications, deliberately not gate steps)
 ```

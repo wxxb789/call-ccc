@@ -3414,3 +3414,55 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   `TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence` names the arm that changes.
 - **Settled by:** `TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence`'s reasoning-only arm
   and the reference route's own reasoning-only refusal (0009d).
+
+## Q-0019-01 — The selected OMP route shares the family writer but not Pi's resume contract
+
+- **Status:** resolved (default taken by the 0019 implement stage, 2026-12-08)
+- **Question:** OMP and Pi are one format family — the same v3 `id`/`parentId` tree, the same message and
+  compaction records, the same inherited reader — and the selection seam's lowering was established on the
+  Pi route by 0018. Should the OMP selected route delegate to `ConvertSelectedToPiSession` and add the
+  records OMP needs (the title slot, the model binding), or lower through OMP's own family conversion?
+- **Options:** (a) call the Pi entry and post-process its bytes; (b) run the shared family walk with
+  `ompFamilyConversion`, so the target's own title slot, model binding, provider and model answers are the
+  ones the writer was built with; (c) duplicate the family walk for OMP.
+- **Default taken:** (b). (a) is what "one family" invites and is exactly the collapse the goal's Bounds
+  forbid: Pi's shape states no provider and binds no model, so a post-process would have to stamp both onto
+  records Pi's writer produced — the imported-values-on-synthetic-text shape the goal rules out — while the
+  target's own answers were never the writer's input. (c) would fork a record walk whose per-record
+  accounting and refusal semantics the goal requires both routes to keep. The shared entry is
+  `convertSelectedToFamilySession`; each route passes its own `piFamilyConversion` (Pi: no preamble, no
+  provider; OMP: title slot, `model_change` binding, the harness's own provider and model), and refusals
+  name the route that refused (`Pi`/`OMP`). The read-back half is also the route's own:
+  `VerifyOMPSessionStructure` derives the plan check, as Pi's does.
+- **Reversal:** make the OMP entry call the Pi entry and add the preamble afterwards; the provider/model
+  guarantee would then rest on a rewrite neither writer's contract describes, and
+  `TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistantRecord` is the case that
+  turns red.
+- **Settled by:** `TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistantRecord` (its
+  Pi-shape and no-answer control arms included) and `TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape`.
+
+## Q-0019-02 — A recorded model stays on its assistant record; only the missing half comes from the target
+
+- **Status:** resolved (default taken by the 0019 implement stage, 2026-12-08)
+- **Question:** OMP's request builder reads a non-empty `model` and `provider` on every assistant record.
+  The goal says the requirement is satisfied by the target's own projection, never by stamping imported
+  values onto synthetic text. Does "the target's own projection" replace the source's per-record model, or
+  fill only the field the source left empty?
+- **Options:** (a) write the target home's provider/model on every assistant record, discarding each
+  source message's own model; (b) keep the source's recorded model on the record whose words it produced,
+  write the target home's configured model where the source recorded none, and always write the target
+  home's provider; (c) keep both source fields and write no target answer.
+- **Default taken:** (b). (a) would delete a fact the format's own `model` field means — which model
+  produced these words — and would silently reattribute every carried turn; it also contradicts the
+  unflagged OMP route's contract (Q-0006-02), which 0019's Bounds say it may not weaken. (c) is the
+  measured failure the requirement exists to prevent. The provider is always the target's answer because
+  the read answers no endpoint and the source's session label names a harness, not an endpoint; the
+  synthetic entries the writer builds for carried calls take the same projection, so nothing the source did
+  not write carries the source's provider. Where the harness answered no model at all (a dry run, an
+  unanswered home), the writer leaves the pair empty exactly as the unflagged route does and the route's
+  dry-run warning says so — a selected conversion does not invent a model to satisfy the shape.
+- **Reversal:** stamp the target's pair on every assistant record; the source model's presence in
+  `TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistantRecord` then fails.
+- **Settled by:** the same case's model-set assertion, the unflagged route's
+  `TestOMPSessionKeepsTheSourcesModelOnAWhitespaceOnlyCallRecord`, and the native arm's
+  "every assistant record's provider is the target home's own answer" check.

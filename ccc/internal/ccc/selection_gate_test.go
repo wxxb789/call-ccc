@@ -67,7 +67,7 @@ func TestTheEngineRefusesSelectionOutsideTheSelectionPairsBeforeAnythingIsRead(t
 						t.Errorf("the refusal for %s→%s does not name the pair: %q", ref.Provider, target, err)
 					}
 					if !strings.Contains(err.Error(), "pairs with a lowering") ||
-						!strings.Contains(err.Error(), "0019") {
+						!strings.Contains(err.Error(), "0020") {
 						t.Errorf("the refusal for %s→%s does not name the pairs with a lowering and where "+
 							"the other routes arrive: %q", ref.Provider, target, err)
 					}
@@ -238,9 +238,9 @@ func TestSelectionRefusalsPrecedeVerificationOptionErrors(t *testing.T) {
 }
 
 // TestTheRouteTablePinsTheSelectionPairs designates the selection pairs once, where the acceptances and
-// refusals read them: the Codex route (goal 0009d) and the Pi route (goal 0018) carry the Claude source
-// label, every other route carries none, and a route carries a selection lowering exactly when it names
-// that source.
+// refusals read them: the Codex route (goal 0009d) and the Pi and OMP routes (goals 0018/0019) carry the
+// Claude source label, every other route carries none, and a route carries a selection lowering exactly
+// when it names that source.
 func TestTheRouteTablePinsTheSelectionPairs(t *testing.T) {
 	for _, target := range Targets() {
 		route, err := targetRouteFor(target)
@@ -248,7 +248,7 @@ func TestTheRouteTablePinsTheSelectionPairs(t *testing.T) {
 			t.Fatalf("resolving the %s route: %v", target, err)
 		}
 		want := ""
-		if target == TargetCodex || target == TargetPi {
+		if target == TargetCodex || target == TargetPi || target == TargetOMP {
 			want = claudeCodeProvider
 		}
 		if route.SelectionSource != want {

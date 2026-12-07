@@ -74,11 +74,16 @@ func InstallOMPSession(session PiSession, home string) (string, string, error) {
 func VerifyOMPSessionStructure(
 	ctx context.Context, sessionsDir string, session PiSession, cfg config.Config,
 ) (StructureVerification, error) {
-	return verifyStructure(ctx, sessionsDir, parser.AgentOMP, structureMethodOMP,
+	verification, err := verifyStructure(ctx, sessionsDir, parser.AgentOMP, structureMethodOMP,
 		structureReaderOMP, structureReaderOMP,
 		filepath.Join(sessionsDir, session.Directory, session.FileName),
 		os.ReadFile,
 		func(readBack Conversation, installed []byte) roundTripComparison {
 			return comparePiRoundTrip(session, readBack, installed)
 		}, cfg)
+	if err != nil {
+		return verification, err
+	}
+	applySelectionPlanCheck(&verification, session.Items, session.Dispositions)
+	return verification, nil
 }

@@ -41,6 +41,13 @@ What it does, for the direction it is asked about:
 7. re-digests the source tree, the planted session and every session the home held, so "nothing else
    moved" is a measurement rather than a claim.
 
+8. with ``--selection SPEC`` the conversion is a selected one (``--select SPEC``): the report's
+   selection block, its per-record disposition table and the plan check the offline read-back performed
+   are checked, the marker expectations are asserted against the harness's own ``get_messages`` answer
+   (never against a walk this script re-derives from the file), and every assistant record's
+   ``model``/``provider`` pair is proven to be the target home's own projection -- the provider the
+   file's session binding names, never the source's harness label.
+
 The OMP data directory this run makes for itself is seeded from the host's own OMP home
 (``$PI_CODING_AGENT_DIR``, else ``~/.omp/agent``) as a **source of provider definitions only**. Every
 provider whose ``baseUrl`` is loopback (``localhost``, ``127.0.0.1``, ``::1``) is copied with its ``api``,
@@ -104,6 +111,7 @@ from native_check_common import (  # noqa: E402
     PROMPT_PLACEHOLDER,
     RESULTS,
     bounded,
+    check_selection_report,
     credential_free_url,
     home_holds_id,
     installed_counts,
@@ -136,6 +144,18 @@ OMP_BACK_SOURCE_SESSION = "01a1c338-9e4f-7c21-8f3d-2b6a05e1d7a4"
 OMP_BACK_TARGET = "claude"
 
 GO_TAGS = "fts5"
+
+#: The selection this harness converts when `--selection` is given without markers of its own, and the
+#: marker sets its native assertions use: the committed Claude fixture's records 0-3 are its prompt, the
+#: assistant's first answer, the recorded Read call and the result that answers it; record 4 is the
+#: answer after them, whose text is the excluded marker.
+DEFAULT_SELECTION = "0-3"
+DEFAULT_SELECTION_MARKERS = (
+    "Summarize the retry policy in internal/retry/policy.go.",
+    "I will read the retry policy first.",
+    "const MaxAttempts = 4",
+)
+DEFAULT_SELECTION_EXCLUDED = ("Four attempts with exponential backoff",)
 
 #: The binary this harness builds and drives. It lives under `bin/`, which `.gitignore` covers, so a run
 #: leaves the repository as it found it; the name is its own, not a sibling harness's, so two harnesses
@@ -949,6 +969,26 @@ def assistant_records_without_pair(session: Path) -> tuple[int, int]:
     return assistants, without
 
 
+def assistant_record_pairs(session: Path) -> list[tuple[str, str]]:
+    """Every assistant message record's ``(model, provider)`` pair, in file order.
+
+    A selected conversion's native claim is that the pair is the target home's own projection: the
+    provider every assistant record states is the one the file's session binding names (the harness's
+    own answer), never the source's harness label -- and the model is the source's where the record
+    recorded one, else the target's own configured id.
+    """
+    pairs: list[tuple[str, str]] = []
+    for entry in session_records(session.read_text(encoding="utf-8")):
+        if entry.get("type") != "message":
+            continue
+        message = entry.get("message")
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        pairs.append((str(message.get("model") or "").strip(),
+                      str(message.get("provider") or "").strip()))
+    return pairs
+
+
 def title_slot_line(session: Path) -> tuple[int, bool]:
     """The first line of one session file as (its byte length including the line feed, whether it is a
     `title` record), measured on the file itself."""
@@ -1316,11 +1356,21 @@ def _claude_to_omp(args: argparse.Namespace, repo: Path, scratch: Path, workspac
 
     command = [str(repo / BINARY), "continue", f"{SOURCE_PROVIDER}:{args.source or SOURCE_SESSION}",
                "--to", OMP_TARGET, "--target-home", str(home), "--target-binary", omp, "--json"]
+    if args.selection is not None:
+        command += ["--select", args.selection]
     read = _convert_and_read_report(args, repo, scratch, home, command,
                                     {SOURCE_ROOT_ENV[SOURCE_PROVIDER]: str(source_root)})
     if isinstance(read, int):
         return read
     document, convert, target, verification, session_id, installed = read
+
+    if args.selection is not None:
+        _check_selection(args, document)
+        source_text = destination.read_text(encoding="utf-8", errors="replace")
+        for marker in args.excluded_marker:
+            record(f"the excluded marker is in the source the selection leaves behind: {marker!r}",
+                   marker in source_text,
+                   f"{source_text.count(marker)} occurrence(s) in the copied source")
 
     if named_home:
         resolved = resolved_report_model(target)
@@ -1347,13 +1397,27 @@ def _claude_to_omp(args: argparse.Namespace, repo: Path, scratch: Path, workspac
     record("every assistant record carries a non-empty model and provider",
            assistants > 0 and without_pair == 0,
            f"{assistants} assistant message(s), {without_pair} without the pair")
+    if args.selection is not None:
+        binding_provider, _ = session_binding(installed.read_text(encoding="utf-8"))
+        pairs = assistant_record_pairs(installed)
+        providers = sorted({provider for _, provider in pairs})
+        record("every assistant record's provider is the target home's own answer",
+               bool(pairs) and bool(binding_provider)
+               and all(provider == binding_provider for _, provider in pairs),
+               f"{len(pairs)} assistant record(s), provider(s) {providers or '(none)'}; the session "
+               f"binding names {binding_provider or '(no provider)'}")
+        record("no assistant record carries the source's harness label as its provider",
+               all(provider != SOURCE_PROVIDER for _, provider in pairs),
+               f"provider(s) {providers or '(none)'}, the source's own label is {SOURCE_PROVIDER!r}")
     report_load = verification.get("load") or {}
     record("the load check verified the installed session natively",
            report_load.get("state") == "verified", bounded(report_load.get("detail", ""), 400))
 
     data = installed.read_text(encoding="utf-8")
     file_roles = omp_model_visible_roles(data)
-    _check_omp_loader(omp, home, workspace, installed, session_id, file_roles, named_home)
+    _check_omp_loader(omp, home, workspace, installed, session_id, file_roles, named_home,
+                      selection=args.selection is not None,
+                      markers=tuple(args.marker), excluded=tuple(args.excluded_marker))
 
     _check_omp_invocation(target, workspace, home, omp)
 
@@ -1372,8 +1436,33 @@ def _claude_to_omp(args: argparse.Namespace, repo: Path, scratch: Path, workspac
     return finish(args, scratch, document)
 
 
+def _json_strings(value):
+    """Every string one decoded JSON value holds, in order.
+
+    The loader's answer is walked as the value it is rather than read out of a serialized copy: a
+    ``json.dumps`` escapes a quote, a backslash or a line break, so a marker holding one would never
+    match -- and an exclusion would "pass" for the same wrong reason.
+    """
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _json_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _json_strings(item)
+
+
+def _check_selection(args: argparse.Namespace, document: dict) -> None:
+    """The report's route-independent selected-conversion checks (``check_selection_report``); OMP's own
+    native half is asserted separately in ``_check_omp_loader`` and on the file's own assistant records,
+    so neither verdict stands for the other."""
+    check_selection_report(args.selection, document)
+
+
 def _check_omp_loader(omp: str, home: Path, workspace: Path, installed: Path, session_id: str,
-                      file_roles: list[str], named_home: bool) -> None:
+                      file_roles: list[str], named_home: bool, selection: bool = False,
+                      markers: tuple[str, ...] = (), excluded: tuple[str, ...] = ()) -> None:
     """Drive OMP's own loader against a **copy** of the converted bytes and compare its answers with the
     file's own bytes.
 
@@ -1427,12 +1516,27 @@ def _check_omp_loader(omp: str, home: Path, workspace: Path, installed: Path, se
                    f"sessionId {data.get('sessionId')!r}, messageCount {data.get('messageCount')} "
                    f"(the file's own history holds {len(file_roles)}), sessionFile "
                    f"{'the copy this check installed' if same_copy else answered_file!r}")
-        roles = [(message or {}).get("role", "")
-                 for message in ((messages or {}).get("data") or {}).get("messages", [])]
-        record("the loader's own message list is the file's model-visible history",
-               bool(roles) and roles == file_roles,
-               f"loader {roles} vs file {file_roles}" if roles != file_roles
-               else f"{len(roles)} message(s): {roles}")
+        built = ((messages or {}).get("data") or {}).get("messages", [])
+        if selection:
+            # A selected run's native expectation is the harness's own answer, not a mirror this script
+            # rebuilds from the file: the markers are asserted against the strings ``get_messages``
+            # returned, so a converted history the loader does not build cannot pass by reading bytes.
+            strings = list(_json_strings(built))
+            for marker in markers:
+                record(f"the loader's own view holds the selected history: {marker!r}",
+                       any(marker in text for text in strings),
+                       f"{sum(1 for text in strings if marker in text)} of {len(strings)} string(s)")
+            for marker in excluded:
+                record(f"the loader's own view omits the excluded history: {marker!r}",
+                       not any(marker in text for text in strings),
+                       f"{sum(1 for text in strings if marker in text)} of {len(strings)} string(s)")
+        else:
+            roles = [(message or {}).get("role", "")
+                     for message in built]
+            record("the loader's own message list is the file's model-visible history",
+                   bool(roles) and roles == file_roles,
+                   f"loader {roles} vs file {file_roles}" if roles != file_roles
+                   else f"{len(roles)} message(s): {roles}")
 
         unknown = "01a1c338-dead-beef-0000-000000000000"
         try:
@@ -1675,6 +1779,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume-prompt",
                         help="run one real turn in the installed session with this prompt")
     parser.add_argument("--expect", help="require the resume turn's answer to contain this text")
+    parser.add_argument("--selection", default=None,
+                        help="convert with --select SPEC and assert the selected history against the "
+                             f"harness's own get_messages answer (default markers: the committed "
+                             f"fixture's records {DEFAULT_SELECTION})")
+    parser.add_argument("--marker", action="append", default=[],
+                        help="a text the selected history must show in the harness's own get_messages "
+                             "answer (repeatable; with --selection)")
+    parser.add_argument("--excluded-marker", action="append", default=[],
+                        help="a text the selected history must not show in the harness's own "
+                             "get_messages answer (repeatable; with --selection)")
     parser.add_argument("--keep", action="store_true", help="keep the scratch directory and say where it is")
     parser.add_argument("--json", action="store_true", help="also print a machine-readable summary")
     parser.add_argument("--model", default=os.environ.get("CCC_OMP_NATIVE_MODEL", ""),
@@ -1686,6 +1800,21 @@ def main(argv: list[str] | None = None) -> int:
                         help="an endpoint for --model's provider, used only when the host's own home does "
                              "not define it (default: $LITELLM_BASE_URL)")
     args = parser.parse_args(argv)
+    if args.selection is not None and not args.marker and not args.excluded_marker:
+        if args.selection != DEFAULT_SELECTION:
+            print(f"--selection {args.selection} names no markers: pass --marker/--excluded-marker for a "
+                  f"specification other than the committed fixture's default ({DEFAULT_SELECTION})",
+                  file=sys.stderr)
+            return 2
+        args.marker = list(DEFAULT_SELECTION_MARKERS)
+        args.excluded_marker = list(DEFAULT_SELECTION_EXCLUDED)
+    if args.selection is None and (args.marker or args.excluded_marker):
+        print("--marker/--excluded-marker describe a selection and need --selection SPEC", file=sys.stderr)
+        return 2
+    if args.selection is not None and args.direction != "claude-to-omp":
+        print(f"--selection describes the Claude Code → OMP route, and --direction {args.direction} is "
+              f"not that route: this build performs no selection on it", file=sys.stderr)
+        return 2
 
     repo = args.repo.resolve()
     fixture_root = repo / FIXTURE_ROOT
