@@ -96,7 +96,8 @@ remainder's gate/harness-portability subject is split out with its own recorded 
 
 ## 5. The gate, over this tree
 
-`python scripts/gate.py` on the implementation host (Windows; MinGW-w64 on `PATH` for CGO):
+`python scripts/gate.py` on the implementation host (Windows; MinGW-w64 on `PATH` for CGO), run on the
+tree at `8d24ea3`; the edits after it in this record are prose only:
 
 ```text
   PASS     gofmt       3637 file(s) gofmt-clean
@@ -104,7 +105,7 @@ remainder's gate/harness-portability subject is split out with its own recorded 
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout … is not a clean checkout of the pin …
-  PASS     selftest    Ran 505 tests in 157.753s (rc=0)
+  PASS     selftest    Ran 510 tests in 72.505s (rc=0)
   PASS     parity      … files seen by git: 5809 … symlinks hashed by their link target: 4 …
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
   PASS     citations   … docs/evidence/0009f-citations.tsv: 3 row(s) verified
@@ -123,10 +124,11 @@ the new required step. The frozen test's own case is green inside the `test` ste
 ## 6. Measured size
 
 
-`git diff --numstat df20848 HEAD`: **1041 added / 32 removed** across 21 paths. By kind: 301 lines of
-Go (the command and its test), 372 lines of Python (the checker, its suite, the gate's step and the
-gate-suite cases), and 368 lines of docs/manifest. No change to the Codex writer, the frozen test's
-assertions, the other fixtures, or any carried file.
+`git diff --numstat df20848 8d24ea3`: **1180 added / 33 removed** across 21 paths. By kind: 309 lines of
+Go (the command and its test), 423 lines of Python and gate knobs (the checker, its suite, the gate's step
+and the gate-suite cases), and 448 lines of docs/manifest. No change to the Codex writer, the frozen test's
+assertions, the other fixtures, or any carried file. (This record's own last edits are after the measured
+commit and are not counted.)
 
 ## 7. Cross-family review
 
