@@ -388,20 +388,44 @@ func TestCodexSelectedConversionRefusesAnEmptySelection(t *testing.T) {
 func TestCodexSelectedItemsMustBelongToTheSelection(t *testing.T) {
 	conversation := readFixtureConversation(t, claudeFixtureRef)
 	selection, _, _ := selectedRollout(t, conversation, "0-3")
-	if err := verifyItemsBelongToSelection(selection, nil, []TargetItem{
+	if err := verifyItemsBelongToSelection(selection, []TargetItem{
 		{Kind: ItemUser, Text: "anything", SourcePosition: len(conversation.Messages) - 1},
 	}); err == nil {
 		t.Errorf("an item attributed to an omitted record was accepted")
 	}
-	if err := verifyItemsBelongToSelection(selection, nil, []TargetItem{
+	if err := verifyItemsBelongToSelection(selection, []TargetItem{
 		{Kind: ItemUser, Text: "not the record's dialogue", SourcePosition: 0},
 	}); err == nil {
 		t.Errorf("an item whose text the carried record does not hold was accepted")
 	}
-	if err := verifyItemsBelongToSelection(selection, nil, []TargetItem{
+	if err := verifyItemsBelongToSelection(selection, []TargetItem{
 		{Kind: ItemToolResult, CallID: "call_1", Text: "an orphan", SourcePosition: 3},
 	}); err == nil {
 		t.Errorf("an unplanned result was accepted")
+	}
+
+	unpaired := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Content: "go"},
+			{Ordinal: 1, Role: "assistant",
+				ToolCalls: []ToolCall{{ToolUseID: "call_1", Name: "Read"}}},
+			{Ordinal: 2, Role: "user",
+				ToolResults: []ToolResult{
+					{ToolUseID: "call_1", ContentRaw: "closed-output", ContentDecoded: true},
+					{ToolUseID: "orphan", ContentRaw: "orphan-output", ContentDecoded: true},
+				}},
+		},
+	}
+	unpairedSelection, _, err := selectFrom(unpaired, "1", false)
+	if err != nil {
+		t.Fatalf("selecting the pair: %v", err)
+	}
+	if err := verifyItemsBelongToSelection(unpairedSelection, []TargetItem{
+		{Kind: ItemToolResult, CallID: "orphan", Text: "orphan-output", SourcePosition: 2},
+	}); err == nil {
+		t.Errorf("an unpaired result on a carried record was accepted as a unit result")
 	}
 }
 

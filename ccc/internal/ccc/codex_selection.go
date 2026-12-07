@@ -217,7 +217,7 @@ func (b *codexRolloutBuilder) writeClosedSelection(selection closedSelection, co
 				"refuses rather than install an empty session",
 		}
 	}
-	if err := verifyItemsBelongToSelection(selection, carrier, b.items); err != nil {
+	if err := verifyItemsBelongToSelection(selection, b.items); err != nil {
 		return err
 	}
 	b.dispositions = rows
@@ -251,13 +251,14 @@ func countPlannedResults(plan map[int]bool) int {
 // its value must be an occurrence that record actually holds (dialogue text, a recorded call, a closed
 // result, or the record's compaction summary). An item the selection did not plan -- an unpaired result,
 // an item attributed to an omitted record, a value the source never recorded -- refuses the selection.
-func verifyItemsBelongToSelection(selection closedSelection, carrier map[resultHandle]struct {
-	record recordHandle
-	index  int
-}, items []TargetItem) error {
+func verifyItemsBelongToSelection(selection closedSelection, items []TargetItem) error {
 	byPosition := make(map[int]closedRecord, len(selection.records))
 	for _, record := range selection.records {
 		byPosition[int(record.id.index)] = record
+	}
+	units := make(map[resultHandle]bool, len(selection.units))
+	for _, unit := range selection.units {
+		units[unit.result] = true
 	}
 	for _, item := range items {
 		record, carried := byPosition[item.SourcePosition]
@@ -290,7 +291,7 @@ func verifyItemsBelongToSelection(selection closedSelection, carrier map[resultH
 			}
 			found := false
 			for index, handle := range bound.results {
-				if _, unit := carrier[handle]; !unit {
+				if !units[handle] {
 					continue
 				}
 				result := bound.message.ToolResults[index]
