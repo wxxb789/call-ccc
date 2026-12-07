@@ -76,11 +76,21 @@ oracle-lock: FAIL — the frozen 0009a oracle moved, or its lock no longer cover
 rc=1
 ```
 
+A frozen *directory* replaced by a symlink to an external copy of the same three files (the shape the
+second review round found):
+
+```text
+$ python <copy>/scripts/oracle-lock.py --root <copy>
+oracle-lock: FAIL — the frozen 0009a oracle moved, or its lock no longer covers it
+  symlink: ccc/internal/ccc/testdata/oracle must be a real path inside the tree, not a symlink
+rc=1
+```
+
 The committed tree answers `oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt` (exit 0).
-The suite (`scripts/tests/test_oracle_lock.py`, twelve cases) turns each frozen shape red in a copy — the
-artifact byte, a line appended to the frozen test, an added file under `testdata/oracle/`, a deleted
-frozen file, a manifest entry outside the frozen set, a malformed entry, a duplicated entry, and the
-manifest removed — and requires the shipped gate's own `main()` over a mutated copy to print
+The suite (`scripts/tests/test_oracle_lock.py`, fourteen cases) turns each frozen shape red in a copy —
+the artifact byte, a line appended to the frozen test, an added file under `testdata/oracle/`, a deleted
+frozen file, a manifest entry outside the frozen set, a malformed entry, a duplicated entry, the manifest
+removed, and a symlinked frozen file or directory — and requires the shipped gate's own `main()` over a mutated copy to print
 `GATE: FAIL — oraclelock`, with the unmutated copy printing `GATE: PASS`. The step's own failure branch (a
 checker that exists and refuses is a FAIL carrying its rc and receipt) is pinned separately in
 `scripts/tests/test_gate.py` (`test_oraclelock_hook_that_fails_fails_the_gate`).
@@ -155,7 +165,16 @@ findings, and the fix round's answer to each:
 | 15 | P3 | The generator's `ArtifactBytes` was the post-substitution length, where the frozen test also compares the raw writer length. | The receipt now takes `len(rollout.Data)`; the pin is length-preserving by construction, and the missing-trailing-line case is fatal, as in the frozen test. |
 | 16 | P3 | The generator runs `go run` four times and adds a second subprocess convention beside `fixturegen`'s. | The binding is one helper for this generator; `fixturegen`'s subprocess is untouched by 0009f's bounds, and the decomposition note now says the wider per-subprocess binding stays with the portability remainder. The repeated `go run` calls are kept: a build-once helper buys ~20 s on this host and adds a binary-lifetime concern to three tests. |
 
+## 8. The Codex review round (PR #31)
+
+The repository's Codex review found two more issues on the pushed head; both are fixed in the same PR:
+
+| # | Severity | Finding | Answer |
+| --- | --- | --- | --- |
+| 17 | P1 | The two new module docstrings (checker, test module) described behaviour, invocation and test inventory at length, against the repository's "brief why notes only" comment rule. | Both trimmed to a few lines: purpose, exit codes, and a pointer to `docs/harness.md`; the gate step's docstring is one line; the generator's package comment keeps only its build prerequisite. |
+| 18 | P2 | A frozen *directory* replaced by a symlink to an external copy of the same files passed the lock: `is_dir()` follows the link and the per-file symlink check saw only regular children. | `symlinked_paths()` now checks the frozen directories themselves and every entry beneath them (files and directories) before any digest, and a `symlink:` receipt is emitted; the digest loop skips symlinked paths. Two suite cases pin it in-process (a patched `Path.is_symlink`, because creating a symlink is privilege-dependent on some hosts and the suite may not add a skip); the hand probe above is the real-filesystem receipt. |
+
 Post-fix verification: the generator's scratch tree is byte-identical to the committed oracle (`diff -r`,
-no output), the four Go tests above are green again, `scripts/tests/test_oracle_lock.py` passes twelve
-cases, `scripts/tests/test_python_floor.py` passes, and the final gate run is §5's transcript (re-run
-after the fix round).
+no output), the four Go tests above are green again, `scripts/tests/test_oracle_lock.py` passes fourteen
+cases, `scripts/tests/test_python_floor.py` passes, and the gate transcript in §5 is the pre-docstring-run
+run; the post-review gate run is §9.

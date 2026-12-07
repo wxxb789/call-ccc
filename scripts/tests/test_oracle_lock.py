@@ -1,18 +1,8 @@
 #!/usr/bin/env python3
-"""The frozen 0009a oracle's lock: a moved byte is refused, and the gate says so.
+"""Must-fail cases for scripts/oracle-lock.py: every frozen shape is mutated in a copy and must be refused.
 
-Goal 0009f makes 0009a's freeze mechanical. These cases read the shipped lock the way the gate does --
-`scripts/oracle-lock.py --root <tree>` -- against a copy of the frozen paths, and mutate one shape at
-a time: one byte of the artifact, one line of the frozen test, one added file inside the frozen
-directory, and the manifest removed. Each must answer FAIL and print a receipt naming what moved; the
-unmutated copy must answer PASS. The last two cases run the shipped gate over those copies, so the
-step's wiring is exercised and not only the checker's.
-
-The copies are built by hand rather than with a copy of the repository, so no case needs git, a Go
-module or an installed tool: the gate's other steps are the disclosed SKIP/NA answers a throw-away tree
-gives them, and the two verdict cases drive the shipped gate in-process with only its gofmt step stubbed
-(the subject is the lock, and a tree holding the frozen `*.go` file would otherwise need a Go toolchain
-the suite's empty-`PATH` child cannot have).
+A copy needs no git, no Go module and no installed tool; the two gate cases drive the shipped gate's own
+main() in-process with its host-dependent gofmt and secrets steps stubbed.
 """
 
 from __future__ import annotations
@@ -184,12 +174,30 @@ class LockCase(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("is listed twice", proc.stdout)
 
-    def test_a_traversal_entry_is_classified_outside_the_frozen_set(self) -> None:
+    def checker_module(self):
         spec = importlib.util.spec_from_file_location("oracle_lock_under_test", CHECKER)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        return module
+
+    def test_a_traversal_entry_is_classified_outside_the_frozen_set(self) -> None:
+        module = self.checker_module()
         self.assertFalse(module.inside_frozen(FROZEN_DIR + "/../escape.json"))
         self.assertFalse(module.inside_frozen(FROZEN_DIR + "\\artifact.jsonl"))
+
+    def assert_symlink_refused(self, relative: str) -> None:
+        tree = self.tree()
+        module = self.checker_module()
+        with mock.patch.object(Path, "is_symlink", lambda path: path.as_posix().endswith(relative)):
+            with self.assertRaises(module.Failure) as raised:
+                module.run(tree.root)
+        self.assertIn("symlink: " + relative, "\n".join(raised.exception.offenders))
+
+    def test_a_symlinked_frozen_directory_is_refused(self) -> None:
+        self.assert_symlink_refused(FROZEN_DIR)
+
+    def test_a_symlinked_frozen_file_is_refused(self) -> None:
+        self.assert_symlink_refused(ARTIFACT)
 
     def test_the_gate_refuses_a_mutated_oracle(self) -> None:
         tree = self.tree(gate=True, mutate="artifact")

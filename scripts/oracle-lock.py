@@ -1,22 +1,9 @@
 #!/usr/bin/env python3
-"""Refuse a tree whose frozen 0009a oracle moved. Offline; one manifest beside this script.
+"""Refuse a tree whose frozen 0009a oracle moved. Offline: one manifest, one digest per frozen path.
 
-Goal 0009a froze `ccc/internal/ccc/oracle_test.go` and `ccc/internal/ccc/testdata/oracle/` as read-only
-for the rest of goal 0009, and goal 0009f makes that rule mechanical: `scripts/oracle-lock.txt` records
-the SHA-256 of every frozen file, and this check re-derives each one. A changed, missing, added, symlinked
-or uncovered file -- and a manifest entry outside the frozen set -- prints a receipt naming the path (and,
-for a moved file, the recorded and actual digests), and exits 1.
-
-The lock's limit is stated rather than implied: the bytes can be moved by editing this checker, the gate's
-step, `scripts/gate-required.txt` or the manifest in the same change, so the lock makes a move visible in
-review or in the gate's `partial` verdict, not impossible. That is the same shape as `upstream-parity.py`'s
-manifest, and the reason the manifest is a separate, reviewable diff.
-
-Run by the gate as the required `oraclelock` step (docs/harness.md); also runnable by hand:
-
-    python3 scripts/oracle-lock.py [--root DIR]
-
-Exit codes: 0 every frozen byte matches the lock, 1 the lock is violated or unreadable.
+Exit codes: 0 every frozen byte matches the lock, 1 the lock is violated or unreadable. The lock's limit
+and the regeneration procedure are stated in docs/harness.md; the gate runs this as the required
+`oraclelock` step.
 """
 
 from __future__ import annotations
@@ -58,6 +45,18 @@ def inside_frozen(relative: str) -> bool:
     return relative in FROZEN_FILES or relative.startswith(
         tuple(directory + "/" for directory in FROZEN_DIRS)
     )
+
+
+def symlinked_paths(root: Path) -> list[str]:
+    found = [relative for relative in FROZEN_DIRS if (root / relative).is_symlink()]
+    for relative in FROZEN_DIRS:
+        directory = root / relative
+        if directory.is_dir():
+            found.extend(
+                path.relative_to(root).as_posix() for path in sorted(directory.rglob("*"))
+                if path.is_symlink()
+            )
+    return sorted(found)
 
 
 def frozen_paths(root: Path) -> list[str]:
@@ -104,11 +103,16 @@ def read_lock(path: Path) -> dict[str, str]:
 def run(root: Path) -> str:
     locked = read_lock(root / MANIFEST)
     on_disk = frozen_paths(root)
+    symlinked = set(symlinked_paths(root))
 
     offenders = [
         f"outside: {relative} is recorded but is not a frozen path" for relative in sorted(locked)
         if not inside_frozen(relative)
     ]
+    offenders.extend(
+        f"symlink: {relative} must be a real path inside the tree, not a symlink"
+        for relative in sorted(symlinked)
+    )
     covered = {relative: recorded for relative, recorded in locked.items() if inside_frozen(relative)}
     for relative in sorted(set(covered) - set(on_disk)):
         offenders.append(
@@ -118,12 +122,8 @@ def run(root: Path) -> str:
         offenders.append(
             f"uncovered: {relative} is inside the frozen set but the lock records nothing for it"
         )
-    for relative in sorted(set(covered) & set(on_disk)):
-        path = root / relative
-        if path.is_symlink():
-            offenders.append(f"symlink: {relative} must be a regular file, not a symlink")
-            continue
-        actual = digest(path)
+    for relative in sorted(set(covered) & set(on_disk) - symlinked):
+        actual = digest(root / relative)
         if actual != covered[relative]:
             offenders.append(f"moved: {relative} recorded sha256 {covered[relative]}, actual {actual}")
     if offenders:

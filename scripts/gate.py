@@ -338,13 +338,7 @@ def step_parity() -> tuple[str, str]:
 
 
 def step_oraclelock() -> tuple[str, str]:
-    """The frozen 0009a oracle's bytes, re-derived from the lock committed beside them.
-
-    ``scripts/oracle-lock.py`` answers with one verdict line and a receipt per moved path; a
-    non-zero exit is a failure of this required step, so a tree whose frozen test or expectation
-    moved cannot pass -- see the script's docstring for what the lock does and does not make
-    impossible.
-    """
+    """The frozen 0009a oracle against scripts/oracle-lock.txt (docs/harness.md)."""
     script = ROOT / "scripts" / "oracle-lock.py"
     if not script.exists():
         return NA, "no scripts/oracle-lock.py in this tree yet"

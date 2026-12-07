@@ -57,7 +57,8 @@ scratch directory and diff it instead of trusting its prose.
   `oraclelock`.
 - **D4 — The lock's own failure is a must-fail regression.** Cases under `scripts/tests/` mutate each frozen
   shape in a copy of the tree (one byte in the artifact, one line in the frozen test, one added file, one
-  deleted file, an outside manifest entry, a malformed and a duplicated entry, a missing manifest) and
+  deleted file, an outside manifest entry, a malformed and a duplicated entry, a missing manifest, and a
+  symlinked frozen file or directory) and
   assert the checker refuses with the receipt naming what moved; the unmutated copy passes; and the whole
   gate over a mutated copy answers `GATE: FAIL` naming `oraclelock`.
 - **D5 — The rule and its limit are stated where a later lane reads it.** `docs/harness.md` names the step

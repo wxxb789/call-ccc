@@ -1,5 +1,4 @@
-// Command oraclegen writes the frozen Codex conversion oracle (goal 0009a) and is its only reproducing
-// producer: the three committed files are re-derived here, so a baseline is regenerated rather than edited.
+// Command oraclegen writes the frozen Codex conversion oracle (goal 0009a) and is its only producer.
 // Building it needs a C compiler, because the continuation package it imports binds sqlite3.
 package main
 

@@ -55,6 +55,8 @@ churn stays the conductor's rule; this increment does not pretend to implement a
 - A manifest entry outside the frozen set → `outside: docs/README.md`.
 - A malformed and a duplicated manifest entry → `is not a SHA-256 digest` / `is listed twice`.
 - The manifest removed → `oracle-lock.txt is missing`.
+- A symlinked frozen file, or a symlinked frozen directory → `symlink: … must be a real path inside the
+  tree, not a symlink`.
 - The whole gate over the mutated copy → `GATE: FAIL` whose failing-step list names `oraclelock`, with the
   checker's receipt in the step detail.
 
