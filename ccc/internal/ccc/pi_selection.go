@@ -48,8 +48,7 @@ func ConvertSelectedToPiSession(selection closedSelection, opts PiTargetOptions)
 }
 
 // convertSelectedToFamilySession is the one lowering both family routes run: the route's own family
-// conversion decides the records around the conversation (OMP's title slot and model binding, its
-// provider and model answers) and the shared walk lowers the closure's records into the family's tree.
+// conversion decides the records around the conversation, and the shared walk lowers its records.
 func convertSelectedToFamilySession(
 	selection closedSelection, opts PiTargetOptions, family piFamilyConversion,
 ) (PiSession, error) {

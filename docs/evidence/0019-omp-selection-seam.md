@@ -317,5 +317,6 @@ Every required step (`parity`, `oraclelock`, `citations`, `selftest`) is `PASS`.
 `portability` step could not be checked on this host: git cannot check out the pinned upstream's own
 `internal/parser/testdata/data-version-corpus/...` path on Windows (the platform's path length), so the
 step reports `INCOMPLETE` with that reason and the verdict discloses it rather than claiming a full pass.
-This §6 block is the only edit after that gate run; it changes no file the gate's steps read for
-correctness (the evidence-reading and transcript-claim selftest cases were re-run against it and pass).
+This §6 block and a comment-only trim of the new tests and wrappers (a Codex review finding) are the only
+edits after that gate run; neither changes behavior. The evidence-reading and transcript-claim selftest
+cases were re-run against the block and pass, and CI runs the full gate on the final tree.

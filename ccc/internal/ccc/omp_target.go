@@ -187,11 +187,8 @@ func ompTargetAsPi(opts OMPTargetOptions) PiTargetOptions {
 	}
 }
 
-// convertSelectedToOMPTarget is this route's selection entry (goal 0019): the closed selection is the
-// whole input, and OMP's own family shape lowers it, so every assistant record the writer produces -- a
-// source record's own entry and the entry it synthesizes for carried calls alike -- states the model and
-// provider OMP's request builder requires, from the target home's own answer (piFamilyShape) and never
-// from a source-side label copied onto a record the source did not write.
+// convertSelectedToOMPTarget is this route's selection entry: OMP's family shape fills the provider and
+// model its request builder requires from the target home's own answer, never a source-side label.
 func convertSelectedToOMPTarget(selection closedSelection, in targetConvertInput) (convertedTarget, error) {
 	session, err := ConvertSelectedToOMPSession(selection, OMPTargetOptions{
 		CLIVersion:     in.CLIVersion,
@@ -219,10 +216,8 @@ func convertSelectedToOMPTarget(selection closedSelection, in targetConvertInput
 }
 
 // ConvertSelectedToOMPSession turns a closed selection into an OMP session through the same identity,
-// clock, tree and record-walk cell the unflagged OMP conversion writes: OMP's own title slot and session
-// model binding surround the records the closure delivered, and its own provider/model answers fill the
-// fields its request builder reads. It writes no file; installation is the caller's step
-// (InstallOMPSession).
+// clock, tree and record walk the unflagged conversion writes, with OMP's own title slot, session model
+// binding and provider/model answers. It writes no file; installation is the caller's step.
 func ConvertSelectedToOMPSession(selection closedSelection, opts OMPTargetOptions) (PiSession, error) {
 	return convertSelectedToFamilySession(selection, ompTargetAsPi(opts), ompFamilyConversion(opts))
 }

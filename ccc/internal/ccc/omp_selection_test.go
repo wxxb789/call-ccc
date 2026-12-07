@@ -57,10 +57,8 @@ func ompSelectedAssistantRecords(t *testing.T, data []byte) []ompEntry {
 	return assistants
 }
 
-// TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape is D1/D2's ordinary arm on this route:
-// OMP's own writer lowers the closure's records into the family's tree, its title slot and session model
-// binding are the records OMP's format adds, the excluded record's text is absent, the per-record table
-// accounts for every record the read surfaced, and the installed artifact verifies with the plan check.
+// TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape is D1/D2 on this route, including OMP's
+// title slot and session binding and the installed artifact's plan check.
 func TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape(t *testing.T) {
 	conversation := readFixtureConversation(t, claudeFixtureRef)
 	selection, report, session := selectedOMPSession(t, conversation, "0-3")
@@ -161,8 +159,7 @@ func TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape(t *testing
 	}
 }
 
-// TestOMPSelectedConversionWritesOnlyTheClosureResults pins the plan's omit half on this route: a result
-// the read links to no call is counted by the selection and never written into a selected OMP session.
+// TestOMPSelectedConversionWritesOnlyTheClosureResults pins the plan's omit half on this route.
 func TestOMPSelectedConversionWritesOnlyTheClosureResults(t *testing.T) {
 	conversation := craftedPiConversation(
 		Message{Role: "assistant", Dialogue: "I will read it.", DialogueProjected: true,
@@ -182,9 +179,7 @@ func TestOMPSelectedConversionWritesOnlyTheClosureResults(t *testing.T) {
 	ompSelectedAssistantRecords(t, session.Data)
 }
 
-// TestOMPSelectedConversionCarriesTheCounterpartOfASplitPair pins D3 on this route: a specification that
-// names the call's record and not its result's carries the result as a disclosed counterpart, while the
-// same selection under the strict arm is refused by name before anything is written.
+// TestOMPSelectedConversionCarriesTheCounterpartOfASplitPair pins D3 on this route.
 func TestOMPSelectedConversionCarriesTheCounterpartOfASplitPair(t *testing.T) {
 	conversation := craftedPiConversation(
 		Message{Role: "assistant", Dialogue: "the call", DialogueProjected: true,
@@ -210,10 +205,8 @@ func TestOMPSelectedConversionCarriesTheCounterpartOfASplitPair(t *testing.T) {
 	}
 }
 
-// TestOMPSelectedConversionRefusesARecordWithNoPlanCheckedEvidence pins the D1 refusal on this route: a
-// delivered record whose lowering places no plan-checked evidence refuses the whole selection by name --
-// OMP's own name in the refusal -- and an all-empty selection refuses rather than install an empty OMP
-// session with a title slot and a binding around nothing.
+// TestOMPSelectedConversionRefusesARecordWithNoPlanCheckedEvidence pins D1's refusal on this route: the
+// selection is refused by name and the OMP route is the name it carries.
 func TestOMPSelectedConversionRefusesARecordWithNoPlanCheckedEvidence(t *testing.T) {
 	tooling := readFixtureConversation(t, claudeToolingFixtureRef)
 	ordinal := -1
@@ -258,11 +251,7 @@ func TestOMPSelectedConversionRefusesARecordWithNoPlanCheckedEvidence(t *testing
 }
 
 // TestOMPSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome is D6's first negative
-// case on this route. The selected record keeps a call whose archive-derived ResultContent holds a progress
-// event, while the record the read held that event on is omitted. With the carried plan the summary is not
-// written (the call stays outstanding, counted by the selection); the second arm lowers the same *reduced*
-// document through the unflagged writer, which has no seam to read and publishes the summary as the call's
-// completion. Every assistant record the selected artifact holds still states the target's own provider.
+// case: the reduced-document arm is the finding this route must not reproduce.
 func TestOMPSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome(t *testing.T) {
 	progress := "still running: the read has not returned"
 	callRecord := Message{
@@ -306,11 +295,7 @@ func TestOMPSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutc
 }
 
 // TestOMPSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFor is D6's second negative
-// case on this route: a compaction boundary record that accounts for a call and the result it replaced.
-// The writer publishes the boundary alone -- OMP's compaction entry, like Pi's, has no field for either --
-// and counts both by the writer's own category, which the record's disposition row repeats. The second arm
-// lowers the same reduced document through the unflagged writer, where the same evidence vanishes with no
-// count. The delivered assistant record beside the boundary keeps OMP's model/provider requirement.
+// case; the boundary sits mid-stream so the post-boundary entry still chains through it.
 func TestOMPSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFor(t *testing.T) {
 	boundary := Message{
 		Role: "assistant", IsCompactBoundary: true, Content: "the retry work so far",
@@ -375,10 +360,7 @@ func TestOMPSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFo
 	}
 }
 
-// TestOMPSelectedConversionKeepsAnOmittedRecordsPlaceInTheTree pins D6's retained ancestry on this
-// format: the child of a record the selection omits hangs off the place the unflagged writer gives that
-// record -- never off the entry before it on the reduced stream -- and the walk still reaches OMP's model
-// binding from the file's last entry.
+// TestOMPSelectedConversionKeepsAnOmittedRecordsPlaceInTheTree pins D6's retained ancestry on this format.
 func TestOMPSelectedConversionKeepsAnOmittedRecordsPlaceInTheTree(t *testing.T) {
 	conversation := craftedPiConversation(
 		Message{Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
@@ -429,9 +411,7 @@ func TestOMPSelectedConversionKeepsAnOmittedRecordsPlaceInTheTree(t *testing.T) 
 }
 
 // TestOMPSelectedConversionTakesTheLeafFromTheSeamNotTheLineWalk pins D6's pre-cut membership on this
-// format: the selection able to end on a record the unflagged line walk leaves off the source's line
-// succeeds from the read's own branch verdict, while the unflagged rule over the same read would have
-// refused -- and a read establishing the record off the line refuses the selection.
+// format; the unflagged rule's different answer over the same read is asserted beside it.
 func TestOMPSelectedConversionTakesTheLeafFromTheSeamNotTheLineWalk(t *testing.T) {
 	conversation := craftedPiConversation(
 		Message{Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
@@ -460,9 +440,7 @@ func TestOMPSelectedConversionTakesTheLeafFromTheSeamNotTheLineWalk(t *testing.T
 	}
 }
 
-// TestOMPSelectedConversionRefusesARecordTheTargetTreeCannotPlace pins the target-side reachability check
-// on this route: a delivered record whose read stated no source line, and whose final entry the loader's
-// walk from the last entry cannot reach, refuses the whole selection before installation.
+// TestOMPSelectedConversionRefusesARecordTheTargetTreeCannotPlace pins the target-side reachability check.
 func TestOMPSelectedConversionRefusesARecordTheTargetTreeCannotPlace(t *testing.T) {
 	conversation := craftedPiConversation(
 		Message{Role: "user", Dialogue: "root", DialogueProjected: true, SourceUUID: "r0"},
@@ -486,9 +464,7 @@ func TestOMPSelectedConversionRefusesARecordTheTargetTreeCannotPlace(t *testing.
 	}
 }
 
-// TestOMPSelectedConversionRefusesASplitUnitOnACompactionBoundary pins both directions of the unit rule:
-// a closed call/result pair with one side on a compaction boundary and the other outside it refuses before
-// anything is written, whichever side the boundary holds.
+// TestOMPSelectedConversionRefusesASplitUnitOnACompactionBoundary pins both directions of the unit rule.
 func TestOMPSelectedConversionRefusesASplitUnitOnACompactionBoundary(t *testing.T) {
 	call := ToolCall{ToolUseID: "toolu_1", Name: "Read", InputJSON: `{"file_path":"a"}`}
 	result := ToolResult{ToolUseID: "toolu_1", ContentRaw: "the result"}
@@ -530,15 +506,7 @@ func TestOMPSelectedConversionRefusesASplitUnitOnACompactionBoundary(t *testing.
 }
 
 // TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistantRecord pins the OMP-only
-// clause: the format's requirement that every assistant record carry a non-empty `model` and `provider`
-// is satisfied by the target's own projection (the answers the route asked of the harness) rather than by
-// stamping the source's session label onto records the source did not write. Every assistant entry --
-// a source answer's own entry and the entry the writer synthesizes for a carried call alike -- states the
-// target home's provider; the model is the source's where the record recorded one (the format's field
-// means who produced the words) and the target home's configured id where it recorded none. The two
-// control arms are what make the case discriminate: the same selection through Pi's family shape writes
-// no provider at all, and an OMP conversion with no target answer writes none either -- so a passing case
-// cannot come from imported values.
+// clause; the Pi-shape and no-answer arms prove the values are the target's projection, not imported.
 func TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistantRecord(t *testing.T) {
 	conversation := craftedPiConversation(
 		Message{Role: "user", Dialogue: "run it", DialogueProjected: true},
@@ -608,9 +576,7 @@ func TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistan
 	}
 }
 
-// TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree pins the verifier half OMP now shares:
-// a plan row the installed file does not match turns the structure block red with the mismatched position,
-// while a matching artifact verifies.
+// TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree pins the verifier half OMP shares.
 func TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree(t *testing.T) {
 	conversation := readFixtureConversation(t, claudeFixtureRef)
 	_, _, session := selectedOMPSession(t, conversation, "0-3")
@@ -670,13 +636,8 @@ func TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree(t *testing.T)
 	}
 }
 
-// TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding pins the prefix cut on this route: a
-// selection whose first record is omitted, over a read whose first record names itself (the cycle a
-// source may record), starts the retained stream at the place the writer resolved -- OMP's own
-// model_change entry -- without charging the relation as invented, exactly as Pi's route does. The
-// preamble is not a source record written before the stream, so the truncated-prefix rule must key on
-// "no entry written" rather than "no place to hang off"; keying on the latter made OMP charge one
-// unresolved relation here while Pi charged none.
+// TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding pins the prefix cut: the preamble is a
+// place, not a source entry, so OMP must charge the same zero Pi does and keep the binding on the walk.
 func TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding(t *testing.T) {
 	conversation := craftedPiConversation(
 		Message{Role: "user", SourceUUID: "u0", SourceParentUUID: "u0"},
