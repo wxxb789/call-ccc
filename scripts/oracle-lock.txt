@@ -1,0 +1,10 @@
+# The frozen 0009a oracle, byte for byte (goal 0009f). Read-only for the rest of goal 0009:
+# a later round that moves one of these files fails the gate's required `oraclelock` step.
+# Regenerate the baseline with `go run ./internal/ccc/oraclegen -root <new dir>` from ccc/ and
+# copy the result here deliberately; the generator refuses to write over an existing baseline.
+#
+# sha256                                                            path
+262a7232a806f24b104a4a6d8291b3f3bb986b5f2217b7b98a6aa97449ade556  ccc/internal/ccc/oracle_test.go
+bcf0d1f71426116687cb7ae0bbc94389126cb8ff86e95b370968d835e3fff9b4  ccc/internal/ccc/testdata/oracle/artifact.jsonl
+c54921d9e984fd5c704e3f2e7cfc50f64dc6dcd2ce67809fd89753aadc636cb9  ccc/internal/ccc/testdata/oracle/conversation.json
+9ff4e81c41c1209b15b0792a166641112c476200bed36589b6eb8faf0ec26d57  ccc/internal/ccc/testdata/oracle/receipt.json

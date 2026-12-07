@@ -1,6 +1,6 @@
 # Plan — 0009d — Codex lowering and native acceptance
 
-Contract: [`docs/goals/0009d-codex-lowering.md`](../goals/0009d-codex-lowering.md).
+Contract: [`docs/goals/0009d-codex-lowering.md`](../goals/archive/0009d-codex-lowering.md).
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).
 

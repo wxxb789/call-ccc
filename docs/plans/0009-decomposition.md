@@ -84,14 +84,19 @@ implemented predicates above, the implementation governs):
 The v3 form of A2-1 (`feat/0009a-native-oracle-v3`, PR #23) stopped at review round 5 — findings 6 → 2 → 2 →
 2 → 5, a severity rise, non-contractive — and was re-decomposed rather than re-budgeted. What lands is the
 **freeze only**: `ccc/internal/ccc/oracle_test.go` plus its frozen `ccc/internal/ccc/testdata/oracle/`, both
-**read-only for the rest of goal 0009** — that rule is live policy now, and the gate does not yet enforce it;
-its mechanical enforcement is one of the things 0009f adds (goal 0009a's live contract). The v3 remainder moves
+**read-only for the rest of goal 0009** — that rule is live policy, and 0009f made it mechanical: the gate's
+required `oraclelock` step (`scripts/oracle-lock.py` over `scripts/oracle-lock.txt`) refuses a moved byte,
+and `ccc/internal/ccc/oraclegen` is the frozen tree's only producer (goal 0009a's live contract). The v3 remainder moves
 to goal **0009f** (owner-approved 2026-11-30): the `oraclegen`
 command and its hardening (an explicit output directory; refusing to overwrite an existing baseline); the
 oracle lock's mechanical conductor enforcement (a rejection receipt for a round that moves the frozen test
 together with production code); the pristine-module binding for any generator subprocess; and the
 gate/harness-portability work (retiring the nested full-suite self-run and the exact skip inventory). PR #23
-stays open for that record; this note is the decomposition's account of the move. *(2026-12-03: PR #23 was
+stays open for that record; this note is the decomposition's account of the move. *(2026-12-07: the
+generator and the in-repo lock landed as 0009f; the conductor's own enforcement and the portability subject
+remain — Q-0009f-01 records that the latter needs its own bounded re-cut; the generator subprocess 0009f
+binds is `oraclegen`'s against ambient workspaces (`GOWORK=off`) with the caller's `GOFLAGS` inherited,
+while the wider per-subprocess binding, `-modfile` propagation included, stays with that remainder.)* *(2026-12-03: PR #23 was
 closed and its head tag `archive/0009a-native-oracle-v3-r5` created, so the repository holds no open PR and
 the single-writer guard is released — that closure is what let A2-2's re-cut start.)*
 

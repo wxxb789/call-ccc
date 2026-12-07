@@ -1,0 +1,17 @@
+# 0009f — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# D3's lock rule (a moved, missing, added or uncovered frozen path is refused with a receipt) and D4's
+#   must-fail cases (the mutated artifact, test, added file, missing manifest, the whole gate over a
+#   mutated copy, and a failing oraclelock hook) are Python cases under scripts/tests/, run by the gate's
+#   selftest step; the four-column form holds Go tests only.
+# The frozen call↔result pairing itself is 0009a's oracle_test.go, which this increment does not edit and
+#   re-runs unchanged; docs/evidence/0009f-oracle-lock.md quotes its result.
+#
+rule_id	test	package	artifact
+D1-cli	TestOracleGenRefusesToOverwriteTheBaseline	./internal/ccc	D1 — an existing baseline is refused by name before anything is written, and the refused run moves no byte
+D1-root	TestOracleGenRequiresAnExplicitRoot	./internal/ccc	D1 — the output directory is an explicit input; the command has no default root
+D2-repro	TestOracleGenReproducesTheFrozenTree	./internal/ccc	D2 — the generator's scratch tree matches the committed oracle by file set and sha256, and the committed tree is not written during the run

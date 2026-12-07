@@ -1,12 +1,13 @@
 # 0009d — Codex lowering and native acceptance
 
-**Status:** **Implemented on `feat/0009d-codex-lowering`; awaiting operator acceptance.** Ready 2026-11-21 (owner fork A2: goal 0009 decomposed into four ordered increments — the
-native oracle frozen first, so the verifier can never again be co-mutated with the implementation it judges).
-**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](0009-selective-context.md); the
+**Status:** **Accepted: merged onto `main` as `df20848`; archived.** Ready 2026-11-21 (owner fork A2: goal
+0009 decomposed into four ordered increments — the native oracle frozen first, so the verifier can never
+again be co-mutated with the implementation it judges).
+**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](../0009-selective-context.md); the
 decomposition's rationale, the two cross-family consults it came from, and the per-increment proof obligations
-are in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
+are in [`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md).
 
-**Prerequisite:** [0009c](archive/0009c-selection-closure.md).
+**Prerequisite:** [0009c](0009c-selection-closure.md).
 
 ## Intended advance
 

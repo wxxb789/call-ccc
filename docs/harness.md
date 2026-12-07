@@ -20,6 +20,7 @@ archived in [`docs/evidence/harness-history.md`](evidence/harness-history.md).
 | `portability` | `scripts/portability.py` (optional, network) | `ccc/` builds and tests against a *pristine* checkout of the pin |
 | `selftest` | `python3 -m unittest discover -s scripts/tests` (required) | the harness's own rules still hold |
 | `parity` | `scripts/upstream-parity.py` (required) | every carried AgentsView file still matches the pinned revision |
+| `oraclelock` | `scripts/oracle-lock.py` (required) | the frozen 0009a oracle's bytes still match `scripts/oracle-lock.txt` |
 | `citations` | `scripts/obligation-citations.py` (required) | every row of every `docs/evidence/*-citations.tsv` cites a Go test that runs and passes |
 | `secrets` | `gitleaks detect --no-git --source <scope>` when available | no credentials in the files this repository owns |
 
@@ -71,6 +72,21 @@ python3 scripts/portability.py --upstream DIR  # use an existing clean checkout 
 Environment overrides: `CCC_UPSTREAM_DIR`, `CCC_UPSTREAM_CACHE`. Exit `2` (cannot fetch/checkout)
 is disclosed by the gate as `SKIP` (`GATE: PASS (partial: portability did not run — …)`).
 
+## `oraclelock`: the frozen oracle against its lock
+
+`scripts/oracle-lock.py` (required) re-derives the SHA-256 of every path goal 0009a froze as read-only
+for goal 0009 — `ccc/internal/ccc/oracle_test.go` and every file under
+`ccc/internal/ccc/testdata/oracle/` — and compares it with `scripts/oracle-lock.txt`. A changed, missing,
+added, symlinked or uncovered file, a manifest entry outside the frozen set, and a missing or malformed
+manifest all answer `oracle-lock: FAIL` with a receipt naming the path — and, for a moved file, the
+recorded and actual digests; the gate then fails on its required step. The lock is a manifest rather than
+code for the same reason the carry's pin is: an expectation is data beside the check, and moving it is a
+separate, reviewable diff. **Its limit is disclosed:** a caller can move the bytes by editing the manifest,
+the checker, the gate's step or `scripts/gate-required.txt` in the same change, so the lock makes a moved
+judge visible in review or in the gate's `partial` verdict, not impossible. Moving the frozen bytes is a
+deliberate act — regenerate into a new directory with `go run ./internal/ccc/oraclegen -root <dir>` from
+`ccc/`, diff, then update the corpus and `scripts/oracle-lock.txt` together.
+
 ## `citations`: the obligation manifests
 
 `scripts/obligation-citations.py` (required) discovers `docs/evidence/*-citations.tsv` in sorted
@@ -91,10 +107,12 @@ secret corpora). Reports the exact scope and file count.
 
 - `scripts/gate-targets.txt` — Go package patterns for `build`/`vet`/`test` inside `ccc/` (absent → `./...`).
 - `scripts/gate-goflags.txt` — extra Go flags (`-tags fts5`, required for inherited SQLite FTS5).
-- `scripts/gate-required.txt` — steps that must `PASS`: `parity`, `citations`, `selftest`.
-- `scripts/upstream-parity.py`, `scripts/portability.py`, `scripts/obligation-citations.py` — standalone checkers invoked by `gate.py`.
-- `scripts/tests/` — stdlib regression suite for the gate, parity, importer, citations, native
-  checks, Python 3.11 floor, evidence/transcript claims (`test_evidence_claims.py`,
+- `scripts/gate-required.txt` — steps that must `PASS`: `parity`, `oraclelock`, `citations`, `selftest`.
+- `scripts/upstream-parity.py`, `scripts/portability.py`, `scripts/oracle-lock.py`, `scripts/obligation-citations.py` — standalone checkers invoked by `gate.py`.
+- `scripts/oracle-lock.txt` — the frozen 0009a oracle's digests, one `<sha256>  <path>` line per
+  file; checked by the required `oraclelock` step above.
+- `scripts/tests/` — stdlib regression suite for the gate, parity, importer, citations, the
+  oracle lock, native checks, Python 3.11 floor, evidence/transcript claims (`test_evidence_claims.py`,
   `test_gate_transcript_claims.py`), and CI matrix claims (`test_ci_matrix_claim.py`).
 - `CALLCCC_GATE_ROOT` — run `gate.py` against an alternate tree (used by `scripts/tests/`).
 - `scripts/{codex,claude,pi,omp,opencode}-native-check.py`, `scripts/codex-selected-native-check.py`

@@ -3324,3 +3324,46 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   narrows to the occurrences that answer still cannot represent.
 - **Settled by:** D1's "no third outcome", Q-0009c-01 (the refusal belongs to the route's writer), and the
   citations in `docs/evidence/0009d-citations.tsv`.
+
+## Q-0009f-01 — The v3 remainder's portability subject is split out of 0009f
+
+- **Status:** resolved (default taken by the 0009f implement stage, 2026-12-07)
+- **Question:** goal 0009f inherits the v3 remainder's two named subjects — the `oraclegen` command with the
+  oracle lock's mechanical enforcement, and the gate/harness-portability work (retiring the nested full-suite
+  self-run and the exact skip inventory). Do both ride one increment?
+- **Options:** (a) one increment for both; (b) scope this increment to the oracle lock and its producer, and
+  give the portability subject its own bounded re-cut.
+- **Default taken:** (b). The two subjects share no mechanism: the lock is a digest manifest plus a required
+  gate step, while the portability subject rewrites how the suite re-runs itself and how the host/skip
+  inventory is stated. Folding them together would put an unrelated harness rewrite inside a reviewed diff
+  whose proof obligation is the frozen oracle, and a single-pass audit has no reading that covers both. The
+  portability subject therefore remains named in `docs/plans/0009-decomposition.md` and needs its own goal
+  re-cut; nothing about it is claimed by 0009f's evidence.
+- **Reversal:** schedule the portability work as the next harness increment (it is independent of
+  0009d/0018–0021), or fold it into a future goal file that names both.
+- **Settled by:** the decomposition's own per-increment rule — one proof obligation per increment — and the
+  0009f dispatch's bounded scope (CLI + lock + must-fail test).
+
+## Q-0009f-02 — The oracle lock proves bytes, not the impossibility of editing its own manifest
+
+- **Status:** resolved (default taken by the 0009f implement stage, 2026-12-07)
+- **Question:** 0009a's D5 defers "a conductor rejection receipt for a round that moves the frozen test
+  together with production code". The conductor is not part of this tree, so what can the tree enforce?
+- **Options:** (a) a committed digest manifest beside the gate (`scripts/oracle-lock.txt`) plus a required
+  `oraclelock` step that refuses any moved, missing, added or uncovered path with a receipt; (b) embed the
+  expected digests in the checker's own code; (c) leave the rule as prose until the conductor is available.
+- **Default taken:** (a). It is the same shape as the carry's parity pin: an expectation is committed data
+  beside the check, the failure names the path (and both digests for a moved file), and a later round that
+  moves the judge must make a separate edit to the manifest, the checker, the gate's step or
+  `scripts/gate-required.txt`. The limit is disclosed rather than hidden: a caller *can* edit any of those in
+  the same change, so the lock makes a move visible in review or in the gate's `partial` verdict, not
+  impossible. The
+  conjunction with production churn ("judge must move to pass") stays the external conductor's rule; the gate
+  rejects any move, which is the stronger offline statement. (b) hides the expectation inside executable code
+  and makes the diff less readable, and (c) leaves 0009a's freeze unenforced, which is the defect 0009f exists
+  to remove.
+- **Reversal:** when the conductor is wired to this repository, it can consume the same receipt (a FAIL line
+  plus one `moved:`/`uncovered:`/`missing:` record per path) and add the production-churn conjunction; the
+  manifest and checker stay as they are.
+- **Settled by:** the gate's own growth policy (a check is a step plus an in-repo knob), the parity precedent,
+  and `scripts/tests/test_oracle_lock.py`'s must-fail cases.

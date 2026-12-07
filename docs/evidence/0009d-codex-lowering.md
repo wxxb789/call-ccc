@@ -2,7 +2,7 @@
 
 Increment branch `feat/0009d-codex-lowering` at base `ff487e9c9a08c3728652a8c5a2ba6a218f24b547`
 (`docs: trim AGENTS.md and docs/harness.md bloat (#29)`). Contract:
-[`docs/goals/0009d-codex-lowering.md`](../goals/0009d-codex-lowering.md); plan:
+[`docs/goals/0009d-codex-lowering.md`](../goals/archive/0009d-codex-lowering.md); plan:
 [`docs/plans/0009d-codex-lowering.md`](../plans/0009d-codex-lowering.md) (its "where the implementation
 departed" section names the choices the accepted plan left open); citations:
 [`0009d-citations.tsv`](0009d-citations.tsv).
