@@ -208,19 +208,21 @@ Every target writer reads message text through `dialogueOf`.
   **single outcome slot**: only a closed unit's recorded result is written, and a unit whose result has
   no truthfully writable state (no recorded status word, a progress event, a third status word, empty or
   whitespace-only text) refuses the whole selection by name while planning, before any message is
-  written, rather than publish the call under an invented state; a call the source left undischarged is
-  omitted and counted, never completed. A result occurrence crosses inside the
-  call's message while the item is attributed to the record it was read on, so each row's item count is
-  the occurrence's own. Every assistant message — a source answer's and the synthesized carried-call
-  message alike — carries `time.completed` (the importer silently drops one that does not). A delivered
-  compaction boundary publishes the boundary alone and counts the calls and planned results it accounts
-  for (`compaction_record_tool_evidence`); a boundary-split unit refuses. A delivered record the read
+  written, rather than publish the call under an invented state; a unit whose call and result are both
+  read on a compaction boundary is instead counted by that message's evidence category, because the
+  boundary writes no tool part; a call the source left undischarged is omitted and counted, never
+  completed. A result occurrence crosses inside the call's message while the item is attributed to the
+  record it was read on, so each row's item count is the occurrence's own. Every assistant message — a
+  source answer's and the synthesized carried-call message alike — carries `time.completed` (the
+  importer silently drops one that does not). A delivered compaction boundary publishes the boundary
+  alone and counts the calls and planned results it accounts for
+  (`compaction_record_tool_evidence`); a boundary-split unit refuses. A delivered record the read
   established off the source's line refuses (`ErrUnrepresentableLeaf`) because a flat conversation has
   no branch to hold it. The structural read-back derives `structure.selection` from the installed
-  store and, on a selected conversion, compares each part's outcome word. The route's source-kind
-  immutability is asserted on `session export` records, never the database file's bytes (its WAL
-  handling moves them); the native arm asserts the selected history and
-  `time.completed` against `opencode session export --standalone`'s own answer.
+  store and, on a selected conversion, compares each part's outcome word, naming the word beside the
+  text's digest when they differ. The route's source-kind immutability is asserted on `session export`
+  records, never the database file's bytes (its WAL handling moves them); the native arm asserts the
+  selected history and `time.completed` against `opencode session export --standalone`'s own answer.
 - **Scope**: goal 0009's reference route is Claude Code → Codex, and goal 0018 carries the same flags to
   Claude Code → Pi; goal 0019 carries them to Claude Code → OMP; goal 0020 carries them to Claude Code →
   OpenCode. Codex-as-source is the separate later increment (`0021`).

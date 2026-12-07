@@ -863,10 +863,43 @@ def document_compactions(document: dict) -> list[dict]:
 
 
 def document_message_strings(document: dict) -> list[str]:
-    """Every string inside the document's messages, depth first: the harness's own answer holds the
-    conversation in message texts and part contents, and a marker is a substring of one of them. Session
-    metadata is not a message and cannot make a history marker pass."""
-    return list(_json_strings(document.get("messages") or []))
+    """Every history string the harness's own answer holds for one session: a message's own text or
+    summary, a text part's text, and a tool part's identity, name, input and recorded output. A message's
+    or part's metadata -- its id, role, type, the agent, the model, the timing -- is not history, so a
+    short marker cannot be satisfied by a field the conversation never said."""
+    strings: list[str] = []
+    for message in document.get("messages") or []:
+        if not isinstance(message, dict):
+            continue
+        for key in ("text", "summary"):
+            value = message.get(key)
+            if isinstance(value, str):
+                strings.append(value)
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if isinstance(part.get("text"), str):
+                strings.append(part["text"])
+            if part.get("type") != "tool":
+                continue
+            for key in ("id", "name"):
+                value = part.get(key)
+                if isinstance(value, str):
+                    strings.append(value)
+            state = part.get("state")
+            if not isinstance(state, dict):
+                continue
+            strings.extend(_json_strings(state.get("input")))
+            for block in state.get("content") or []:
+                if isinstance(block, dict) and isinstance(block.get("text"), str):
+                    strings.append(block["text"])
+            error = state.get("error")
+            if isinstance(error, dict) and isinstance(error.get("message"), str):
+                strings.append(error["message"])
+    return strings
 
 
 def source_record_content_strings(source_text: str) -> list[str]:

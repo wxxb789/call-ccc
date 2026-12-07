@@ -840,7 +840,8 @@ const (
 )
 
 // The categories a difference report names, spelled once: describeItem takes the shape of the item's
-// own key from the category, because a dialogue key and a tool result key both hold two fields.
+// own key from the category, because a dialogue key, a tool call key and a tool result key (which may
+// also carry an outcome word) hold different fields.
 const (
 	categoryDialogue           = "dialogue"
 	categoryToolCall           = "tool call"
@@ -892,6 +893,13 @@ func describeItem(category, item string) string {
 		tool, arguments, _ := strings.Cut(rest, "\x00")
 		return fmt.Sprintf("call %s to %s (%s)", identity, tool, describeText(arguments))
 	case categoryToolResult:
+		// A selected route's reader states the part's outcome, so its key holds the text and then the
+		// word: the digest is taken over the text alone -- a caller matches it against the text outside
+		// this program -- and the word that differed is named beside it.
+		text, outcome, stated := strings.Cut(rest, "\x00")
+		if stated {
+			return fmt.Sprintf("call %s's result (%s, outcome %q)", identity, describeText(text), outcome)
+		}
 		return fmt.Sprintf("call %s's result (%s)", identity, describeText(rest))
 	default:
 		return fmt.Sprintf("summary (%s)", describeText(item))

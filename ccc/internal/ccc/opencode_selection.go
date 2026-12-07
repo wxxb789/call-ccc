@@ -293,11 +293,27 @@ func (c *openCodeConverter) planSelectedEvidence(
 			return c.selectionRefusal(decisions[resultRecord.id], positions[resultRecord.id],
 				resultRecord.pulledBy, reason)
 		}
+		callName := records[unit.call.Record].message.ToolCalls[unit.call.Call].ToolUseID
+		callOrdinal := decisions[callRecord.id].ordinal
+		if callRecord.message.IsCompactBoundary != resultRecord.message.IsCompactBoundary {
+			return nil, refuse(fmt.Sprintf("the record's closed call/result unit has one side on a "+
+				"compaction boundary (call ordinal %d, result ordinal %d), which this format's "+
+				"compaction message cannot carry: writing the other side alone would split a recorded "+
+				"pair", callOrdinal, decisions[resultRecord.id].ordinal))
+		}
+		if callRecord.message.IsCompactBoundary {
+			// Both sides sit on a boundary, and the boundary message carries the summary and no tool part:
+			// nothing is written, the message's own evidence category counts the call and its result, and
+			// no outcome state is stated -- so the single-slot and writability rules below, which keep a
+			// written part truthful, do not apply to this unit.
+			plannedResults[place.record] = append(plannedResults[place.record], unit.result)
+			continue
+		}
 		if _, repeated := unitByCall[unit.call]; repeated {
-			return nil, refuse("the read recorded more than one result for one call, and the " +
-				"harness's tool part holds one outcome slot per call: the recorded results cannot all " +
-				"cross whole, so no one of them may be published as the call's outcome " +
-				"[repeated_tool_results]")
+			return nil, refuse(fmt.Sprintf("the read recorded more than one result for call %q "+
+				"(ordinal %d), and the harness's tool part holds one outcome slot per call: the "+
+				"recorded results cannot all cross whole, so no one of them may be published as the "+
+				"call's outcome [repeated_tool_results]", callName, callOrdinal))
 		}
 		facts, held := selection.binding.result(unit.result)
 		if !held {
@@ -308,27 +324,24 @@ func (c *openCodeConverter) planSelectedEvidence(
 		switch {
 		case !facts.Stated:
 			return nil, refuse(fmt.Sprintf("the read holds no recorded status word for the result of "+
-				"call %q, and the importer's tool state must state an outcome: none is invented for the "+
-				"recorded result", records[unit.call.Record].message.ToolCalls[unit.call.Call].ToolUseID))
+				"call %q (ordinal %d), and the importer's tool state must state an outcome: none is "+
+				"invented for the recorded result", callName, callOrdinal))
 		case !openCodeResultStatesAnOutcome(facts.Status):
-			return nil, refuse(fmt.Sprintf("the read holds only a progress event (%q) for the call's "+
-				"result, not an outcome the importer may state [nonterminal_tool_events]", facts.Status))
+			return nil, refuse(fmt.Sprintf("the read holds only a progress event (%q) for the result "+
+				"of call %q (ordinal %d), not an outcome the importer may state "+
+				"[nonterminal_tool_events]", facts.Status, callName, callOrdinal))
 		case !openCodeResultStatesRepresentableOutcome(facts.Status):
-			return nil, refuse(fmt.Sprintf("the recorded status word %q has no state this importer may "+
-				"state truthfully [tool_result_statuses]", facts.Status))
+			return nil, refuse(fmt.Sprintf("the recorded status word %q for call %q (ordinal %d) has "+
+				"no state this importer may state truthfully [tool_result_statuses]",
+				facts.Status, callName, callOrdinal))
 		case strings.TrimSpace(text) == "":
 			category := "empty_tool_results"
 			if text != "" {
 				category = "whitespace_only_tool_results"
 			}
 			return nil, refuse(fmt.Sprintf("the importer refuses a completed tool state whose content "+
-				"holds no text, and the recorded result of call %q holds none this build may write [%s]",
-				records[unit.call.Record].message.ToolCalls[unit.call.Call].ToolUseID, category))
-		}
-		if callRecord.message.IsCompactBoundary != resultRecord.message.IsCompactBoundary {
-			return nil, refuse("the record's closed call/result unit has one side on a compaction " +
-				"boundary, which this format's compaction message cannot carry: writing the other side " +
-				"alone would split a recorded pair")
+				"holds no text, and the recorded result of call %q (ordinal %d) holds none this build "+
+				"may write [%s]", callName, callOrdinal, category))
 		}
 		unitByCall[unit.call] = unit
 		plannedResults[place.record] = append(plannedResults[place.record], unit.result)

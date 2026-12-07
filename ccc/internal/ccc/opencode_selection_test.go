@@ -220,7 +220,9 @@ func convertSelectedForTest(conversation Conversation, spec string) error {
 // rule: a closed call/result pair cannot have one side on a boundary message and the other outside it.
 func TestOpenCodeSelectedConversionRefusesASplitUnitOnACompactionBoundary(t *testing.T) {
 	call := ToolCall{ToolUseID: "toolu_1", Name: "Read", InputJSON: `{"file_path":"a"}`}
-	result := ToolResult{ToolUseID: "toolu_1", Status: "completed", ContentRaw: "the result"}
+	// The result states no outcome word: the split refusal is about the pair's two sides, and it must be
+	// the one answered rather than a writability rule the boundary never asks for.
+	result := ToolResult{ToolUseID: "toolu_1", ContentRaw: "the result"}
 	for _, arm := range []struct {
 		name     string
 		messages []Message
@@ -248,6 +250,10 @@ func TestOpenCodeSelectedConversionRefusesASplitUnitOnACompactionBoundary(t *tes
 			}
 			if !strings.Contains(err.Error(), "compaction") || !strings.Contains(err.Error(), "OpenCode") {
 				t.Errorf("the refusal %q does not name the boundary and the route", err)
+			}
+			if !strings.Contains(err.Error(), "call ordinal 0") ||
+				!strings.Contains(err.Error(), "result ordinal 1") {
+				t.Errorf("the refusal %q does not name both occurrences of the pair", err)
 			}
 		})
 	}
@@ -423,12 +429,21 @@ func TestOpenCodeSelectedConversionRefusesAUnitWithNoRecordedOutcome(t *testing.
 			openCodeTestResult("call_unstated", "", "the output"),
 		}},
 	)
-	err := convertSelectedForTest(conversation, "0")
-	if !errors.Is(err, ErrUnrepresentableSelection) {
-		t.Fatalf("lowering the unstated unit = %v, want ErrUnrepresentableSelection", err)
-	}
-	if !strings.Contains(err.Error(), "no recorded status word") {
-		t.Errorf("the refusal %q does not name the missing outcome word", err)
+	// Whichever occurrence the specification names, the closure obliges the pair and the refusal names
+	// both occurrences.
+	for _, arm := range []struct{ name, spec string }{{"call named", "0"}, {"result named", "1"}} {
+		t.Run(arm.name, func(t *testing.T) {
+			err := convertSelectedForTest(conversation, arm.spec)
+			if !errors.Is(err, ErrUnrepresentableSelection) {
+				t.Fatalf("lowering the unstated unit = %v, want ErrUnrepresentableSelection", err)
+			}
+			if !strings.Contains(err.Error(), "no recorded status word") {
+				t.Errorf("the refusal %q does not name the missing outcome word", err)
+			}
+			if !strings.Contains(err.Error(), "ordinal 0") || !strings.Contains(err.Error(), "ordinal 1") {
+				t.Errorf("the refusal %q does not name both occurrences of the unit", err)
+			}
+		})
 	}
 
 	unflagged, err := ConvertToOpenCodeSession(conversation, openCodeTargetTestOptions())
@@ -511,6 +526,11 @@ func TestOpenCodeSelectedRoundTripReadsThePartsOutcomeWord(t *testing.T) {
 	if verify.State != VerificationStateNotVerified {
 		t.Errorf("structure = %+v, want the changed outcome word to fail the read-back", verify)
 	}
+	if !strings.Contains(verify.Detail, `outcome "completed"`) ||
+		!strings.Contains(verify.Detail, `outcome "errored"`) {
+		t.Errorf("the detail %q does not name the outcome words that differed beside the text's digest",
+			verify.Detail)
+	}
 }
 
 // TestOpenCodeSelectedConversionDoesNotReadAUserTraceAsDialogue pins the item check's role rule: a user
@@ -532,31 +552,40 @@ func TestOpenCodeSelectedConversionDoesNotReadAUserTraceAsDialogue(t *testing.T)
 // category and repeats the category in the record's disposition row; the unflagged writer over the same
 // document reports no such category.
 func TestOpenCodeSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFor(t *testing.T) {
-	conversation := openCodeSelectedConversation(
-		Message{Role: "assistant", IsCompactBoundary: true, Content: "summary",
-			ToolCalls:   []ToolCall{openCodeTestCall("call_b", "Read", `{"file_path":"a"}`)},
-			ToolResults: []ToolResult{openCodeTestResult("call_b", "completed", "the result")}},
-	)
-	_, _, session := selectedOpenCodeSession(t, conversation, "0")
-	openCodeRequireLoss(t, session, "compaction_record_tool_evidence", 2)
-	if parts := openCodeSelectedToolParts(t, session); len(parts) != 0 {
-		t.Errorf("the boundary message holds %d tool part(s), want none", len(parts))
-	}
-	if row := session.Dispositions[0]; row.Disposition != "emitted" || row.Items != 1 ||
-		!containsString(row.Lost, "compaction_record_tool_evidence") {
-		t.Errorf("row = %+v, want the boundary's own item and the category it accounts for", row)
-	}
-	document := openCodeSelectedDocument(t, session)
-	if len(document.Messages) != 1 || document.Messages[0].Type != openCodeMessageCompaction {
-		t.Errorf("document messages = %+v, want the one compaction message", document.Messages)
-	}
-	unflagged, err := ConvertToOpenCodeSession(conversation, openCodeTargetTestOptions())
-	if err != nil {
-		t.Fatalf("the unflagged writer over the same document: %v", err)
-	}
-	if count, reported := openCodeLossCount(unflagged, "compaction_record_tool_evidence"); reported || count != 0 {
-		t.Errorf("the unflagged report names compaction_record_tool_evidence (%d, reported %t): the category "+
-			"is a selected conversion's own accounting", count, reported)
+	// Both a stated outcome and a result that states none: the boundary writes no tool part, so no part's
+	// state has to be truthful and the unit is counted either way.
+	for _, arm := range []struct {
+		name   string
+		status string
+	}{{name: "stated", status: "completed"}, {name: "unstated", status: ""}} {
+		t.Run(arm.name, func(t *testing.T) {
+			conversation := openCodeSelectedConversation(
+				Message{Role: "assistant", IsCompactBoundary: true, Content: "summary",
+					ToolCalls:   []ToolCall{openCodeTestCall("call_b", "Read", `{"file_path":"a"}`)},
+					ToolResults: []ToolResult{openCodeTestResult("call_b", arm.status, "the result")}},
+			)
+			_, _, session := selectedOpenCodeSession(t, conversation, "0")
+			openCodeRequireLoss(t, session, "compaction_record_tool_evidence", 2)
+			if parts := openCodeSelectedToolParts(t, session); len(parts) != 0 {
+				t.Errorf("the boundary message holds %d tool part(s), want none", len(parts))
+			}
+			if row := session.Dispositions[0]; row.Disposition != "emitted" || row.Items != 1 ||
+				!containsString(row.Lost, "compaction_record_tool_evidence") {
+				t.Errorf("row = %+v, want the boundary's own item and the category it accounts for", row)
+			}
+			document := openCodeSelectedDocument(t, session)
+			if len(document.Messages) != 1 || document.Messages[0].Type != openCodeMessageCompaction {
+				t.Errorf("document messages = %+v, want the one compaction message", document.Messages)
+			}
+			unflagged, err := ConvertToOpenCodeSession(conversation, openCodeTargetTestOptions())
+			if err != nil {
+				t.Fatalf("the unflagged writer over the same document: %v", err)
+			}
+			if count, reported := openCodeLossCount(unflagged, "compaction_record_tool_evidence"); reported || count != 0 {
+				t.Errorf("the unflagged report names compaction_record_tool_evidence (%d, reported %t): "+
+					"the category is a selected conversion's own accounting", count, reported)
+			}
+		})
 	}
 }
 

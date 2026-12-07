@@ -27,9 +27,11 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
   a third status word, empty or whitespace-only text) refuses the whole selection by name from the plan,
   before any message is written, while a call the source left undischarged is omitted and counted. A
   delivered compaction boundary counts the calls and planned results it accounts
-  for (`compaction_record_tool_evidence`). A delivered record the read established off the source's line
-  refuses (`ErrUnrepresentableLeaf`). Each result item is attributed to the record it was read on, so the
-  disposition table and the plan check count each occurrence where the read found it.
+  for (`compaction_record_tool_evidence`); a unit whose call and result are both read on the boundary is
+  counted rather than written, so it needs no outcome word — the writability rule is the rule of a written
+  part. A delivered record the read established off the source's line refuses (`ErrUnrepresentableLeaf`).
+  Each result item is attributed to the record it was read on, so the disposition table and the plan check
+  count each occurrence where the read found it.
 - **`ccc/internal/ccc/opencode_target.go`** — the converter gained its selected mode (`selected`,
   `plannedResultsOnRecord`, `itemPosition`, `dispositions`, `writtenUnitResults`), the boundary's
   tool-evidence counters, the `selectionLosses` category, and `openCodeCall.Name`/`ResultPosition`/
@@ -75,7 +77,7 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
-  PASS     selftest    Ran 555 tests in 58.891s (rc=0)
+  PASS     selftest    Ran 557 tests in 74.814s (rc=0)
   PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5824 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | carried link(s) matched in this platform's own spelling: 3 (its symlink layer stores a link's target with backslashes, so the pin's target was folded to compare; git's own working-tree comparison of those links is the same spelling, and their index entries are still the pin's) | owner-executable bits not verified for 5576 file(s): this platform has no POSIX mode bits | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified | docs/evidence/0009f-citations.tsv: 3 row(s) verified | docs/evidence/0018-citations.tsv: 13 row(s) verified | docs/evidence/0019-citations.tsv: 16 row(s) verified | docs/evidence/0020-citations.tsv: 19 row(s) verified
@@ -109,12 +111,12 @@ PASS: every planned-emit record was emitted with at least one target item — 6 
 PASS: every planned-omit record produced no target item — 2 planned-omit row(s)
 PASS: the offline read-back verified the selected artifact against its plan — state=verified, plan={"records": 8, "planned_emit": 6, "planned_omit": 2, "emitted": 6, "omitted": 2}
 PASS: the route's own load check verified the installed session natively — the harness's own reader resolved the installed session and answered with its own id and 6 message(s); the same command with an unknown session id refused it, naming ses_unknown_control_0000000000. The check ran with a scratch configuration and state directory and without the credential names the harness could read, and it billed no model turn
-PASS: the harness's own reader answers the installed session's document — exit 0; id 'ses_Du3LVG4B5Btm7byMwYKyL6Sgjc', 6 message(s)
+PASS: the harness's own reader answers the installed session's document — exit 0; id 'ses_6hm1M4vJWqpp9O1zoL9yFUvOT7', 6 message(s)
 PASS: the harness's own reader holds every message the conversion wrote — the store's own document holds 6 message(s); the conversion carried 6
 PASS: the exported selected history holds exactly the boundaries the conversion carried — 1 compaction message(s); the conversion carried 1
-PASS: the harness's own exported records hold the selected history: 'Summarize the retry policy' — 32 string(s) in the harness's own answer
-PASS: the harness's own exported records hold the selected history: 'Four attempts with exponential backoff' — 32 string(s) in the harness's own answer
-PASS: the harness's own exported records hold the selected history: 'The cap is configured in internal/retry/config.go' — 32 string(s) in the harness's own answer
+PASS: the harness's own exported records hold the selected history: 'Summarize the retry policy' — 6 string(s) in the harness's own answer
+PASS: the harness's own exported records hold the selected history: 'Four attempts with exponential backoff' — 6 string(s) in the harness's own answer
+PASS: the harness's own exported records hold the selected history: 'The cap is configured in internal/retry/config.go' — 6 string(s) in the harness's own answer
 PASS: the harness's own exported records omit the excluded history: 'const MaxAttempts = 4' — absent from the harness's own answer
 PASS: the harness's own exported records omit the excluded history: 'toolu_01Example0000000000000000' — absent from the harness's own answer
 PASS: every exported assistant record carries the importer's own time.completed — 3 assistant record(s), 0 without time.completed; the conversion carried 3
@@ -133,21 +135,32 @@ transcript. The measured facts this arm rests on are goal 0007's: an assistant m
 `session export` answers the same records while the database file's bytes move with the harness's WAL
 handling.
 
+On this default selection the arm carries no tool parts — the fixture's only pair records no outcome
+word, which the selected plan refuses — so its evidence line reports `0 part(s); the conversion carried
+0`: that receipt proves the pair's exclusion, not a positive native carriage. The tool part's write and
+import path is proved by the unflagged arm's own check (the installed session holds the source's call and
+its recorded result) and by the Go fixture tests (D1-lowering, D2-plan-check, D2-read-back-status); a
+selected arm that carries a part needs a source record whose result states an outcome.
+
 ## 4. The citations, row by row
 
 `docs/evidence/0020-citations.tsv` carries nineteen rows, one gate-runnable Go test each. Four rows pin
 the refusals the selected plan decides before any message is written: a progress event (D6-identity), a
 third status word (D6-status), no recorded status word at all (D2-unstated) and a call/result pair split
-across a compaction boundary (D1-split-unit). Each case pairs the refusal with the unflagged writer over
-the same document, which leaves the call out and publishes neither a completed outcome nor text the source
-did not record. D2-one-slot refuses a second result the read links to one call
-(`repeated_tool_results`) rather than choose one silently; D2-read-back-status makes the selected round
-trip compare each part's outcome word, so a store that states `error` where the document wrote `completed`
-fails verification with unchanged text. D6-boundary is the compaction ledger
-(`compaction_record_tool_evidence`, counted and repeated in the record's disposition row). D1-lowering and
-D2-plan-check run over an installed store built by `internal/ccc/opencodefixture` (a fixture, not a
-writer): the plan check turns red on a mutated row or a misplaced item and verifies on the matching
-artifact. The native arm is not a row because it needs the harness; its run is §3.
+across a compaction boundary (D1-split-unit). The first three pair the refusal with the unflagged writer
+over the same document: the progress event and the third status word leave the call out, and the unstated
+result is written under the unflagged writer's own `completed` default — the state the selected plan
+refuses to invent. D1-split-unit has no unflagged arm, because a boundary message carries no tool part in
+either mode. D2-one-slot refuses a second result the read links to one call (`repeated_tool_results`)
+rather than choose one silently; D2-read-back-status makes the selected round trip compare each part's
+outcome word — naming the word beside the text's digest when the two differ — so a store that states
+`error` where the document wrote `completed` fails verification with unchanged text. D6-boundary is the
+compaction ledger (`compaction_record_tool_evidence`, counted and repeated in the record's disposition
+row; a unit whose call and result are both read on the boundary is counted rather than written, so no
+outcome word is required of it). D1-lowering and D2-plan-check run over an installed store built by
+`internal/ccc/opencodefixture` (a fixture, not a writer): the plan check turns red on a mutated row or a
+misplaced item and verifies on the matching artifact. The native arm is not a row because it needs the
+harness; its run is §3.
 
 ## 5. Defaults taken, recorded rather than asked
 
@@ -155,7 +168,10 @@ artifact. The native arm is not a row because it needs the harness; its run is �
   harness's part lives in the call's message.
 - **Q-0020-02** — a closed unit whose result has no truthful state (no recorded status word, a progress
   event, a third status word, empty or whitespace-only text) refuses while planning; an undischarged call
-  is omitted and counted, never completed.
+  is omitted and counted, never completed. A unit whose call and result are both read on a compaction
+  boundary is exempt: the boundary writes no part and counts the pair. The carried Claude Code parser
+  records no status word for a non-error result, so a successful pair is refused by this default; the
+  consequence and its reversal are recorded in Q-0020-02.
 - **Q-0020-03** — a flat target refuses a delivered record the read established off-line.
 - **Q-0020-04** — source-kind immutability is measured on `session export` records, never the database
   file's bytes.
@@ -165,4 +181,4 @@ All four are reversible defaults inside the contract, disclosed in `docs/decisio
 ---
 
 The transcript in §2 is one full gate run of this tree; every required step passed on every run this
-increment made. The citations step's 19 rows and the selftest's 555 cases include this increment's tests.
+increment made. The citations step's 19 rows and the selftest's 557 cases include this increment's tests.

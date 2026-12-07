@@ -3532,14 +3532,25 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   unflagged default call it `completed`. The refusal is decided while planning, before any message is
   written, and names the writer's category for the specific defect (`tool_result_statuses`,
   `nonterminal_tool_events`, `empty_tool_results`, `whitespace_only_tool_results`) rather than the carrier
-  row's unrelated categories.
+  row's unrelated categories. A unit whose call **and** result are both read on a compaction boundary is
+  exempt from the writability rule: that message carries no tool part, so no state is stated and the pair
+  is instead counted by the boundary's own evidence category. The consequence of the no-word refusal is
+  named rather than hidden: the carried Claude Code parser records no status word for a non-error result,
+  so a successful Claude Code tool pair is refused by this default, and only an errored pair states an
+  outcome. Treating an unstated non-error result as the writer's own `completed` mapping — the unflagged
+  path's answer — is the reversal below.
 - **Reversal:** drop closed-unit results and count them; the identity and status cases' refusals
   (`TestOpenCodeSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome`,
   `TestOpenCodeSelectedConversionNeverPublishesAnUnknownOutcomeWordAsCompleted`,
   `TestOpenCodeSelectedConversionRefusesAUnitWithNoRecordedOutcome`) then pass a document that reports a
   record emitted while its unit vanished, or publishes a status word the source never recorded.
+  Alternatively, treat a result the read holds no status word for as the unflagged writer's `completed`
+  mapping: the conversion then carries successful Claude Code pairs, at the cost of publishing an outcome
+  the read did not state, and `TestOpenCodeSelectedConversionRefusesAUnitWithNoRecordedOutcome` becomes
+  the case that must change.
 - **Settled by:** the three cases above, `TestOpenCodeSelectedConversionWritesOnlyTheClosureResults` and
-  `TestOpenCodeSelectedConversionRefusesASplitUnitOnACompactionBoundary`.
+  `TestOpenCodeSelectedConversionRefusesASplitUnitOnACompactionBoundary` (which pins that a split pair
+  refuses on the split, and names both ordinals, even when its result states no outcome word).
 
 ## Q-0020-03 — A flat target refuses a delivered record the read established off the line
 

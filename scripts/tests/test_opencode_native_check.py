@@ -1343,6 +1343,29 @@ class SelectionArm(unittest.TestCase):
         self.assertEqual(states[
             "the harness's own exported records hold the selected history: 'not in the history'"], "FAIL")
 
+    def test_a_marker_only_in_message_metadata_is_red(self) -> None:
+        # The answer's own metadata -- a message id, a role word -- is not history text the conversation
+        # said, so a short marker that only such a field spells must not pass.
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(
+                self.args(markers=("msg_1", "assistant")), self.exported(), self.source, self.carried())
+            states = self.states(results)
+        self.assertEqual(states[
+            "the harness's own exported records hold the selected history: 'msg_1'"], "FAIL")
+        self.assertEqual(states[
+            "the harness's own exported records hold the selected history: 'assistant'"], "FAIL")
+
+    def test_a_tool_identity_is_history_evidence(self) -> None:
+        # A tool part's identity and name are evidence the history holds (the default excluded markers
+        # name a call id), so narrowing the scan must not drop them.
+        call_id = sorted(self.expected)[0]
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(self.args(markers=(call_id,)), self.exported(),
+                                                    self.source, self.carried())
+            states = self.states(results)
+        self.assertEqual(states[
+            f"the harness's own exported records hold the selected history: {call_id!r}"], "PASS")
+
     def test_the_excluded_source_claim_reads_the_copied_records(self) -> None:
         text = self.source.read_text(encoding="utf-8")
         with recorded() as results:

@@ -99,11 +99,14 @@ Written at implementation time; these are the choices the accepted plan left ope
   a word the importer can state, non-empty text) and names the writer's own category where one exists
   (`tool_result_statuses`, `nonterminal_tool_events`, `empty_tool_results`,
   `whitespace_only_tool_results`). No carrier loss window is consulted, so a refusal cannot borrow the
-  carrier record's unrelated categories.
+  carrier record's unrelated categories. A unit whose call and result are both read on a compaction
+  boundary is exempt: that message writes no tool part, so the unit is counted by the boundary's evidence
+  category and no outcome word is required of it.
 - **The read-back compares the part's outcome word on a selected conversion.** The round-trip reader gains
   `resultStatus` only when the session carries dispositions: the intended result item states
   `completed`/`errored`, and the store's own reader answers the same word from the part's state. An
-  unflagged item list claims no outcome word and keeps the text-only comparison it had.
+  unflagged item list claims no outcome word and keeps the text-only comparison it had; the difference
+  report names the word beside the text's digest, so the digest stays the text's own.
 - **`openCodeSelectedRecordDialogue` is the item check's rendering.** The harness's reader joins a text
   part and its wrapped reasoning trace with line feeds, so the selected assistant item is that rendering;
   `verifyItemsBelongToSelectionWithDialogue` takes the route's own rendering while the Pi/Codex routes keep
