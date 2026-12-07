@@ -51,18 +51,21 @@ scratch directory and diff it instead of trusting its prose.
   committed tree was not written during the run. A writer change or a hand-edited baseline turns
   `go test ./internal/ccc` red.
 - **D3 — The freeze is enforced by the gate.** `scripts/oracle-lock.py` compares every frozen path's
-  SHA-256 with `scripts/oracle-lock.txt` and refuses — non-zero exit and a receipt naming the path, the
-  recorded digest and the actual digest — on a changed, missing, added or uncovered file. The gate runs it
-  as a required step, `oraclelock`.
+  SHA-256 with `scripts/oracle-lock.txt` and refuses — non-zero exit and a receipt naming the path (and,
+  for a moved file, the recorded and actual digests) — on a changed, missing, added, symlinked or
+  uncovered file, and on a manifest entry outside the frozen set. The gate runs it as a required step,
+  `oraclelock`.
 - **D4 — The lock's own failure is a must-fail regression.** Cases under `scripts/tests/` mutate each frozen
-  shape in a copy of the tree (one byte in the artifact, one line in the frozen test, one added file, a
-  missing manifest) and assert the checker refuses with the receipt naming what moved; the unmutated copy
-  passes; and the whole gate over a mutated copy answers `GATE: FAIL` naming `oraclelock`.
+  shape in a copy of the tree (one byte in the artifact, one line in the frozen test, one added file, one
+  deleted file, an outside manifest entry, a malformed and a duplicated entry, a missing manifest) and
+  assert the checker refuses with the receipt naming what moved; the unmutated copy passes; and the whole
+  gate over a mutated copy answers `GATE: FAIL` naming `oraclelock`.
 - **D5 — The rule and its limit are stated where a later lane reads it.** `docs/harness.md` names the step
-  and the knob, and this goal records the lock's limit: it makes a move visible, attributable and a
-  deliberate diff, but it cannot make an edit to its own manifest impossible — moving the frozen bytes is
-  therefore a disclosed act, and the conjunction with production churn remains the external conductor's rule
-  over the same receipt.
+  and the knob, and this goal records the lock's limit: a later round can move the frozen bytes by editing
+  the manifest, the checker, the gate's step or `scripts/gate-required.txt` in the same change, so the lock
+  makes a move visible in review or in the gate's `partial` verdict rather than impossible. Moving the
+  frozen bytes is therefore a disclosed act, and the conjunction with production churn remains the external
+  conductor's rule over the same receipt.
 
 ## Non-scope
 

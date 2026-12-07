@@ -294,8 +294,8 @@ class GateCase(GateTree, unittest.TestCase):
     def test_unrequired_steps_that_cannot_run_are_disclosed_not_failed(self) -> None:
         """Every non-PASS status, SKIP and N/A alike, is named in the verdict line.
 
-        A tree with no Go sources, no tests and none of the three hooks reaches SKIP
-        on six steps and N/A on the three whose scripts are absent. This is therefore the
+        A tree with no Go sources, no tests and none of the four hooks reaches SKIP
+        on six steps and N/A on the four whose scripts are absent. This is therefore the
         case that makes a verdict naming only one of those two statuses fail:
         dropping SKIP from the partial selection, naming only the first such
         step, or hiding the whole line behind a plain ``GATE: PASS`` changes
@@ -431,9 +431,8 @@ class GateCase(GateTree, unittest.TestCase):
         self.assertNotIn("GATE: PASS", proc.stdout)
 
     def test_oraclelock_hook_that_fails_fails_the_gate(self) -> None:
-        """The frozen oracle's lock is required: a checker that refuses cannot be a partial pass."""
-        self.write("scripts/oracle-lock.py", "import sys\n\nsys.exit(1)\n")
-        self.write("scripts/gate-required.txt", "oraclelock\n")
+        """The step's own failure branch: a checker that exists and refuses is a FAIL with its rc."""
+        self.write("scripts/oracle-lock.py", "import sys\n\nprint('oracle-lock: FAIL — stubbed')\nsys.exit(1)\n")
         proc = self.gate()
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("oracle-lock.py -> rc=1", proc.stdout)

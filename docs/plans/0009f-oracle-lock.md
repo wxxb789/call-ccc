@@ -17,16 +17,20 @@ not part of this tree.
 - **Reproduction is gate-runnable** (`ccc/internal/ccc/oraclegen_test.go`): the command runs into a scratch
   root, the generated tree is compared with the committed one by file set and SHA-256, and the committed
   tree is re-hashed to prove the run did not write it. The generator subprocess is bound to this module
-  (`GOWORK=off`, `GOFLAGS=-mod=mod`, the package's own working directory), so an ambient workspace cannot
-  substitute another module's code for the one under test.
+  (`GOWORK=off`, the package's own working directory, the caller's `GOFLAGS` inherited so the gate's build
+  tags and module flags reach it), so an ambient workspace cannot substitute another module's code. One
+  limit is disclosed: a `-modfile` given to the enclosing `go test` is a command-line flag, not an
+  environment variable, so `go run` does not inherit it; under `portability.py` the generator is rebuilt
+  against the tree's own `replace`, and the bytes it produces are still compared with the frozen baseline.
 - **The freeze is enforced** (`scripts/oracle-lock.py`, `scripts/oracle-lock.txt`): every frozen path's
   digest is recorded beside the gate, and the checker answers a receipt per moved/missing/uncovered path.
   The gate runs it as the required `oraclelock` step, in the gate's own order and vocabulary.
 - **The lock's failure is proved** (`scripts/tests/test_oracle_lock.py`, one case in
-  `scripts/tests/test_gate.py`): a mutated artifact, a mutated frozen test, an added file and a missing
-  manifest each answer FAIL with the receipt; the unmutated copy passes; the shipped gate over a mutated
-  copy prints `GATE: FAIL` naming `oraclelock`; and a failing `oraclelock` hook is a gate failure rather
-  than the absent-hook N/A.
+  `scripts/tests/test_gate.py`): a mutated artifact, a mutated frozen test, an added file, a deleted
+  frozen file, a manifest entry outside the frozen set, a malformed entry, a duplicated entry and a
+  missing manifest each answer FAIL with the receipt; the unmutated copy passes; the shipped gate over a
+  mutated copy prints `GATE: FAIL` naming `oraclelock`; and the step's own failure branch answers FAIL
+  with the checker's rc rather than PASS or the absent-hook N/A.
 
 ## The lock's shape, and why
 
@@ -47,12 +51,16 @@ churn stays the conductor's rule; this increment does not pretend to implement a
 - One byte flipped in `artifact.jsonl` → `moved: …` with the recorded and actual digests.
 - One line appended to `oracle_test.go` → `moved: ccc/internal/ccc/oracle_test.go …`.
 - One extra file under `testdata/oracle/` → `uncovered: …/extra.json`.
+- A frozen file deleted → `missing: …/receipt.json`.
+- A manifest entry outside the frozen set → `outside: docs/README.md`.
+- A malformed and a duplicated manifest entry → `is not a SHA-256 digest` / `is listed twice`.
 - The manifest removed → `oracle-lock.txt is missing`.
 - The whole gate over the mutated copy → `GATE: FAIL` whose failing-step list names `oraclelock`, with the
   checker's receipt in the step detail.
 
-The suite's HostCase re-runs everything with an empty `PATH`; no case looks a tool up except the control
-that needs `gofmt`, which is skipped when the host has no Go toolchain.
+The suite's HostCase re-runs everything with an empty `PATH`. The two gate cases drive the shipped
+`main()` in-process and stub its host-dependent `gofmt` and `secrets` steps, so no case looks a tool up
+and nothing in the suite skips outside the two guarded host runs.
 
 ## Budget
 

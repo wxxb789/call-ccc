@@ -76,15 +76,16 @@ is disclosed by the gate as `SKIP` (`GATE: PASS (partial: portability did not ru
 
 `scripts/oracle-lock.py` (required) re-derives the SHA-256 of every path goal 0009a froze as read-only
 for goal 0009 — `ccc/internal/ccc/oracle_test.go` and every file under
-`ccc/internal/ccc/testdata/oracle/` — and compares it with `scripts/oracle-lock.txt`. A changed, missing
-or added file, a manifest entry outside the frozen set, and a missing or malformed manifest all answer
-`oracle-lock: FAIL` with a receipt naming the path, the recorded digest and the actual one; the gate then
-fails on its required step. The lock is a manifest rather than code for the same reason the carry's pin
-is: an expectation is data beside the check, and moving it is a separate, reviewable diff. **Its limit is
-disclosed:** a caller can rewrite the manifest in the same change, so the lock makes a moved judge visible
-and attributable, not impossible. Moving the frozen bytes is a deliberate act — regenerate into a new
-directory with `go run ./internal/ccc/oraclegen -root <dir>` from `ccc/`, diff, then update the corpus and
-`scripts/oracle-lock.txt` together.
+`ccc/internal/ccc/testdata/oracle/` — and compares it with `scripts/oracle-lock.txt`. A changed, missing,
+added, symlinked or uncovered file, a manifest entry outside the frozen set, and a missing or malformed
+manifest all answer `oracle-lock: FAIL` with a receipt naming the path — and, for a moved file, the
+recorded and actual digests; the gate then fails on its required step. The lock is a manifest rather than
+code for the same reason the carry's pin is: an expectation is data beside the check, and moving it is a
+separate, reviewable diff. **Its limit is disclosed:** a caller can move the bytes by editing the manifest,
+the checker, the gate's step or `scripts/gate-required.txt` in the same change, so the lock makes a moved
+judge visible in review or in the gate's `partial` verdict, not impossible. Moving the frozen bytes is a
+deliberate act — regenerate into a new directory with `go run ./internal/ccc/oraclegen -root <dir>` from
+`ccc/`, diff, then update the corpus and `scripts/oracle-lock.txt` together.
 
 ## `citations`: the obligation manifests
 
@@ -107,7 +108,7 @@ secret corpora). Reports the exact scope and file count.
 - `scripts/gate-targets.txt` — Go package patterns for `build`/`vet`/`test` inside `ccc/` (absent → `./...`).
 - `scripts/gate-goflags.txt` — extra Go flags (`-tags fts5`, required for inherited SQLite FTS5).
 - `scripts/gate-required.txt` — steps that must `PASS`: `parity`, `oraclelock`, `citations`, `selftest`.
-- `scripts/upstream-parity.py`, `scripts/portability.py`, `scripts/obligation-citations.py` — standalone checkers invoked by `gate.py`.
+- `scripts/upstream-parity.py`, `scripts/portability.py`, `scripts/oracle-lock.py`, `scripts/obligation-citations.py` — standalone checkers invoked by `gate.py`.
 - `scripts/oracle-lock.txt` — the frozen 0009a oracle's digests, one `<sha256>  <path>` line per
   file; checked by the required `oraclelock` step above.
 - `scripts/tests/` — stdlib regression suite for the gate, parity, importer, citations, the

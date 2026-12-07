@@ -3,14 +3,14 @@
 
 Goal 0009a froze `ccc/internal/ccc/oracle_test.go` and `ccc/internal/ccc/testdata/oracle/` as read-only
 for the rest of goal 0009, and goal 0009f makes that rule mechanical: `scripts/oracle-lock.txt` records
-the SHA-256 of every frozen file, and this check re-derives each one. A changed, missing, added or
-uncovered file -- and a manifest entry outside the frozen set -- prints a receipt naming the path, the
-recorded digest and the actual digest, and exits 1. The receipt is what a review round reads: a round
-that moves the judge now has an answer that says so, instead of a policy nobody re-checks.
+the SHA-256 of every frozen file, and this check re-derives each one. A changed, missing, added, symlinked
+or uncovered file -- and a manifest entry outside the frozen set -- prints a receipt naming the path (and,
+for a moved file, the recorded and actual digests), and exits 1.
 
-The lock's limit is stated rather than implied: a caller can edit the manifest in the same change, so
-this check makes moving the frozen bytes visible and attributable, not impossible. That is the same
-shape as `upstream-parity.py`'s manifest, and the reason the manifest is a separate, reviewable diff.
+The lock's limit is stated rather than implied: the bytes can be moved by editing this checker, the gate's
+step, `scripts/gate-required.txt` or the manifest in the same change, so the lock makes a move visible in
+review or in the gate's `partial` verdict, not impossible. That is the same shape as `upstream-parity.py`'s
+manifest, and the reason the manifest is a separate, reviewable diff.
 
 Run by the gate as the required `oraclelock` step (docs/harness.md); also runnable by hand:
 
@@ -24,13 +24,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = Path("scripts") / "oracle-lock.txt"
 FROZEN_FILES = ("ccc/internal/ccc/oracle_test.go",)
 FROZEN_DIRS = ("ccc/internal/ccc/testdata/oracle",)
-MAX_LISTED = 20
 HEX = frozenset("0123456789abcdef")
 
 
@@ -45,22 +44,33 @@ class Failure(Exception):
 
 
 def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    try:
+        data = path.read_bytes()
+    except OSError as broken:
+        raise LockError(f"{path} cannot be read: {broken}") from broken
+    return hashlib.sha256(data).hexdigest()
 
 
 def inside_frozen(relative: str) -> bool:
+    canonical = PurePosixPath(relative)
+    if "\\" in relative or canonical.as_posix() != relative or ".." in canonical.parts:
+        return False
     return relative in FROZEN_FILES or relative.startswith(
         tuple(directory + "/" for directory in FROZEN_DIRS)
     )
 
 
 def frozen_paths(root: Path) -> list[str]:
-    found = [relative for relative in FROZEN_FILES if (root / relative).is_file()]
+    found = [
+        relative for relative in FROZEN_FILES
+        if (root / relative).exists() or (root / relative).is_symlink()
+    ]
     for relative in FROZEN_DIRS:
         directory = root / relative
         if directory.is_dir():
             found.extend(
-                path.relative_to(root).as_posix() for path in sorted(directory.rglob("*")) if path.is_file()
+                path.relative_to(root).as_posix() for path in sorted(directory.rglob("*"))
+                if path.is_file() or path.is_symlink()
             )
     return sorted(found)
 
@@ -68,8 +78,12 @@ def frozen_paths(root: Path) -> list[str]:
 def read_lock(path: Path) -> dict[str, str]:
     if not path.is_file():
         raise LockError(f"{path} is missing: the frozen oracle has no recorded bytes")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as broken:
+        raise LockError(f"{path} cannot be read: {broken}") from broken
     entries: dict[str, str] = {}
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for number, line in enumerate(text.splitlines(), start=1):
         text = line.split("#", 1)[0].strip()
         if not text:
             continue
@@ -87,11 +101,9 @@ def read_lock(path: Path) -> dict[str, str]:
     return entries
 
 
-def run(root: Path) -> list[str]:
+def run(root: Path) -> str:
     locked = read_lock(root / MANIFEST)
     on_disk = frozen_paths(root)
-    if not on_disk:
-        raise LockError(f"{root} holds none of the frozen oracle paths this lock protects")
 
     offenders = [
         f"outside: {relative} is recorded but is not a frozen path" for relative in sorted(locked)
@@ -107,12 +119,16 @@ def run(root: Path) -> list[str]:
             f"uncovered: {relative} is inside the frozen set but the lock records nothing for it"
         )
     for relative in sorted(set(covered) & set(on_disk)):
-        actual = digest(root / relative)
+        path = root / relative
+        if path.is_symlink():
+            offenders.append(f"symlink: {relative} must be a regular file, not a symlink")
+            continue
+        actual = digest(path)
         if actual != covered[relative]:
             offenders.append(f"moved: {relative} recorded sha256 {covered[relative]}, actual {actual}")
     if offenders:
         raise Failure(offenders)
-    return [f"{len(on_disk)} frozen file(s) match {MANIFEST.as_posix()}"]
+    return f"{len(on_disk)} frozen file(s) match {MANIFEST.as_posix()}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -121,24 +137,21 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        lines = run(args.root.resolve())
+        summary = run(args.root.resolve())
     except LockError as broken:
         print(f"oracle-lock: FAIL — {broken}")
         return 1
     except Failure as failure:
         print("oracle-lock: FAIL — the frozen 0009a oracle moved, or its lock no longer covers it")
-        for offender in failure.offenders[:MAX_LISTED]:
+        for offender in failure.offenders:
             print(f"  {offender}")
-        if len(failure.offenders) > MAX_LISTED:
-            print(f"  … and {len(failure.offenders) - MAX_LISTED} more")
         print(
             "  the frozen oracle is read-only for goal 0009 (docs/goals/archive/0009a-native-oracle.md); "
             "moving a byte is a deliberate, disclosed act that rewrites scripts/oracle-lock.txt in the "
             "same change"
         )
         return 1
-    for line in lines:
-        print(f"oracle-lock: PASS — {line}")
+    print(f"oracle-lock: PASS — {summary}")
     return 0
 
 

@@ -11,15 +11,15 @@ import (
 )
 
 func oracleGenEnv() []string {
-	env := make([]string, 0, len(os.Environ())+2)
+	env := make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
-		if name == "GOFLAGS" || name == "GOWORK" {
+		if name == "GOWORK" {
 			continue
 		}
 		env = append(env, entry)
 	}
-	return append(env, "GOFLAGS=-mod=mod", "GOWORK=off")
+	return append(env, "GOWORK=off")
 }
 
 func runOracleGen(t *testing.T, args ...string) (string, error) {

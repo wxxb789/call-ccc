@@ -348,7 +348,7 @@ def step_oraclelock() -> tuple[str, str]:
     script = ROOT / "scripts" / "oracle-lock.py"
     if not script.exists():
         return NA, "no scripts/oracle-lock.py in this tree yet"
-    proc = run([sys.executable, str(script)], timeout=120)
+    proc = run([sys.executable, str(script), "--root", str(ROOT)], timeout=120)
     text = (proc.stdout or "") + (proc.stderr or "")
     if proc.returncode != 0:
         return FAIL, f"oracle-lock.py -> rc={proc.returncode}\n{tail(text, 2000)}"

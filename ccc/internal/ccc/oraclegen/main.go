@@ -67,7 +67,7 @@ func writeOracle(root string) error {
 	sort.Strings(relatives)
 	for _, relative := range relatives {
 		target := filepath.Join(root, relative)
-		if _, err := os.Stat(target); err == nil {
+		if _, err := os.Lstat(target); err == nil {
 			return fmt.Errorf("refusing to overwrite the existing baseline %s: the frozen oracle is re-cut deliberately, never regenerated in place", target)
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("checking %s: %w", target, err)
@@ -98,7 +98,12 @@ func pinGeneratedTurnIDs(data []byte, pinned string) []byte {
 			envelope.Payload.TurnID == "" || envelope.Payload.TurnID == pinned {
 			continue
 		}
-		lines[index] = bytes.Replace(line, []byte(`"`+envelope.Payload.TurnID+`"`), []byte(`"`+pinned+`"`), 1)
+		field := []byte(`"turn_id":"` + envelope.Payload.TurnID + `"`)
+		at := bytes.Index(line, field)
+		if at < 0 {
+			continue
+		}
+		lines[index] = bytes.Join([][]byte{line[:at], []byte(`"turn_id":"` + pinned + `"`), line[at+len(field):]}, nil)
 	}
 	return bytes.Join(lines, nil)
 }
@@ -132,6 +137,9 @@ func oracleFiles() map[string]string {
 	}
 	conversationJSON = append(conversationJSON, '\n')
 	artifact := pinGeneratedTurnIDs(rollout.Data, oracleTurnID)
+	if !bytes.HasSuffix(artifact, []byte("\n")) {
+		panic("the writer's rollout does not end with a whole line: the frozen receipt cannot describe it")
+	}
 	lines := bytes.SplitAfter(artifact, []byte("\n"))
 	lines = lines[:len(lines)-1]
 	digests := make([]string, 0, len(lines))
@@ -144,7 +152,7 @@ func oracleFiles() map[string]string {
 		ConvertedAt:        start.Format(time.RFC3339Nano),
 		Provider:           oracleProvider,
 		PinnedTurnID:       oracleTurnID,
-		ArtifactBytes:      len(artifact),
+		ArtifactBytes:      len(rollout.Data),
 		ArtifactLines:      len(lines),
 		ArtifactSHA256:     oracleDigest(artifact),
 		LineSHA256:         digests,

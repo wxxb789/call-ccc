@@ -3353,9 +3353,11 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   `oraclelock` step that refuses any moved, missing, added or uncovered path with a receipt; (b) embed the
   expected digests in the checker's own code; (c) leave the rule as prose until the conductor is available.
 - **Default taken:** (a). It is the same shape as the carry's parity pin: an expectation is committed data
-  beside the check, the failure names the path and both digests, and a later round that moves the judge must
-  make a separate, visible manifest edit. The limit is disclosed rather than hidden: a caller *can* edit the
-  manifest in the same change, so the lock makes a move visible and attributable, not impossible. The
+  beside the check, the failure names the path (and both digests for a moved file), and a later round that
+  moves the judge must make a separate edit to the manifest, the checker, the gate's step or
+  `scripts/gate-required.txt`. The limit is disclosed rather than hidden: a caller *can* edit any of those in
+  the same change, so the lock makes a move visible in review or in the gate's `partial` verdict, not
+  impossible. The
   conjunction with production churn ("judge must move to pass") stays the external conductor's rule; the gate
   rejects any move, which is the stronger offline statement. (b) hides the expectation inside executable code
   and makes the diff less readable, and (c) leaves 0009a's freeze unenforced, which is the defect 0009f exists

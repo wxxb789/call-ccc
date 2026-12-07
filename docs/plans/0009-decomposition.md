@@ -94,7 +94,9 @@ together with production code); the pristine-module binding for any generator su
 gate/harness-portability work (retiring the nested full-suite self-run and the exact skip inventory). PR #23
 stays open for that record; this note is the decomposition's account of the move. *(2026-12-07: the
 generator and the in-repo lock landed as 0009f; the conductor's own enforcement and the portability subject
-remain — Q-0009f-01 records that the latter needs its own bounded re-cut.)* *(2026-12-03: PR #23 was
+remain — Q-0009f-01 records that the latter needs its own bounded re-cut; the generator subprocess 0009f
+binds is `oraclegen`'s against ambient workspaces (`GOWORK=off`) with the caller's `GOFLAGS` inherited,
+while the wider per-subprocess binding, `-modfile` propagation included, stays with that remainder.)* *(2026-12-03: PR #23 was
 closed and its head tag `archive/0009a-native-oracle-v3-r5` created, so the repository holds no open PR and
 the single-writer guard is released — that closure is what let A2-2's re-cut start.)*
 

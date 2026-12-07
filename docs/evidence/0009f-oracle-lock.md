@@ -66,31 +66,94 @@ oracle-lock: FAIL — the frozen 0009a oracle moved, or its lock no longer cover
 rc=1
 ```
 
+The same copy with a frozen file replaced by a symlink to identical bytes (the case the checker exists to
+refuse, because the freeze names files, not the bytes they happen to point at):
+
+```text
+$ python <copy>/scripts/oracle-lock.py --root <copy>
+oracle-lock: FAIL — the frozen 0009a oracle moved, or its lock no longer covers it
+  symlink: ccc/internal/ccc/testdata/oracle/artifact.jsonl must be a regular file, not a symlink
+rc=1
+```
+
 The committed tree answers `oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt` (exit 0).
-The suite (`scripts/tests/test_oracle_lock.py`, seven cases) turns each frozen shape red in a copy — the
-artifact byte, a line appended to the frozen test, an added file under `testdata/oracle/`, and the
+The suite (`scripts/tests/test_oracle_lock.py`, twelve cases) turns each frozen shape red in a copy — the
+artifact byte, a line appended to the frozen test, an added file under `testdata/oracle/`, a deleted
+frozen file, a manifest entry outside the frozen set, a malformed entry, a duplicated entry, and the
 manifest removed — and requires the shipped gate's own `main()` over a mutated copy to print
-`GATE: FAIL — oraclelock`, with the unmutated copy printing `GATE: PASS`. The gate's rule that a failing
-hook is a FAIL rather than N/A is pinned separately in `scripts/tests/test_gate.py`
-(`test_oraclelock_hook_that_fails_fails_the_gate`).
+`GATE: FAIL — oraclelock`, with the unmutated copy printing `GATE: PASS`. The step's own failure branch (a
+checker that exists and refuses is a FAIL carrying its rc and receipt) is pinned separately in
+`scripts/tests/test_gate.py` (`test_oraclelock_hook_that_fails_fails_the_gate`).
 
 ## 4. The lock is required, and what that rests on
 
 `scripts/gate-required.txt` lists `oraclelock`, so a missing/failing lock can only be a gate failure, not
-a partial pass. The limit is disclosed in the goal, `docs/harness.md` and the checker: a caller can edit
-`scripts/oracle-lock.txt` in the same change, so the lock makes a moved judge visible and attributable,
-not impossible; the production-churn conjunction stays the external conductor's rule (Q-0009f-02). The
-v3 remainder's gate/harness-portability subject is split out with its own recorded decision (Q-0009f-01).
+a partial pass. The limit is disclosed in the goal, `docs/harness.md` and the checker: a caller can move
+the frozen bytes by editing the manifest, the checker, the gate's step or `scripts/gate-required.txt` in
+the same change, so the lock makes a moved judge visible in review or in the gate's `partial` verdict, not
+impossible; the production-churn conjunction stays the external conductor's rule (Q-0009f-02). The v3
+remainder's gate/harness-portability subject is split out with its own recorded decision (Q-0009f-01).
 
-## 5. Measured size
+## 5. The gate, over this tree
 
-`git diff --cached --numstat` against `df20848`: **944 added / 30 removed** across 19 paths. By kind:
-301 lines of Go (the command and its test), 374 lines of Python (the checker, its suite, the gate's step
-and the gate-suite cases), and 269 lines of docs/manifest. No change to the Codex writer, the frozen
-test's assertions, the other fixtures, or any carried file.
+`python scripts/gate.py` on the implementation host (Windows; MinGW-w64 on `PATH` for CGO):
 
-## 6. Cross-family review
+```text
+  PASS     gofmt       3637 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        3 package(s) ok (in ccc)
+  SKIP     portability portability: INCOMPLETE — the cached checkout … is not a clean checkout of the pin …
+  PASS     selftest    Ran 505 tests in 157.753s (rc=0)
+  PASS     parity      … files seen by git: 5809 … symlinks hashed by their link target: 4 …
+  PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
+  PASS     citations   … docs/evidence/0009f-citations.tsv: 3 row(s) verified
+  PASS     secrets     no leaks found in 252 file(s) this repository owns …
+GATE: PASS (partial: portability did not run — see reasons above)
+```
 
-The increment's dispatch requires an adversarial read from two families other than the implementer's
-(`neon-reviewer`, `opus-reviewer`) before the PR. Their findings, and the fix round's answer to each, are
-the final content of this section before the branch is pushed.
+The `portability` skip is the host boundary, not the tree: the host's cached pin checkout was at another
+revision, and a fresh-cache retry (`CCC_UPSTREAM_CACHE=<new dir>`) answered `portability: INCOMPLETE — …
+git checkout --detach 83195c8a… failed (rc=128): … Filename too long`, which is the Windows path-length
+limit `docs/harness.md` already discloses for `windows-latest`. CI runs the same gate on `ubuntu-latest` and
+`windows-latest`; this record quotes the local run it was produced on rather than claiming a full pass. All
+three required steps present before this increment (`parity`, `citations`, `selftest`) passed, and so did
+the new required step. The frozen test's own case is green inside the `test` step's 3 packages.
+
+## 6. Measured size
+
+
+`git diff --numstat df20848 HEAD`: **1041 added / 32 removed** across 21 paths. By kind: 301 lines of
+Go (the command and its test), 372 lines of Python (the checker, its suite, the gate's step and the
+gate-suite cases), and 368 lines of docs/manifest. No change to the Codex writer, the frozen test's
+assertions, the other fixtures, or any carried file.
+
+## 7. Cross-family review
+
+Two read-only reviewers from families other than the implementer's read the committed diff
+(`neon-reviewer`, `opus-reviewer`; six minutes each, run in parallel after the first gate run). Their
+findings, and the fix round's answer to each:
+
+| # | Severity | Finding | Answer |
+| --- | --- | --- | --- |
+| 1 | P1 | The lock's walk ignored symlinks: a dangling symlink added inside `testdata/oracle/`, or a frozen file replaced by a symlink to matching bytes, answered PASS. | `frozen_paths` now includes every entry (`is_file()` or `is_symlink()`), and a symlinked frozen path is refused with a `symlink:` receipt; traversal/backslash manifest paths are classified `outside:`. The hand probe above is the receipt. |
+| 2 | P2 | `oraclegen`'s subprocess dropped the caller's `GOFLAGS`, so the gate's `-tags fts5` never reached it (a second cgo build) and a `-modfile` could not propagate. | The helper now inherits `GOFLAGS` and sets only `GOWORK=off`. The `-modfile` limit is stated in the plan and the decomposition: a command-line flag on the enclosing `go test` is not an environment variable, so `go run` rebuilds against the tree's own `replace`; parity holds the carries byte-identical. |
+| 3 | P2 | A non-UTF-8 or unreadable manifest, or an unreadable frozen file, raised an uncaught exception: a traceback and no `oracle-lock:` line. | Read failures raise `LockError`, and `main()` prints `oracle-lock: FAIL — …` with exit 1; a malformed/dangling manifest has its own case. |
+| 4 | P2 | `step_oraclelock` ran the checker without `--root`, so a checker reached through a symlink could check another tree than the gate's root. | The gate passes `--root <ROOT>` explicitly. |
+| 5 | P2 | The must-fail suite did not pin `missing:`, `outside:`, malformed or duplicate receipts, and the gate cases could run a host `gitleaks`. | Five cases added (deleted file, outside entry, malformed entry, duplicate entry, traversal classification); the gate cases stub `gofmt` **and** `secrets`; the suite is twelve cases. |
+| 6 | P3 | `oraclegen`'s turn-id pin replaced the first `"<id>"` on a line, while the frozen test replaces the exact `"turn_id":"<id>"` field; a value repeated in another field could diverge. | The generator now matches the same field, and refuses a rollout with no trailing line feed instead of silently dropping a line. |
+| 7 | P3 | The refuse-existing preflight used `os.Stat`, which follows a dangling symlink and lets the write proceed. | `os.Lstat`. |
+| 8 | P2 | The docs' limit sentence ("a caller can edit the manifest") understated how the lock is disarmed: editing the checker, the gate's step or `scripts/gate-required.txt` also moves the judge, and the last leaves a `partial` verdict rather than a failure. | The limit is now stated with those four surfaces in the goal, plan, harness doc, checker docstring and Q-0009f-02. |
+| 9 | P3 | The receipt promise said every refusal names both digests; only `moved:` does. | The promise is now "the path — and, for a moved file, the recorded and actual digests". |
+| 10 | P3 | The plan described a `gofmt`-dependent case that the suite skips; no such case exists. | The plan now says the gate cases stub `gofmt`/`secrets` and nothing skips outside the two guarded host runs. |
+| 11 | P3 | `docs/harness.md` omitted `scripts/oracle-lock.py` from the standalone-checker list. | Added. |
+| 12 | P3 | A `test_gate.py` docstring counted three absent hooks where four are absent. | Corrected to four. |
+| 13 | P3 | The new `test_gate.py` case wrote `gate-required.txt`, which never decides its outcome (`oraclelock`'s non-zero is a FAIL regardless). | The write is gone and the docstring now names what the case proves: the step's own failure branch (rc + receipt), not its requiredness. |
+| 14 | P3 | The checker carried a dead empty-tree guard, a list-returning `run()` and a truncation cap for a four-path set. | Dropped; `run()` returns the one-line summary. The digest-format check stays: a malformed entry must be named as such rather than reported as a moved file. |
+| 15 | P3 | The generator's `ArtifactBytes` was the post-substitution length, where the frozen test also compares the raw writer length. | The receipt now takes `len(rollout.Data)`; the pin is length-preserving by construction, and the missing-trailing-line case is fatal, as in the frozen test. |
+| 16 | P3 | The generator runs `go run` four times and adds a second subprocess convention beside `fixturegen`'s. | The binding is one helper for this generator; `fixturegen`'s subprocess is untouched by 0009f's bounds, and the decomposition note now says the wider per-subprocess binding stays with the portability remainder. The repeated `go run` calls are kept: a build-once helper buys ~20 s on this host and adds a binary-lifetime concern to three tests. |
+
+Post-fix verification: the generator's scratch tree is byte-identical to the committed oracle (`diff -r`,
+no output), the four Go tests above are green again, `scripts/tests/test_oracle_lock.py` passes twelve
+cases, `scripts/tests/test_python_floor.py` passes, and the final gate run is §5's transcript (re-run
+after the fix round).

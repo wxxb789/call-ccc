@@ -73,6 +73,17 @@ class Tree:
             (self.root / FROZEN_DIR / "extra.json").write_text("{}\n", encoding="utf-8")
         elif mutate == "manifest":
             (self.root / "scripts" / "oracle-lock.txt").unlink()
+        elif mutate == "deleted":
+            (self.root / FROZEN_DIR / "receipt.json").unlink()
+        elif mutate == "outside":
+            with (self.root / "scripts" / "oracle-lock.txt").open("a", encoding="utf-8") as lock:
+                lock.write("0" * 64 + "  docs/README.md\n")
+        elif mutate == "malformed":
+            with (self.root / "scripts" / "oracle-lock.txt").open("a", encoding="utf-8") as lock:
+                lock.write("not-a-digest  " + FROZEN_FILE + "\n")
+        elif mutate == "duplicate":
+            with (self.root / "scripts" / "oracle-lock.txt").open("a", encoding="utf-8") as lock:
+                lock.write("0" * 64 + "  " + FROZEN_FILE + "\n")
         elif mutate is not None:
             raise ValueError(mutate)
         return self.root
@@ -92,10 +103,17 @@ class LockCase(unittest.TestCase):
             gate = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(gate)
             gate.step_gofmt = lambda files: ("PASS", "stubbed: this case's subject is oraclelock")
+            gate.step_secrets = lambda: ("SKIP", "stubbed: this case's subject is oraclelock")
             out = io.StringIO()
             with redirect_stdout(out):
                 rc = gate.main()
         return rc, out.getvalue()
+
+    def checker(self, tree: Tree) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(tree.root / "scripts" / "oracle-lock.py"), "--root", str(tree.root)],
+            capture_output=True, text=True, timeout=120,
+        )
 
     def verdict(self, text: str) -> str:
         lines = [line for line in text.splitlines() if line.startswith("GATE:")]
@@ -113,10 +131,7 @@ class LockCase(unittest.TestCase):
 
     def test_a_mutated_artifact_is_refused_with_a_receipt(self) -> None:
         tree = self.tree(mutate="artifact")
-        proc = subprocess.run(
-            [sys.executable, str(tree.root / "scripts" / "oracle-lock.py"), "--root", str(tree.root)],
-            capture_output=True, text=True, timeout=120,
-        )
+        proc = self.checker(tree)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("oracle-lock: FAIL", proc.stdout)
         self.assertIn(ARTIFACT, proc.stdout)
@@ -126,31 +141,55 @@ class LockCase(unittest.TestCase):
 
     def test_a_mutated_frozen_test_is_refused(self) -> None:
         tree = self.tree(mutate="test")
-        proc = subprocess.run(
-            [sys.executable, str(tree.root / "scripts" / "oracle-lock.py"), "--root", str(tree.root)],
-            capture_output=True, text=True, timeout=120,
-        )
+        proc = self.checker(tree)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("moved: " + FROZEN_FILE, proc.stdout)
 
     def test_an_added_file_inside_the_frozen_directory_is_refused(self) -> None:
         tree = self.tree(mutate="added")
-        proc = subprocess.run(
-            [sys.executable, str(tree.root / "scripts" / "oracle-lock.py"), "--root", str(tree.root)],
-            capture_output=True, text=True, timeout=120,
-        )
+        proc = self.checker(tree)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("uncovered: " + FROZEN_DIR + "/extra.json", proc.stdout)
 
     def test_a_missing_manifest_is_a_failure_not_a_pass(self) -> None:
         tree = self.tree(mutate="manifest")
-        proc = subprocess.run(
-            [sys.executable, str(tree.root / "scripts" / "oracle-lock.py"), "--root", str(tree.root)],
-            capture_output=True, text=True, timeout=120,
-        )
+        proc = self.checker(tree)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("oracle-lock: FAIL", proc.stdout)
         self.assertIn("oracle-lock.txt is missing", proc.stdout)
+
+    def test_a_deleted_frozen_file_is_refused(self) -> None:
+        tree = self.tree(mutate="deleted")
+        proc = self.checker(tree)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("missing: " + FROZEN_DIR + "/receipt.json", proc.stdout)
+
+    def test_a_manifest_entry_outside_the_frozen_set_is_refused(self) -> None:
+        tree = self.tree(mutate="outside")
+        proc = self.checker(tree)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("outside: docs/README.md", proc.stdout)
+
+    def test_a_malformed_manifest_is_refused_without_a_traceback(self) -> None:
+        tree = self.tree(mutate="malformed")
+        proc = self.checker(tree)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("oracle-lock: FAIL", proc.stdout)
+        self.assertIn("is not a SHA-256 digest", proc.stdout)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def test_a_duplicate_manifest_entry_is_refused(self) -> None:
+        tree = self.tree(mutate="duplicate")
+        proc = self.checker(tree)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("is listed twice", proc.stdout)
+
+    def test_a_traversal_entry_is_classified_outside_the_frozen_set(self) -> None:
+        spec = importlib.util.spec_from_file_location("oracle_lock_under_test", CHECKER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertFalse(module.inside_frozen(FROZEN_DIR + "/../escape.json"))
+        self.assertFalse(module.inside_frozen(FROZEN_DIR + "\\artifact.jsonl"))
 
     def test_the_gate_refuses_a_mutated_oracle(self) -> None:
         tree = self.tree(gate=True, mutate="artifact")
