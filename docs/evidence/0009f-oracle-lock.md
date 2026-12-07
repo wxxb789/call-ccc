@@ -76,8 +76,17 @@ oracle-lock: FAIL — the frozen 0009a oracle moved, or its lock no longer cover
 rc=1
 ```
 
-A frozen *directory* replaced by a symlink to an external copy of the same three files (the shape the
-second review round found):
+The frozen *test file* replaced by a symlink to an external copy with the same bytes (the shape the
+second Codex round found; the third symlink case is the artifact inside the directory):
+
+```text
+$ python <copy>/scripts/oracle-lock.py --root <copy>
+oracle-lock: FAIL — the frozen 0009a oracle moved, or its lock no longer covers it
+  symlink: ccc/internal/ccc/oracle_test.go must be a real path inside the tree, not a symlink
+rc=1
+```
+
+A frozen *directory* replaced by a symlink to an external copy of the same three files:
 
 ```text
 $ python <copy>/scripts/oracle-lock.py --root <copy>
@@ -87,10 +96,10 @@ rc=1
 ```
 
 The committed tree answers `oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt` (exit 0).
-The suite (`scripts/tests/test_oracle_lock.py`, fourteen cases) turns each frozen shape red in a copy —
+The suite (`scripts/tests/test_oracle_lock.py`, fifteen cases) turns each frozen shape red in a copy —
 the artifact byte, a line appended to the frozen test, an added file under `testdata/oracle/`, a deleted
 frozen file, a manifest entry outside the frozen set, a malformed entry, a duplicated entry, the manifest
-removed, and a symlinked frozen file or directory — and requires the shipped gate's own `main()` over a mutated copy to print
+removed, and a symlinked frozen test, artifact or directory — and requires the shipped gate's own `main()` over a mutated copy to print
 `GATE: FAIL — oraclelock`, with the unmutated copy printing `GATE: PASS`. The step's own failure branch (a
 checker that exists and refuses is a FAIL carrying its rc and receipt) is pinned separately in
 `scripts/tests/test_gate.py` (`test_oraclelock_hook_that_fails_fails_the_gate`).
@@ -134,11 +143,11 @@ the new required step. The frozen test's own case is green inside the `test` ste
 ## 6. Measured size
 
 
-`git diff --numstat df20848 8d24ea3`: **1180 added / 33 removed** across 21 paths. By kind: 309 lines of
-Go (the command and its test), 423 lines of Python and gate knobs (the checker, its suite, the gate's step
-and the gate-suite cases), and 448 lines of docs/manifest. No change to the Codex writer, the frozen test's
-assertions, the other fixtures, or any carried file. (This record's own last edits are after the measured
-commit and are not counted.)
+`git diff --numstat df20848 386345c`: **1221 added / 33 removed** across 21 paths. By kind: 308 lines of
+Go (the command and its test), 431 lines of Python and gate knobs (the checker, its suite, the gate's step
+and the gate-suite cases), and 482 lines of docs/manifest. No change to the Codex writer, the frozen test's
+assertions, the other fixtures, or any carried file. (The commit this record ships in carries this section
+and these count lines after the measured tree; they are prose only.)
 
 ## 7. Cross-family review
 
@@ -172,9 +181,33 @@ The repository's Codex review found two more issues on the pushed head; both are
 | # | Severity | Finding | Answer |
 | --- | --- | --- | --- |
 | 17 | P1 | The two new module docstrings (checker, test module) described behaviour, invocation and test inventory at length, against the repository's "brief why notes only" comment rule. | Both trimmed to a few lines: purpose, exit codes, and a pointer to `docs/harness.md`; the gate step's docstring is one line; the generator's package comment keeps only its build prerequisite. |
-| 18 | P2 | A frozen *directory* replaced by a symlink to an external copy of the same files passed the lock: `is_dir()` follows the link and the per-file symlink check saw only regular children. | `symlinked_paths()` now checks the frozen directories themselves and every entry beneath them (files and directories) before any digest, and a `symlink:` receipt is emitted; the digest loop skips symlinked paths. Two suite cases pin it in-process (a patched `Path.is_symlink`, because creating a symlink is privilege-dependent on some hosts and the suite may not add a skip); the hand probe above is the real-filesystem receipt. |
+| 18 | P2 | A frozen *directory* replaced by a symlink to an external copy of the same files passed the lock: `is_dir()` follows the link and the per-file symlink check saw only regular children. | `symlinked_paths()` checks the frozen directories themselves and every entry beneath them before any digest, and a `symlink:` receipt is emitted; the digest loop skips symlinked paths. |
+| 19 | P2 | The first fix still missed the top-level frozen test file: `symlinked_paths()` walked only `FROZEN_DIRS`, so `ccc/internal/ccc/oracle_test.go` as a symlink passed. | `symlinked_paths()` now starts from `(*FROZEN_FILES, *FROZEN_DIRS)`. Three suite cases pin the test file, the artifact and the directory in-process (a patched `Path.is_symlink`, because creating a symlink is privilege-dependent on some hosts and the suite may not add a skip); the hand probes above are the real-filesystem receipts. |
 
 Post-fix verification: the generator's scratch tree is byte-identical to the committed oracle (`diff -r`,
-no output), the four Go tests above are green again, `scripts/tests/test_oracle_lock.py` passes fourteen
+no output), the four Go tests above are green again, `scripts/tests/test_oracle_lock.py` passes fifteen
 cases, `scripts/tests/test_python_floor.py` passes, and the gate transcript in §5 is the pre-docstring-run
 run; the post-review gate run is §9.
+
+## 9. The gate after both Codex rounds
+
+`python scripts/gate.py` on the branch's implementation tree immediately before this section was added
+(prose-only difference from the committed tree):
+
+```text
+  PASS     gofmt       3637 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        3 package(s) ok (in ccc)
+  SKIP     portability portability: INCOMPLETE — … not a clean checkout of the pin …
+  PASS     selftest    Ran 513 tests in 58.433s (rc=0)
+  PASS     parity      … files seen by git: 5809 … symlinks hashed by their link target: 4 …
+  PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
+  PASS     citations   … docs/evidence/0009f-citations.tsv: 3 row(s) verified
+  PASS     secrets     no leaks found in 253 file(s) this repository owns …
+GATE: PASS (partial: portability did not run — see reasons above)
+```
+
+`portability` remains the disclosed Windows boundary (§5): the host cannot materialise the pin checkout
+(`Filename too long` on `git checkout --detach`), and the gate names it in the verdict instead of claiming
+a full pass. CI runs the same gate on both runners for this head; the PR's checks are that run.

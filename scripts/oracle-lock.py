@@ -48,7 +48,10 @@ def inside_frozen(relative: str) -> bool:
 
 
 def symlinked_paths(root: Path) -> list[str]:
-    found = [relative for relative in FROZEN_DIRS if (root / relative).is_symlink()]
+    found = [
+        relative for relative in (*FROZEN_FILES, *FROZEN_DIRS)
+        if (root / relative).is_symlink()
+    ]
     for relative in FROZEN_DIRS:
         directory = root / relative
         if directory.is_dir():

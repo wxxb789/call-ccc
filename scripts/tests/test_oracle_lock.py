@@ -196,7 +196,10 @@ class LockCase(unittest.TestCase):
     def test_a_symlinked_frozen_directory_is_refused(self) -> None:
         self.assert_symlink_refused(FROZEN_DIR)
 
-    def test_a_symlinked_frozen_file_is_refused(self) -> None:
+    def test_a_symlinked_frozen_test_is_refused(self) -> None:
+        self.assert_symlink_refused(FROZEN_FILE)
+
+    def test_a_symlinked_frozen_artifact_is_refused(self) -> None:
         self.assert_symlink_refused(ARTIFACT)
 
     def test_the_gate_refuses_a_mutated_oracle(self) -> None:
