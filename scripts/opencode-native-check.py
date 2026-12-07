@@ -58,6 +58,15 @@ What it does:
    measured after the run as well as before it, and removes the session this run published through the
    harness's own ``session delete``.
 
+With ``--selection SPEC`` the target direction converts with ``--select SPEC`` instead (goal 0020): the
+report's selection block, its per-record disposition table and the plan check the offline structural
+read-back performed are checked, and the marker expectations are asserted against the harness's own
+``session export`` answer: what the selected history shows, what it omits, that every exported assistant
+record carries ``time.completed``, and that the tool evidence the store holds is the source's own for the
+parts the selection carried. The excluded markers are proved present in the copied source's decoded
+records. The installed session's own records are exported twice around the reads -- never the store's
+bytes, which move with the harness's WAL handling -- and the two documents must be identical.
+
 Every command this check runs goes through ``deadline_run``: a command that overruns its own bound is
 recorded as a failed check of its own and answered as a failed exit status, rather than raising out of the
 run, with the output it did print kept -- a slow import that printed its own acknowledgment of the session
@@ -155,6 +164,7 @@ from native_check_common import (  # noqa: E402
     SHELL_SYNTAX_CHARACTERS,
     TURN_OUTPUT_MARKER,
     bounded,
+    check_selection_report,
     print_answer,
     record,
     report,
@@ -282,6 +292,21 @@ TURN_TIMEOUT = 600
 #: The bound one of this check's own commands runs under when its call site names none: the shared
 #: runner's own default (``native_check_common.run``).
 DEFAULT_COMMAND_TIMEOUT = 600
+
+#: The selection this harness converts when ``--selection`` is given without markers of its own, and the
+#: markers of its own: spec 0-1,4-7 carries the fixture's opening prompt, its first answer, the assistant
+#: answer after the call, the boundary and the closing exchange. Records 2-3 are the tool pair the read
+#: records with no status word, which a selected conversion refuses by contract (the target may not invent
+#: an outcome), so the default selection leaves them behind and proves their text absent. Every text is
+#: asserted against the harness's own ``session export`` answer, never against a walk this check rebuilds
+#: from the document, and the excluded text is proved present in the source the selection leaves behind.
+DEFAULT_SELECTION = "0-1,4-7"
+DEFAULT_SELECTION_MARKERS = (
+    "Summarize the retry policy",
+    "Four attempts with exponential backoff",
+    "The cap is configured in internal/retry/config.go",
+)
+DEFAULT_SELECTION_EXCLUDED = ("const MaxAttempts = 4", "toolu_01Example0000000000000000")
 
 
 def harness_executable(binary: str) -> str | None:
@@ -799,10 +824,156 @@ def recorded_tool_evidence(evidence: list[dict]) -> str:
         f"result {bounded(part['result'], 60)!r}" for part in evidence)
 
 
+def selected_tool_evidence_differences(expected: dict[str, dict], exported: list[dict]) -> list[str]:
+    """The differences between the store's own tool evidence and the source's **for the parts the selected
+    conversion carried**: a call the selection left behind is absent by design, so it is not a difference,
+    while a part the source records nothing carryable about -- or one whose name, input or result differs
+    from what the source recorded -- is. The comparison is the unflagged arm's own ``tool_evidence_differences``
+    over the subset of source calls the exported document answers, so a selection cannot pass by agreeing
+    with a writer that mangled either member."""
+    carried = {part["id"] for part in exported if part["id"] in expected}
+    return tool_evidence_differences({call_id: expected[call_id] for call_id in carried}, exported)
+
+
+def exported_assistant_messages(document: dict) -> list[dict]:
+    """Every assistant message the harness's own reader answered, whatever members it carries."""
+    return [message for message in (document.get("messages") or [])
+            if message.get("type") == "assistant"]
+
+
+def _json_strings(value):
+    """Every string inside one decoded JSON value, depth first: the harness's own answer holds the
+    conversation in user texts and part texts, and a marker is a substring of one of them. Searching the
+    decoded value rather than a serialized copy means a marker holding a quote or a line break cannot pass
+    or fail for a JSON-escaping reason."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _json_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _json_strings(item)
+
+
 def document_compactions(document: dict) -> list[dict]:
     """Every compaction message a document holds, whatever members it carries."""
     return [message for message in (document.get("messages") or [])
             if message.get("type") == "compaction"]
+
+
+def document_message_strings(document: dict) -> list[str]:
+    """Every history string the harness's own answer holds for one session: a message's own text or
+    summary, a text part's text, and a tool part's identity, name, input and recorded output. A message's
+    or part's metadata -- its id, role, type, the agent, the model, the timing -- is not history, so a
+    short marker cannot be satisfied by a field the conversation never said."""
+    strings: list[str] = []
+    for message in document.get("messages") or []:
+        if not isinstance(message, dict):
+            continue
+        for key in ("text", "summary"):
+            value = message.get(key)
+            if isinstance(value, str):
+                strings.append(value)
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if isinstance(part.get("text"), str):
+                strings.append(part["text"])
+            if part.get("type") != "tool":
+                continue
+            for key in ("id", "name"):
+                value = part.get(key)
+                if isinstance(value, str):
+                    strings.append(value)
+            state = part.get("state")
+            if not isinstance(state, dict):
+                continue
+            strings.extend(_json_strings(state.get("input")))
+            for block in state.get("content") or []:
+                if isinstance(block, dict) and isinstance(block.get("text"), str):
+                    strings.append(block["text"])
+            error = state.get("error")
+            if isinstance(error, dict) and isinstance(error.get("message"), str):
+                strings.append(error["message"])
+    return strings
+
+
+def source_record_content_strings(source_text: str) -> list[str]:
+    """Every string inside the copied source records' own message contents, depth first. The session's
+    metadata -- ids, timestamps, the session title -- is not history text, so an excluded marker must be
+    proved present in what a record's message holds, not anywhere in the file."""
+    strings: list[str] = []
+    for record in session_records(source_text):
+        message = record.get("message") if isinstance(record, dict) else None
+        if isinstance(message, dict):
+            strings.extend(_json_strings(message.get("content")))
+    return strings
+
+
+def check_selected_native_view(args: argparse.Namespace, exported: dict, source: Path,
+                               carried: dict) -> None:
+    """The selected arm's native claims, read from the harness's own ``session export`` answer.
+
+    The markers are asserted against the decoded exported records -- never against a walk this check
+    rebuilds from the document or from the conversion's own items -- and the excluded markers are proved
+    present in the source copy the selection leaves behind. The importer silently drops an assistant record
+    without ``time.completed`` (measured on 2.2.5), so every assistant record the harness answers must
+    carry it; and the tool evidence the store holds is compared with the source's own bytes for the parts
+    the selection carried, not with the conversion's report. The comparison is against the conversion's
+    own carried counts, so a part the importer dropped cannot pass by matching an empty expectation."""
+    strings = document_message_strings(exported)
+    for marker in args.marker:
+        record(f"the harness's own exported records hold the selected history: {marker!r}",
+               any(marker in value for value in strings),
+               f"{len(strings)} string(s) in the harness's own answer")
+    for marker in args.excluded_marker:
+        found = any(marker in value for value in strings)
+        record(f"the harness's own exported records omit the excluded history: {marker!r}",
+               not found,
+               "absent from the harness's own answer" if not found else "found in the harness's own answer")
+
+    assistants = exported_assistant_messages(exported)
+    missing = [message.get("id") for message in assistants
+               if not (message.get("time") or {}).get("completed")]
+    want_assistants = int(carried.get("assistant_messages", 0))
+    record("every exported assistant record carries the importer's own time.completed",
+           len(assistants) == want_assistants and not missing,
+           f"{len(assistants)} assistant record(s), {len(missing)} without time.completed; "
+           f"the conversion carried {want_assistants}"
+           + (f": {missing[:4]}" if missing else ""))
+
+    expected = source_tool_evidence(source)
+    evidence = document_tool_evidence(exported)
+    differences = selected_tool_evidence_differences(expected, evidence)
+    want_evidence = int(carried.get("tool_calls", 0))
+    record("the exported selected history holds the source's tool evidence for the carried parts",
+           len(evidence) == want_evidence and not differences,
+           f"{len(evidence)} part(s); the conversion carried {want_evidence}"
+           + (": " + bounded("; ".join(differences), 300) if differences
+              else (": " + recorded_tool_evidence(evidence) if evidence else "")))
+
+
+def check_excluded_in_source(markers: list[str], source_text: str) -> None:
+    """The selection's excluded half: every excluded marker must be present in the copied source's decoded
+    records, so a marker that was never there cannot make the exclusion claim pass vacuously."""
+    source_strings = source_record_content_strings(source_text)
+    for marker in markers:
+        record(f"the excluded marker is in the source the selection leaves behind: {marker!r}",
+               any(marker in value for value in source_strings),
+               f"{len(source_strings)} string(s) in the source copy")
+
+
+def check_exported_records_unchanged(exported: dict, again: dict | None, detail: str) -> None:
+    """The selected arm's immutability claim is about the harness's own exported records, never the
+    database file's bytes: the same session exported twice around this check's reads must answer the same
+    document."""
+    record("the installed session's own records are unchanged by the check (session export records, "
+           "not the database file's bytes)",
+           again is not None and again == exported, detail)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -846,7 +1017,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expect", help="require the resume turn's answer to contain this text")
     parser.add_argument("--keep", action="store_true", help="keep the scratch directory and say where it is")
     parser.add_argument("--json", action="store_true", help="also print a machine-readable summary")
+    parser.add_argument("--selection", default=None,
+                        help="convert with --select SPEC and assert the report's selection block, the "
+                             "disposition table and the plan check; the marker expectations are read from "
+                             "the harness's own session export answer (with --marker/--excluded-marker)")
+    parser.add_argument("--marker", action="append", default=[],
+                        help="a text the selected history must show in the harness's own session export "
+                             "answer (repeatable; with --selection)")
+    parser.add_argument("--excluded-marker", action="append", default=[],
+                        help="a text the selected history must omit from the harness's own session export "
+                             "answer, and the source copy must hold (repeatable; with --selection)")
     args = parser.parse_args(argv)
+
+    if args.selection is not None and args.direction != TARGET_DIRECTION:
+        print(f"--selection describes the Claude Code → OpenCode route, and --direction {args.direction} "
+              f"is not that route: this build performs no selection on it", file=sys.stderr)
+        return 2
+    if args.selection is None and (args.marker or args.excluded_marker):
+        print("--marker/--excluded-marker describe a selection and need --selection SPEC", file=sys.stderr)
+        return 2
+    if args.selection is not None and not args.marker and not args.excluded_marker:
+        if args.selection != DEFAULT_SELECTION:
+            print(f"--selection {args.selection} names no markers: pass --marker/--excluded-marker for a "
+                  f"selection other than the default {DEFAULT_SELECTION}", file=sys.stderr)
+            return 2
+        args.marker = list(DEFAULT_SELECTION_MARKERS)
+        args.excluded_marker = list(DEFAULT_SELECTION_EXCLUDED)
 
     repo = args.repo.resolve()
     fixture_root = repo / FIXTURE_ROOT
@@ -957,6 +1153,8 @@ def main(argv: list[str] | None = None) -> int:
     command = [str(repo / BINARY), "continue", f"{SOURCE_PROVIDER}:{source_session}", "--to",
                TARGET_PROVIDER, "--target-home", str(conversion_home), "--target-binary", opencode,
                "--verify", "load", "--json"]
+    if args.selection is not None:
+        command += ["--select", args.selection]
     convert = deadline_run(command, cwd=repo, env={SOURCE_ROOT_ENV[SOURCE_PROVIDER]: str(source_root)})
     read = _read_conversion_report(convert)
     if read is None:
@@ -976,6 +1174,8 @@ def main(argv: list[str] | None = None) -> int:
            f"{installation.get('state')} — {bounded(installation.get('mechanism') or '', 200)}")
     _record_conversion_exit(convert)
     _record_structure_read_back(verification)
+    if args.selection is not None:
+        check_selection_report(args.selection, document)
     load = verification.get("load") or {}
     record("the route's own load check verified the installed session natively",
            load.get("state") == "verified", bounded(load.get("detail") or "", 400))
@@ -1012,22 +1212,36 @@ def main(argv: list[str] | None = None) -> int:
                f"the store's own document holds {stored} message(s); the conversion carried {expected}" +
                (" (the conversion ran no turn; this check's own turn, if requested, comes after this read)"
                 if args.resume_prompt else ""))
-        user_texts = document_texts(exported, "user")
-        record("the installed session holds the source's own first prompt",
-               bool(user_texts) and user_texts[0].strip().startswith("Summarize the retry policy"),
-               f"{user_texts[0][:80]!r}" if user_texts else "no user text")
-        expected_evidence = source_tool_evidence(destination)
-        evidence = document_tool_evidence(exported)
-        evidence_differences = tool_evidence_differences(expected_evidence, evidence)
-        record("the installed session holds the source's tool call and its recorded result",
-               not evidence_differences,
-               bounded("; ".join(evidence_differences) if evidence_differences
-                       else recorded_tool_evidence(evidence), 400))
+        if args.selection is None:
+            # A selection may legitimately leave the first prompt or the tool pair out; the selected
+            # arm's own marker and carried-evidence checks answer for what it did carry.
+            user_texts = document_texts(exported, "user")
+            record("the installed session holds the source's own first prompt",
+                   bool(user_texts) and user_texts[0].strip().startswith("Summarize the retry policy"),
+                   f"{user_texts[0][:80]!r}" if user_texts else "no user text")
+            expected_evidence = source_tool_evidence(destination)
+            evidence = document_tool_evidence(exported)
+            evidence_differences = tool_evidence_differences(expected_evidence, evidence)
+            record("the installed session holds the source's tool call and its recorded result",
+                   not evidence_differences,
+                   bounded("; ".join(evidence_differences) if evidence_differences
+                           else recorded_tool_evidence(evidence), 400))
         compactions = document_compactions(exported)
-        record("the installed session holds the compaction boundary with the harness's own members",
-               len(compactions) == 1 and compactions[0].get("status") == "completed"
-               and compactions[0].get("reason") == "auto" and bool(compactions[0].get("summary")),
-               json.dumps(compactions[0])[:200] if compactions else "no compaction message")
+        if args.selection is None:
+            record("the installed session holds the compaction boundary with the harness's own members",
+                   len(compactions) == 1 and compactions[0].get("status") == "completed"
+                   and compactions[0].get("reason") == "auto" and bool(compactions[0].get("summary")),
+                   json.dumps(compactions[0])[:200] if compactions else "no compaction message")
+        else:
+            wanted = carried.get("compaction_boundaries", 0)
+            record("the exported selected history holds exactly the boundaries the conversion carried",
+                   len(compactions) == wanted,
+                   f"{len(compactions)} compaction message(s); the conversion carried {wanted}")
+        if args.selection is not None:
+            check_selected_native_view(args, exported, destination, carried)
+
+    if args.selection is not None:
+        check_excluded_in_source(args.excluded_marker, destination.read_text(encoding="utf-8"))
 
     refusal, refusal_words, refusal_status = export_document(opencode, data_root, UNKNOWN_SESSION)
     record("the unknown-id control arm reports no such session, naming the id",
@@ -1043,6 +1257,17 @@ def main(argv: list[str] | None = None) -> int:
            elsewhere is not None and not any(entry.get("id") == session_id for entry in elsewhere),
            f"{len(elsewhere)} session(s) listed from {UNRELATED_DIRECTORY}"
            if elsewhere is not None else bounded(elsewhere_words, 200))
+
+    if exported is not None:
+        # This route's own source-kind rule: the session's records are what is claimed, never the store's
+        # bytes. Measured on 2.2.5, every harness write moves `opencode.db` and its `-wal`/`-shm` siblings
+        # with its own WAL handling while `session export` answers the same records, so immutability is
+        # measured on the harness's own exported document before and after this check's reads.
+        again, again_words, again_status = export_document(opencode, data_root, session_id, cwd=workspace)
+        check_exported_records_unchanged(
+            exported, again,
+            f"exit {again_status}; the harness's own document is "
+            + ("identical before and after" if again == exported else bounded(again_words, 200)))
 
     # The printed invocation, read the way a POSIX shell reads it and checked against this run's own
     # harness and session, and then -- when a turn was asked for -- run in its own words.

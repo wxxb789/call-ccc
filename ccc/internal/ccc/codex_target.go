@@ -80,6 +80,10 @@ type TargetItem struct {
 	CallID    string `json:"call_id,omitempty"`
 	ToolName  string `json:"tool_name,omitempty"`
 	InputJSON string `json:"input_json,omitempty"`
+	// Status is the outcome a written result part states, in the read-back vocabulary (`completed` or
+	// `errored`). It is compared only where the route's own reader answers a result's status; the
+	// unflagged writers leave it empty, and their comparison ignores it.
+	Status string `json:"-"`
 	// SourcePosition names the source record this item was lowered from, for a selected conversion: the
 	// record's position in the read. It is not serialized and is zero for the unflagged writer's items,
 	// whose comparison never reads it; the selected conversion's structural check uses the position --

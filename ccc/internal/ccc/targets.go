@@ -178,8 +178,8 @@ type targetRoute struct {
 	// SelectionSource is the source-provider label this route performs the selection flags over, or empty
 	// when this route has no lowering for a closed selection. It is the route table's own answer to
 	// "which reads this target selects from": goal 0009d lowered the reference pair (Claude Code →
-	// Codex) and goals 0018/0019 fanned the seam out to Pi and OMP, so all three name the characterized
-	// Claude Code transcript and every other pair is refused by name.
+	// Codex) and goals 0018/0019/0020 fanned the seam out to Pi, OMP and OpenCode, so all four name the
+	// characterized Claude Code transcript and every other pair is refused by name.
 	SelectionSource string
 
 	ResolveHome func(explicit string) (string, bool, error)
@@ -197,9 +197,9 @@ type targetRoute struct {
 	// state reaches a writer -- and the binding is the seam the selection increments lower from.
 	Convert func(bound boundSource, in targetConvertInput) (convertedTarget, error)
 	// ConvertSelected is this route's lowering of a closed selection (0009d's reference route, 0018's Pi
-	// route and 0019's OMP route). It is nil on every route that does not accept the selection flags
-	// yet; a route that sets it lowers the closed records and units directly, so the selection's own
-	// product -- not a second document walk -- is what the writer receives.
+	// route, 0019's OMP route and 0020's OpenCode route). It is nil on every route that does not accept
+	// the selection flags yet; a route that sets it lowers the closed records and units directly, so the
+	// selection's own product -- not a second document walk -- is what the writer receives.
 	ConvertSelected func(selection closedSelection, in targetConvertInput) (convertedTarget, error)
 	Install         func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error)
 	// StructureRoot is the directory inside a data directory that holds the target's sessions.
@@ -789,7 +789,12 @@ func openCodeRoute() targetRoute {
 				"its assistant records, and the empty model id on the records the source read recorded no " +
 				"model for. An installed run asks the harness and records its own answer"}
 		},
-		Convert: convertToOpenCodeTarget,
+		// Goal 0020 carries the same seam to this route: the characterized Claude Code transcript's read
+		// is what a closed selection is established over, and the OpenCode writer lowers its records and
+		// units into the harness's own import document.
+		SelectionSource: claudeCodeProvider,
+		Convert:         convertToOpenCodeTarget,
+		ConvertSelected: convertSelectedToOpenCodeTarget,
 		Install: func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallOpenCodeSession(ctx, session.Raw.(OpenCodeSession), in)
 		},

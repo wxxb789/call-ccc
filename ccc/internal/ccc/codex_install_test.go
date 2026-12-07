@@ -85,6 +85,28 @@ func TestCodexRoundTripReportNamesDifferencesWithoutTheirText(t *testing.T) {
 	}
 }
 
+// TestRoundTripResultKeepsTheTextsOwnDigest pins the two shapes of a compared result key: a selected
+// route's key appends the outcome word, which the report names beside a digest taken over the text
+// whole -- a separator the text itself holds is part of that digest, not a field boundary -- while an
+// unflagged key, which carries no word, is described whole.
+func TestRoundTripResultKeepsTheTextsOwnDigest(t *testing.T) {
+	const text = "the output\x00with a separator"
+	unflagged := roundTripResultKey("call_1", text, "", false)
+	if got, want := describeResult(unflagged, false),
+		"call call_1's result ("+describeText(text)+")"; got != want {
+		t.Errorf("unflagged result = %q, want the whole text's digest %q", got, want)
+	}
+	selected := roundTripResultKey("call_1", text, "completed", true)
+	want := fmt.Sprintf("call call_1's result (%s, outcome %q)", describeText(text), "completed")
+	if got := describeResult(selected, true); got != want {
+		t.Errorf("selected result = %q, want the text's digest with the word beside it %q", got, want)
+	}
+	if strings.Contains(describeResult(selected, true), "\x00") {
+		t.Errorf("the selected result %q quotes the separator the key holds",
+			describeResult(selected, true))
+	}
+}
+
 // TestCodexRoundTripCountsWhatTheReaderProjectsAway pins the two shapes of a written dialogue message
 // the read-back does not show with its own text, and what separates them from a loss: the installed
 // file's own dialogue record.

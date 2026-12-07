@@ -3489,3 +3489,105 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** `TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding` (red with the old test,
   green with `lastEntryID`), the Pi and OMP selected suites, and the keep-all receipt re-derivation
   (unflagged conversions never set `truncatedPrefix`).
+
+## Q-0020-01 — A result occurrence is accounted on the record it was read on
+
+- **Status:** resolved (default taken by the 0020 implement stage, 2026-12-08)
+- **Question:** OpenCode's tool part holds a call and its outcome together inside the call's assistant
+  message, while the read surfaces the result on its own record (the Claude transcript's tool-result
+  user record). Does a selected conversion attribute the result item to the message that holds it, or to
+  the record the read found the result on?
+- **Options:** (a) attribute both items to the call's record, as the unflagged writer's single walk does;
+  (b) attribute the call item to the call's record and the result item to the result's record.
+- **Default taken:** (b). D1 accounts for every *selected record*, and the read's own occurrence set puts
+  the result on its carrier record. (a) leaves the result-only record with zero items while its plan says
+  `emit`, so the plan check and the disposition table would both report a record the conversion did not
+  account for — and a result record that carries nothing else would be refused even though its occurrence
+  crossed. The harness's artifact is unchanged by the attribution: `SourcePosition` is the report's own
+  accounting member and never serialized. The write's own call/result counters are per occurrence through
+  the closure's unit map, so the call record's row counts its call and the result record's row its result.
+- **Reversal:** set both items from `c.itemPosition` and drop `ResultPosition`; the result record's row in
+  `TestOpenCodeSelectedConversionCarriesTheCounterpartOfASplitPair` and the plan check over the
+  counterpart document then fail.
+- **Settled by:** `TestOpenCodeSelectedConversionCarriesTheCounterpartOfASplitPair` and
+  `TestOpenCodeSelectedConversionCarriesTheClosedRecordsIntoTheImportDocument`'s plan check.
+
+## Q-0020-02 — One outcome slot: a closed unit's unwritable result refuses, an undischarged call is counted
+
+- **Status:** resolved (default taken by the 0020 implement stage, 2026-12-08)
+- **Question:** The importer accepts only `completed` (non-empty text) and `error` for a tool part, and its
+  state must state an outcome. A selected call's recorded result may state no status word at all, a
+  progress event, a third status word (`cancelled`) or empty text. Should the selected writer leave that
+  call out as the unflagged writer does, or refuse the whole selection?
+- **Options:** (a) drop the call and count it, as the unflagged writer does; (b) refuse the whole
+  selection by name; (c) write the result under `completed` or `error` anyway.
+- **Default taken:** (b) for a **closed unit** (the selection carried both occurrences), and (a) for a
+  call the source itself left undischarged (no linked result). This is the route's reading of D3: the
+  selection's unit must cross whole, and the target's single slot cannot hold the recorded outcome
+  truthfully, so the unit cannot cross and the whole selection refuses; (c) is the fabrication D6(b)
+  forbids. An undischarged call was never a unit: the source recorded no outcome, the target has no state
+  for it, and reporting it omitted with the writer's own category is the honest answer — it is never
+  published as `completed`. A result whose read holds no status word is the same kind of unit: the state
+  must state an outcome and none is recorded, so the selection refuses rather than let the writer's
+  unflagged default call it `completed`. The refusal is decided while planning, before any message is
+  written, and names the writer's category for the specific defect (`tool_result_statuses`,
+  `nonterminal_tool_events`, `empty_tool_results`, `whitespace_only_tool_results`) rather than the carrier
+  row's unrelated categories. A unit whose call **and** result are both read on a compaction boundary is
+  exempt from the writability rule: that message carries no tool part, so no state is stated and the pair
+  is instead counted by the boundary's own evidence category. The consequence of the no-word refusal is
+  named rather than hidden: the carried Claude Code parser records no status word for a non-error result,
+  so a successful Claude Code tool pair is refused by this default, and only an errored pair states an
+  outcome. Treating an unstated non-error result as the writer's own `completed` mapping — the unflagged
+  path's answer — is the reversal below.
+- **Reversal:** drop closed-unit results and count them; the identity and status cases' refusals
+  (`TestOpenCodeSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome`,
+  `TestOpenCodeSelectedConversionNeverPublishesAnUnknownOutcomeWordAsCompleted`,
+  `TestOpenCodeSelectedConversionRefusesAUnitWithNoRecordedOutcome`) then pass a document that reports a
+  record emitted while its unit vanished, or publishes a status word the source never recorded.
+  Alternatively, treat a result the read holds no status word for as the unflagged writer's `completed`
+  mapping: the conversion then carries successful Claude Code pairs, at the cost of publishing an outcome
+  the read did not state, and `TestOpenCodeSelectedConversionRefusesAUnitWithNoRecordedOutcome` becomes
+  the case that must change.
+- **Settled by:** the three cases above, `TestOpenCodeSelectedConversionWritesOnlyTheClosureResults` and
+  `TestOpenCodeSelectedConversionRefusesASplitUnitOnACompactionBoundary` (which pins that a split pair
+  refuses on the split, and names both ordinals, even when its result states no outcome word).
+
+## Q-0020-03 — A flat target refuses a delivered record the read established off the line
+
+- **Status:** resolved (default taken by the 0020 implement stage, 2026-12-08)
+- **Question:** The Pi and OMP routes have a tree whose leaf membership the seam can answer; OpenCode is a
+  flat message list with no parent relation. What does D6(f) mean here when the closure delivers a record
+  the read established off the source's selected line?
+- **Options:** (a) write it as an ordinary message (the unflagged writer's `loweredLine` omits inactive
+  records and counts them, but a selection's plan says `emit`); (b) refuse the whole selection by name
+  (`ErrUnrepresentableLeaf`); (c) silently omit it and change the plan.
+- **Default taken:** (b). A written message is part of the history a resumed turn reads, so it would
+  activate a branch the source's conversation left — the exact failure D6(f) names. (c) contradicts the
+  closure's own decision without a refusal and would leave the caller's named record unaccounted. A
+  membership the read did not establish is not reconstructed from the unflagged line walk: the record is
+  written, and the plan check still accounts for it.
+- **Reversal:** write the record and keep the plan; `TestOpenCodeSelectedMembershipRefusalTakesTheSeamNotTheLineWalk`
+  would need an in-tree conversation the binding marks off-line, which the keep-all pass never produces
+  for a real read — the stub-driven case is the seam's own arm.
+- **Settled by:** `TestOpenCodeSelectedMembershipRefusalTakesTheSeamNotTheLineWalk`.
+
+## Q-0020-04 — Source-kind immutability for OpenCode is measured on `session export` records
+
+- **Status:** resolved (default taken by the 0020 implement stage, 2026-12-08)
+- **Question:** The database-backed route has no per-session file whose bytes can be digested; measured on
+  2.2.5, the harness's own writes move `opencode.db` and its `-wal`/`-shm` siblings with its WAL handling.
+  What does the goal's "source immutability is asserted on `session export` records" require of the
+  selected arm?
+- **Options:** (a) digest `opencode.db` before and after; (b) export the session's document with the
+  harness's own reader before and after the check's reads and require the records identical, naming the
+  file bytes as not claimed; (c) claim nothing.
+- **Default taken:** (b). (a) would report a move the harness's own idle WAL handling causes, and a digest
+  of a file the harness may rewrite for reasons unrelated to the session — the false positive the route's
+  0008 evidence already rejected. The native check therefore exports the installed session twice around
+  its reads (no turn runs between them), asserts the two documents are identical, and says in the check's
+  own detail that the store's bytes are not the measure. The source direction's existing arm keeps its
+  record-level comparison, so the rule is one rule on both directions.
+- **Reversal:** compare `opencode.db` digests; the check would fail on a healthy run, which is why the
+  0008 record states the boundary never claims a member of a store.
+- **Settled by:** `scripts/opencode-native-check.py`'s exported-records comparison (recorded verbatim in
+  `docs/evidence/0020-opencode-selection-seam.md`) and the 0008 evidence's measured export rule.

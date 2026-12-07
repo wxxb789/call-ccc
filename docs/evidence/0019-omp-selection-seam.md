@@ -1,7 +1,7 @@
 # Evidence — 0019 — Fan the selection seam out to Oh My Pi (OMP)
 
 Branch `wxxb789/call-ccc-0019` at base `6371db2` (0018's squash merge). Contract:
-[`docs/goals/0019-omp-selection-seam.md`](../goals/0019-omp-selection-seam.md); plan:
+[`docs/goals/archive/0019-omp-selection-seam.md`](../goals/archive/0019-omp-selection-seam.md); plan:
 [`docs/plans/0019-omp-selection-seam.md`](../plans/0019-omp-selection-seam.md) (its "where the
 implementation departed" section names the choices the accepted plan left open); citations:
 [`0019-citations.tsv`](0019-citations.tsv).

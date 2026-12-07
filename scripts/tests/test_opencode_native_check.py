@@ -60,6 +60,7 @@ same way:
 from __future__ import annotations
 
 import contextlib
+import copy
 import importlib
 import importlib.util
 import io
@@ -1235,6 +1236,218 @@ class ToolEvidenceComparison(unittest.TestCase):
             expected = NATIVE_CHECK.source_tool_evidence(transcript)
         self.assertEqual(expected["toolu_e"]["status"], "error")
         self.assertEqual(expected["toolu_e"]["result"], "boom")
+
+
+class SelectionArm(unittest.TestCase):
+    """Goal 0020's selected arm: the markers are read from the harness's own ``session export`` answer, the
+    selected history's tool evidence is compared with the source fixture's own bytes, and the excluded
+    markers are proved present in the source copy. The cases drive the helpers the shipped run calls, so a
+    broken rule is a red check rather than a line nobody reads."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        candidates = sorted((SCRIPTS.parent / NATIVE_CHECK.FIXTURE_ROOT / NATIVE_CHECK.SOURCE_PROVIDER)
+                            .rglob(f"*{NATIVE_CHECK.SOURCE_SESSION}.jsonl"))
+        cls.source = candidates[0]
+        cls.expected = NATIVE_CHECK.source_tool_evidence(cls.source)
+
+    def exported(self, mutate=None) -> dict:
+        parts = []
+        for call_id, entry in self.expected.items():
+            state: dict = {"status": entry["status"], "input": entry["input"]}
+            if entry["status"] == "error":
+                state["error"] = {"type": "tool", "message": entry["result"]}
+            else:
+                state["content"] = [{"type": "text", "text": entry["result"]}]
+            parts.append({"type": "tool", "id": call_id, "name": entry["name"], "state": state})
+        document = {
+            "info": {"id": SESSION},
+            "messages": [
+                {"id": "msg_0", "type": "user", "text": "Summarize the retry policy."},
+                {"id": "msg_1", "type": "assistant", "time": {"created": 1, "completed": 1},
+                 "content": [{"type": "text", "text": "I will read it."},
+                             {"type": "text", "text": "Four attempts with exponential backoff."}]},
+                {"id": "msg_2", "type": "assistant", "time": {"created": 2, "completed": 2},
+                 "content": parts},
+                {"id": "msg_3", "type": "user", "text": "The cap is configured in internal/retry/config.go."},
+            ],
+        }
+        if mutate is not None:
+            mutate(document)
+        return document
+
+    def args(self, markers=None, excluded=None):
+        return mock.Mock(marker=list(markers or []), excluded_marker=list(excluded or []))
+
+    def carried(self) -> dict:
+        return {"assistant_messages": 2, "tool_calls": len(self.expected)}
+
+    def states(self, results) -> dict[str, str]:
+        return {name: state for name, state, _ in results}
+
+    def test_the_default_selection_names_the_fixture_markers(self) -> None:
+        self.assertEqual(NATIVE_CHECK.DEFAULT_SELECTION, "0-1,4-7")
+        self.assertTrue(NATIVE_CHECK.DEFAULT_SELECTION_MARKERS)
+        self.assertTrue(NATIVE_CHECK.DEFAULT_SELECTION_EXCLUDED)
+        strings = NATIVE_CHECK.source_record_content_strings(self.source.read_text(encoding="utf-8"))
+        for marker in (*NATIVE_CHECK.DEFAULT_SELECTION_MARKERS, *NATIVE_CHECK.DEFAULT_SELECTION_EXCLUDED):
+            self.assertTrue(any(marker in value for value in strings), marker)
+
+    def test_the_exported_markers_and_completion_are_recorded(self) -> None:
+        args = self.args(NATIVE_CHECK.DEFAULT_SELECTION_MARKERS, ("a history the selection leaves behind",))
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(args, self.exported(), self.source, self.carried())
+            states = self.states(results)
+        for marker in NATIVE_CHECK.DEFAULT_SELECTION_MARKERS:
+            self.assertEqual(states[f"the harness's own exported records hold the selected history: {marker!r}"],
+                             "PASS")
+        for marker in args.excluded_marker:
+            self.assertEqual(states[f"the harness's own exported records omit the excluded history: {marker!r}"],
+                             "PASS")
+        self.assertEqual(states["every exported assistant record carries the importer's own time.completed"],
+                         "PASS")
+        self.assertEqual(states["the exported selected history holds the source's tool evidence for the "
+                                "carried parts"], "PASS")
+
+    def test_a_missing_completion_is_red(self) -> None:
+        def drop(document: dict) -> None:
+            document["messages"][1]["time"].pop("completed")
+
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(
+                self.args(NATIVE_CHECK.DEFAULT_SELECTION_MARKERS), self.exported(drop), self.source,
+                self.carried())
+            states = self.states(results)
+        self.assertEqual(states["every exported assistant record carries the importer's own time.completed"],
+                         "FAIL")
+
+    def test_a_present_excluded_marker_is_red(self) -> None:
+        def leak(document: dict) -> None:
+            document["messages"][2]["content"].append(
+                {"type": "text", "text": NATIVE_CHECK.DEFAULT_SELECTION_EXCLUDED[0]})
+
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(
+                self.args(excluded=NATIVE_CHECK.DEFAULT_SELECTION_EXCLUDED), self.exported(leak),
+                self.source, self.carried())
+            states = self.states(results)
+        self.assertEqual(states[
+            f"the harness's own exported records omit the excluded history: "
+            f"{NATIVE_CHECK.DEFAULT_SELECTION_EXCLUDED[0]!r}"], "FAIL")
+
+    def test_a_missing_marker_is_red(self) -> None:
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(self.args(markers=("not in the history",)),
+                                                    self.exported(), self.source, self.carried())
+            states = self.states(results)
+        self.assertEqual(states[
+            "the harness's own exported records hold the selected history: 'not in the history'"], "FAIL")
+
+    def test_a_marker_only_in_message_metadata_is_red(self) -> None:
+        # The answer's own metadata -- a message id, a role word -- is not history text the conversation
+        # said, so a short marker that only such a field spells must not pass.
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(
+                self.args(markers=("msg_1", "assistant")), self.exported(), self.source, self.carried())
+            states = self.states(results)
+        self.assertEqual(states[
+            "the harness's own exported records hold the selected history: 'msg_1'"], "FAIL")
+        self.assertEqual(states[
+            "the harness's own exported records hold the selected history: 'assistant'"], "FAIL")
+
+    def test_a_tool_identity_is_history_evidence(self) -> None:
+        # A tool part's identity and name are evidence the history holds (the default excluded markers
+        # name a call id), so narrowing the scan must not drop them.
+        call_id = sorted(self.expected)[0]
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(self.args(markers=(call_id,)), self.exported(),
+                                                    self.source, self.carried())
+            states = self.states(results)
+        self.assertEqual(states[
+            f"the harness's own exported records hold the selected history: {call_id!r}"], "PASS")
+
+    def test_the_excluded_source_claim_reads_the_copied_records(self) -> None:
+        text = self.source.read_text(encoding="utf-8")
+        with recorded() as results:
+            NATIVE_CHECK.check_excluded_in_source(list(NATIVE_CHECK.DEFAULT_SELECTION_EXCLUDED), text)
+            NATIVE_CHECK.check_excluded_in_source(["a marker the source never recorded"], text)
+            states = self.states(results)
+        self.assertEqual(states[
+            f"the excluded marker is in the source the selection leaves behind: "
+            f"{NATIVE_CHECK.DEFAULT_SELECTION_EXCLUDED[0]!r}"], "PASS")
+        self.assertEqual(states[
+            "the excluded marker is in the source the selection leaves behind: "
+            "'a marker the source never recorded'"], "FAIL")
+
+    def test_selected_tool_evidence_ignores_an_unselected_call(self) -> None:
+        expected = dict(self.expected)
+        expected["toolu_not_selected"] = {"name": "Read", "status": "completed", "input": {}, "result": "x"}
+        exported = NATIVE_CHECK.document_tool_evidence(self.exported())
+        self.assertEqual(NATIVE_CHECK.selected_tool_evidence_differences(expected, exported), [])
+
+    def test_selected_tool_evidence_catches_a_mangled_carried_part(self) -> None:
+        exported = NATIVE_CHECK.document_tool_evidence(self.exported(
+            lambda document: document["messages"][2]["content"][0]["state"].__setitem__(
+                "input", {"file_path": "/etc/passwd"})))
+        differences = NATIVE_CHECK.selected_tool_evidence_differences(self.expected, exported)
+        self.assertTrue(any("input" in difference for difference in differences), differences)
+
+    def test_selected_tool_evidence_catches_a_part_the_source_never_recorded(self) -> None:
+        exported = NATIVE_CHECK.document_tool_evidence(self.exported(
+            lambda document: document["messages"][2]["content"].append(
+                {"type": "tool", "id": "toolu_invented", "name": "Bash",
+                 "state": {"status": "completed", "input": {}, "content": [{"type": "text",
+                                                                            "text": "x"}]}})))
+        differences = NATIVE_CHECK.selected_tool_evidence_differences(self.expected, exported)
+        self.assertTrue(any("toolu_invented" in difference for difference in differences), differences)
+
+    def test_a_dropped_part_is_red_even_with_an_empty_expectation(self) -> None:
+        def drop(document: dict) -> None:
+            document["messages"][2]["content"] = []
+
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(
+                self.args(), self.exported(drop), self.source, self.carried())
+            states = self.states(results)
+        self.assertEqual(states["the exported selected history holds the source's tool evidence for the "
+                                "carried parts"], "FAIL")
+
+    def test_an_assistant_count_the_store_does_not_hold_is_red(self) -> None:
+        carried = self.carried()
+        carried["assistant_messages"] = 3
+        with recorded() as results:
+            NATIVE_CHECK.check_selected_native_view(self.args(), self.exported(), self.source, carried)
+            states = self.states(results)
+        self.assertEqual(states["every exported assistant record carries the importer's own time.completed"],
+                         "FAIL")
+
+    def test_the_installed_records_are_compared_not_the_store_bytes(self) -> None:
+        exported = self.exported()
+        with recorded() as results:
+            NATIVE_CHECK.check_exported_records_unchanged(exported, copy.deepcopy(exported), "identical")
+            NATIVE_CHECK.check_exported_records_unchanged(
+                exported, {**exported, "messages": []}, "a changed document")
+            self.assertEqual(results[0][1], "PASS")
+            self.assertEqual(results[1][1], "FAIL")
+
+    def test_selection_flags_are_validated_before_the_harness_is_looked_up(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = NATIVE_CHECK.main(["--direction", NATIVE_CHECK.SOURCE_DIRECTION, "--selection", "0-3"])
+        self.assertEqual(code, 2)
+        self.assertIn("performs no selection", stderr.getvalue())
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = NATIVE_CHECK.main(["--marker", "x"])
+        self.assertEqual(code, 2)
+        self.assertIn("need --selection", stderr.getvalue())
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = NATIVE_CHECK.main(["--selection", "4"])
+        self.assertEqual(code, 2)
+        self.assertIn("names no markers", stderr.getvalue())
 
 
 class CommandDeadlines(unittest.TestCase):

@@ -73,6 +73,17 @@ func countPlannedResults(plan map[int]bool) int {
 // an item attributed to an omitted record, a value the source never recorded -- refuses the selection.
 // Both writing routes share it, so neither can pass an item the other would refuse.
 func verifyItemsBelongToSelection(selection closedSelection, items []TargetItem) error {
+	return verifyItemsBelongToSelectionWithDialogue(selection, items,
+		func(message Message) string { return dialogueOf(message).Text })
+}
+
+// verifyItemsBelongToSelectionWithDialogue is the same check with the route's own rendering of one
+// record's dialogue text: OpenCode's read-back joins a message's text part and its wrapped reasoning trace
+// with line feeds, so the assistant item it writes is that rendering rather than the source's projection
+// alone.
+func verifyItemsBelongToSelectionWithDialogue(
+	selection closedSelection, items []TargetItem, dialogue func(Message) string,
+) error {
 	byPosition := make(map[int]closedRecord, len(selection.records))
 	units := make(map[resultHandle]bool, len(selection.units))
 	for _, unit := range selection.units {
@@ -143,7 +154,7 @@ func verifyItemsBelongToSelection(selection closedSelection, items []TargetItem)
 					"whose role is %q", ErrUnrepresentableSelection, item.Kind, item.SourcePosition,
 					record.message.Role)
 			}
-			if dialogueOf(record.message).Text != item.Text {
+			if dialogue(record.message) != item.Text {
 				return fmt.Errorf("%w: the target document holds a %s item at position %d whose text is "+
 					"not the record's dialogue", ErrUnrepresentableSelection, item.Kind, item.SourcePosition)
 			}

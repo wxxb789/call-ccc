@@ -270,18 +270,20 @@ func (roundTrip roundTripComparison) detail(reader string) string {
 func compareRoundTrip(
 	items []TargetItem, readBack Conversation, reader roundTripReader, installedDialogue dialogueRecords,
 ) roundTripComparison {
-	intended := intendedRoundTripEvidence(items)
+	intended := intendedRoundTripEvidence(items, reader)
 	read := readRoundTripEvidence(readBack, reader)
 	dialogue := compareDialogue(intended.dialogue, read.dialogue, installedDialogue)
 	var roundTrip roundTripComparison
 	roundTrip.differences = append(roundTrip.differences, dialogue.differences...)
 	roundTrip.notReadBackVerbatim = dialogue.notReadBackVerbatim
 	roundTrip.differences = append(roundTrip.differences,
-		compareSequences(categoryToolCall, compareAsMultiset, intended.calls, read.calls)...)
+		compareSequences(categoryToolCall, compareAsMultiset, intended.calls, read.calls, false)...)
 	roundTrip.differences = append(roundTrip.differences,
-		compareSequences(categoryToolResult, compareAsMultiset, intended.results, read.results)...)
+		compareSequences(categoryToolResult, compareAsMultiset, intended.results, read.results,
+			reader.resultStatus)...)
 	roundTrip.differences = append(roundTrip.differences,
-		compareSequences(categoryCompactionBoundary, compareInOrder, intended.boundaries, read.boundaries)...)
+		compareSequences(categoryCompactionBoundary, compareInOrder, intended.boundaries, read.boundaries,
+			false)...)
 	return roundTrip
 }
 
@@ -296,7 +298,7 @@ type roundTripEvidence struct {
 }
 
 // intendedRoundTripEvidence collects the evidence a target document says it wrote.
-func intendedRoundTripEvidence(items []TargetItem) roundTripEvidence {
+func intendedRoundTripEvidence(items []TargetItem, reader roundTripReader) roundTripEvidence {
 	var evidence roundTripEvidence
 	for _, item := range items {
 		switch item.Kind {
@@ -305,7 +307,8 @@ func intendedRoundTripEvidence(items []TargetItem) roundTripEvidence {
 		case ItemToolCall:
 			evidence.calls = append(evidence.calls, roundTripCallKey(item.CallID, item.ToolName, item.InputJSON))
 		case ItemToolResult:
-			evidence.results = append(evidence.results, roundTripResultKey(item.CallID, item.Text))
+			evidence.results = append(evidence.results,
+				roundTripResultKey(item.CallID, item.Text, item.Status, reader.resultStatus))
 		case ItemCompactionBoundary:
 			evidence.boundaries = append(evidence.boundaries, roundTripBoundaryKey(item.Text))
 		}
@@ -325,6 +328,10 @@ type roundTripReader struct {
 	// reader joins a message's dialogue and its persisted reasoning into one text). Nil -- every route
 	// whose reader answers dialogue or plain text -- leaves the shared rule in place.
 	readText func(Message) string
+	// resultStatus says this route's reader answers a result's outcome word (the OpenCode read-back
+	// carries `completed`/`errored` from the part's state), so the selected comparison reads it. The
+	// unflagged writers' items carry no status and leave this false; their keys are unchanged.
+	resultStatus bool
 }
 
 // readDialogue is one read-back message's dialogue as this route's reader shows it.
@@ -350,7 +357,8 @@ func readRoundTripEvidence(readBack Conversation, reader roundTripReader) roundT
 		}
 		for _, result := range message.ToolResults {
 			text, _ := resultText(result)
-			evidence.results = append(evidence.results, roundTripResultKey(result.ToolUseID, text))
+			evidence.results = append(evidence.results,
+				roundTripResultKey(result.ToolUseID, text, result.Status, reader.resultStatus))
 		}
 	}
 	return evidence
@@ -792,10 +800,26 @@ func roundTripCallKey(callID, name, inputJSON string) string {
 	return callID + "\x00" + name + "\x00" + input
 }
 
-// roundTripResultKey identifies a result by its call and the text it holds, trimmed the way the
-// inherited reader trims a result's output.
-func roundTripResultKey(callID, text string) string {
-	return callID + "\x00" + strings.TrimSpace(text)
+// roundTripResultKey identifies a result by its call, the text it holds (trimmed the way the inherited
+// reader trims a result's output) and, where the route's reader states one, its outcome word. The status
+// is read only for a target whose installed store answers it: an unflagged document claims no outcome
+// word, so its comparison must not require one the read-back cannot be asked against.
+func roundTripResultKey(callID, text, status string, withStatus bool) string {
+	key := callID + "\x00" + strings.TrimSpace(text)
+	if withStatus {
+		key += "\x00" + roundTripResultStatus(status)
+	}
+	return key
+}
+
+// roundTripResultStatus spells one outcome the way both sides name it: the OpenCode document's state says
+// `error`, while its own reader answers `errored`.
+func roundTripResultStatus(status string) string {
+	status = strings.ToLower(strings.TrimSpace(status))
+	if status == "error" {
+		return "errored"
+	}
+	return status
 }
 
 // roundTripBoundaryKey identifies a compaction boundary by its summary text, trimmed the way the
@@ -818,7 +842,8 @@ const (
 )
 
 // The categories a difference report names, spelled once: describeItem takes the shape of the item's
-// own key from the category, because a dialogue key and a tool result key both hold two fields.
+// own key from the category, because a dialogue key, a tool call key and a tool result key (which may
+// also carry an outcome word) hold different fields.
 const (
 	categoryDialogue           = "dialogue"
 	categoryToolCall           = "tool call"
@@ -827,24 +852,30 @@ const (
 )
 
 // compareSequences names the items one side holds and the other does not, in the order the comparison
-// asks for.
-func compareSequences(category string, order sequenceComparison, intended, read []string) []string {
+// asks for. resultStatus is the result category's own: a selected route's reader states the outcome, so
+// its keys carry the word and the difference report names it beside the text's digest.
+func compareSequences(category string, order sequenceComparison, intended, read []string,
+	resultStatus bool) []string {
 	if len(intended) > 0 && order == compareAsMultiset {
 		intended = sortedCopy(intended)
 		read = sortedCopy(read)
+	}
+	describe := func(item string) string { return describeItem(category, item) }
+	if category == categoryToolResult {
+		describe = func(item string) string { return describeResult(item, resultStatus) }
 	}
 	var differences []string
 	for index := 0; index < len(intended) || index < len(read); index++ {
 		switch {
 		case index >= len(read):
 			differences = append(differences, fmt.Sprintf("%s %d is in the target document but not in the file: %s",
-				category, index+1, describeItem(category, intended[index])))
+				category, index+1, describe(intended[index])))
 		case index >= len(intended):
 			differences = append(differences, fmt.Sprintf("%s %d is in the file but was not written: %s",
-				category, index+1, describeItem(category, read[index])))
+				category, index+1, describe(read[index])))
 		case intended[index] != read[index]:
 			differences = append(differences, fmt.Sprintf("%s %d differs (written %s, read back %s)",
-				category, index+1, describeItem(category, intended[index]), describeItem(category, read[index])))
+				category, index+1, describe(intended[index]), describe(read[index])))
 		}
 	}
 	return differences
@@ -861,6 +892,7 @@ func sortedCopy(values []string) []string {
 // tool outputs -- so the report holds what identifies an item (its kind, the call it belongs to and the
 // tool it names) and, for the text itself, its size and digest: two texts are told apart, and a caller
 // can match a digest against the text outside this program without the report ever holding the words.
+// A tool result is described by describeResult, which needs the route's own status mode.
 func describeItem(category, item string) string {
 	identity, rest, _ := strings.Cut(item, "\x00")
 	switch category {
@@ -869,11 +901,27 @@ func describeItem(category, item string) string {
 	case categoryToolCall:
 		tool, arguments, _ := strings.Cut(rest, "\x00")
 		return fmt.Sprintf("call %s to %s (%s)", identity, tool, describeText(arguments))
-	case categoryToolResult:
-		return fmt.Sprintf("call %s's result (%s)", identity, describeText(rest))
 	default:
 		return fmt.Sprintf("summary (%s)", describeText(item))
 	}
+}
+
+// describeResult names one compared tool result. A selected route's reader states the part's outcome, so
+// its key appends the word after the text; the split is at the key's own last separator, because the text
+// before it is the source's bytes and may itself hold one -- so the digest is taken over the text whole,
+// which a caller outside this program can match against the text, and the word is named beside it. An
+// unflagged key carries no word and is described whole.
+func describeResult(item string, resultStatus bool) string {
+	identity, rest, _ := strings.Cut(item, "\x00")
+	if !resultStatus {
+		return fmt.Sprintf("call %s's result (%s)", identity, describeText(rest))
+	}
+	index := strings.LastIndex(rest, "\x00")
+	if index < 0 {
+		return fmt.Sprintf("call %s's result (%s)", identity, describeText(rest))
+	}
+	return fmt.Sprintf("call %s's result (%s, outcome %q)", identity, describeText(rest[:index]),
+		rest[index+1:])
 }
 
 // describeText says what can be said about one piece of compared text without quoting any of it: its
