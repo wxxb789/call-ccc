@@ -253,6 +253,8 @@ type OpenCodeSession struct {
 	Items      []TargetItem `json:"-"`
 	Carried    Carried      `json:"carried"`
 	Losses     []Loss       `json:"losses"`
+	// Dispositions is a selected conversion's per-record plan table; nil on the unflagged path.
+	Dispositions []SelectionDisposition `json:"-"`
 }
 
 // OpenCodeTargetOptions configures one conversion to OpenCode. SessionID and CLIVersion are normally
@@ -275,8 +277,9 @@ type OpenCodeTargetOptions struct {
 	MaxToolNames   int
 }
 
-// convertToOpenCodeTarget is this route's conversion entry; the selection increment (0020) lowers from
-// the binding it is handed.
+// convertToOpenCodeTarget is this route's unflagged conversion entry: the keep-all binding is its whole
+// input, and its bytes are the ones every conversion of this route wrote before the selection seam
+// arrived.
 func convertToOpenCodeTarget(bound boundSource, in targetConvertInput) (convertedTarget, error) {
 	conv := bound.snapshot()
 	session, err := ConvertToOpenCodeSession(conv, OpenCodeTargetOptions{
@@ -344,10 +347,21 @@ func ConvertToOpenCodeSession(conv Conversation, opts OpenCodeTargetOptions) (Op
 // recorded id (or one generated for a call that recorded none) and the source's own call, so the
 // archive read's derived result summary can stand in where the read holds no result of its own.
 type openCodeCall struct {
-	ID     string
-	Source ToolCall
-	At     time.Time
-	Result *ToolResult
+	ID string
+	// Name is the name the tool part states: the recorded name, or the family's own word for a call that
+	// recorded none. A selected conversion asks the shared item check, whose vocabulary is that word.
+	Name string
+	// ResultPosition is the source record position the carried result was read on, for a selected
+	// conversion: the result's own occurrence is attributed to that record even though the harness writes
+	// it inside the call's message, so the per-record accounting can name where the evidence came from.
+	ResultPosition int
+	// ResultHandle names the closed unit's result occurrence, for a selected conversion: the writer
+	// records the unit as written here, so the carrier record's own accounting can ask the closure's
+	// question rather than re-deriving it from the reduced stream.
+	ResultHandle resultHandle
+	Source       ToolCall
+	At           time.Time
+	Result       *ToolResult
 	// ResultAt is the instant of the record the carried result was recorded on: the tool part's own
 	// `completed` member is that instant, not the call's (a result recorded half a second after its call
 	// says the call took half a second, and writing the call's instant twice would state a zero-length
@@ -389,6 +403,21 @@ type openCodeConverter struct {
 	document openCodeDocument
 	items    []TargetItem
 	carried  Carried
+	// selected says this conversion lowers a closed selection: the writer walks the read's whole record
+	// stream, only the closure's records produce messages, and the tool evidence a compaction boundary
+	// accounts for is counted rather than dropped silently.
+	selected bool
+	// selection is the closure a selected conversion lowers; nil on the unflagged path.
+	selection *closedSelection
+	// itemPosition is the source record position the items now being written belong to.
+	itemPosition int
+	// dispositions is the per-record plan table a selected conversion reports.
+	dispositions []SelectionDisposition
+	// writtenUnitResults are the closed units a selected conversion actually wrote into a tool part.
+	writtenUnitResults map[resultHandle]bool
+	// unitLossBefore is the loss report when a closed unit's call was lowered, so a refusal answers the
+	// writer's own categories for that unit rather than the carrier record's narrower window.
+	unitLossBefore map[resultHandle][]Loss
 
 	plan  []openCodePlan
 	calls map[string]*openCodeCall
@@ -445,7 +474,11 @@ type openCodeConverter struct {
 	lossGeneratedAgent              int
 	lossCompactionReason            int
 	lossCompletion                  int
-	sawBoundary                     bool
+	// lossCompactionCalls and lossCompactionResults are the tool evidence one compaction message cannot
+	// hold (writeCompaction); only a selected conversion counts them.
+	lossCompactionCalls   int
+	lossCompactionResults int
+	sawBoundary           bool
 }
 
 // openCodeClock hands out message timestamps that never go backwards, and remembers the highest instant
@@ -636,7 +669,9 @@ func (c *openCodeConverter) planToolEvidence(inactive []bool) {
 				id = c.freshCallID(index, len(c.plan[index].calls))
 				madeID = true
 			}
-			entry := &openCodeCall{ID: id, Source: call, At: message.Timestamp, generatedID: madeID}
+			entry := &openCodeCall{
+				ID: id, Name: call.Name, Source: call, At: message.Timestamp, generatedID: madeID,
+			}
 			c.plan[index].calls = append(c.plan[index].calls, entry)
 			c.calls[id] = entry
 			c.ledger.pendingCalls[id] = struct{}{}
@@ -797,7 +832,7 @@ func (c *openCodeConverter) writeMessage(message Message, calls []*openCodeCall)
 		return nil
 	}
 	if message.IsCompactBoundary {
-		return c.writeCompaction(message)
+		return c.writeCompaction(message, calls)
 	}
 	if message.IsSystem {
 		// A record the provider itself flagged as system-injected (a reminder, a notice). Its own text is
@@ -906,7 +941,7 @@ func (c *openCodeConverter) writeUserMessage(text string, at time.Time) error {
 		Text:  text,
 		Files: &files,
 	})
-	c.items = append(c.items, TargetItem{Kind: ItemUser, Text: text})
+	c.items = append(c.items, TargetItem{Kind: ItemUser, Text: text, SourcePosition: c.itemPosition})
 	c.carried.Messages++
 	c.carried.UserMessages++
 	c.carried.Turns++
@@ -999,7 +1034,9 @@ func (c *openCodeConverter) writeAssistantMessage(
 	c.carried.Messages++
 	c.carried.AssistantMessages++
 	if dialogue := openCodePartsDialogue(parts); strings.TrimSpace(dialogue) != "" {
-		c.items = append(c.items, TargetItem{Kind: ItemAssistant, Text: dialogue})
+		c.items = append(c.items, TargetItem{
+			Kind: ItemAssistant, Text: dialogue, SourcePosition: c.itemPosition,
+		})
 	}
 	return nil
 }
@@ -1017,7 +1054,7 @@ func (c *openCodeConverter) writeSynthesizedToolEvidence(calls []*openCodeCall, 
 
 // writeCompaction writes one compaction message: the boundary record the harness's own format has, with
 // the summary the source kept in place of the history before it.
-func (c *openCodeConverter) writeCompaction(message Message) error {
+func (c *openCodeConverter) writeCompaction(message Message, calls []*openCodeCall) error {
 	if strings.TrimSpace(message.Content) == "" {
 		c.lossEmptySummaries++
 	}
@@ -1028,6 +1065,14 @@ func (c *openCodeConverter) writeCompaction(message Message) error {
 	c.lossPreBoundary = c.carried.Messages
 	c.sawBoundary = true
 	c.lossCompactionReason++
+	if c.selected {
+		c.lossCompactionCalls += len(message.ToolCalls)
+		for _, call := range calls {
+			if call.Result != nil {
+				c.lossCompactionResults++
+			}
+		}
+	}
 	// The member is written even when the summary is empty: the importer requires it on a compaction
 	// message (measured), and an empty summary still marks the boundary. A pointer is what keeps it
 	// absent on every other message type while an empty string stays present here.
@@ -1044,7 +1089,9 @@ func (c *openCodeConverter) writeCompaction(message Message) error {
 		Status:  openCodeCompactionStatus,
 		Reason:  openCodeCompactionReason,
 	})
-	c.items = append(c.items, TargetItem{Kind: ItemCompactionBoundary, Text: message.Content})
+	c.items = append(c.items, TargetItem{
+		Kind: ItemCompactionBoundary, Text: message.Content, SourcePosition: c.itemPosition,
+	})
 	c.carried.Messages++
 	c.carried.CompactionBoundaries++
 	return nil
@@ -1137,7 +1184,7 @@ func (c *openCodeConverter) toolPart(call *openCodeCall, floor int64) (openCodeP
 	}
 	// The vocabulary holds the calls' own names: a call that recorded none is not a name this report
 	// lists, so an empty one is not noted.
-	if name := strings.TrimSpace(call.Source.Name); name != "" {
+	if name := strings.TrimSpace(call.Name); name != "" {
 		c.noteToolName(name)
 	}
 	c.carried.ToolCalls++
@@ -1148,8 +1195,10 @@ func (c *openCodeConverter) toolPart(call *openCodeCall, floor int64) (openCodeP
 	// The source's own input is still the thing the run accounts for, which is what the empty_tool_inputs
 	// caveat states.
 	c.items = append(c.items,
-		TargetItem{Kind: ItemToolCall, CallID: call.ID, ToolName: call.Source.Name, InputJSON: string(input)},
-		TargetItem{Kind: ItemToolResult, CallID: call.ID, Text: text},
+		TargetItem{Kind: ItemToolCall, CallID: call.ID, ToolName: call.Name, InputJSON: string(input),
+			SourcePosition: c.itemPosition},
+		TargetItem{Kind: ItemToolResult, CallID: call.ID, Text: text,
+			SourcePosition: c.selectedResultPosition(call)},
 	)
 	// The part's own time is required by the importer: the call's recorded instant for `created`, and
 	// the instant of the record the carried result was recorded on for `completed` (the plan keeps the
@@ -1169,13 +1218,29 @@ func (c *openCodeConverter) toolPart(call *openCodeCall, floor int64) (openCodeP
 	if at := call.ResultAt.UTC().UnixMilli(); !call.ResultAt.IsZero() && at < created {
 		c.lossResultCompletionAdjustments++
 	}
+	if c.selected && call.ResultHandle != (resultHandle{}) {
+		if c.writtenUnitResults == nil {
+			c.writtenUnitResults = make(map[resultHandle]bool)
+		}
+		c.writtenUnitResults[call.ResultHandle] = true
+	}
 	return openCodePart{
 		Type:  openCodePartTool,
 		ID:    call.ID,
-		Name:  call.Source.Name,
+		Name:  call.Name,
 		State: state,
 		Time:  &openCodeTimeSpan{Created: created, Completed: completed},
 	}, true, nil
+}
+
+// selectedResultPosition answers the source record a selected conversion attributes one written result
+// to: the record the result was read on, which on this flat target may be a later record than the call's
+// message. The unflagged writer keeps every item on the record it is lowering.
+func (c *openCodeConverter) selectedResultPosition(call *openCodeCall) int {
+	if c.selected {
+		return call.ResultPosition
+	}
+	return c.itemPosition
 }
 
 // openCodeInputObject answers the call's recorded input as the object the importer requires: the
@@ -1264,14 +1329,15 @@ func (c *openCodeConverter) session() (OpenCodeSession, error) {
 	c.carried.Bytes = len(data)
 	loss := c.losses()
 	return OpenCodeSession{
-		SessionID:  c.sessionID,
-		CLIVersion: c.opts.CLIVersion,
-		Cwd:        c.cwd,
-		StartedAt:  time.UnixMilli(c.document.Info.Time.Created).UTC(),
-		Data:       data,
-		Items:      c.items,
-		Carried:    c.carried,
-		Losses:     loss,
+		SessionID:    c.sessionID,
+		CLIVersion:   c.opts.CLIVersion,
+		Cwd:          c.cwd,
+		StartedAt:    time.UnixMilli(c.document.Info.Time.Created).UTC(),
+		Data:         data,
+		Items:        c.items,
+		Carried:      c.carried,
+		Losses:       loss,
+		Dispositions: c.dispositions,
 	}, nil
 }
 
@@ -1519,7 +1585,7 @@ func (c *openCodeConverter) losses() []Loss {
 	// (dialogueLossRows), with this route's own answer for an unestablished record.
 	losses = append(losses, dialogueLossRows(c.lossUnresolvedDialogue, c.lossUnprojectedDialogue,
 		openCodeUnestablishedOutcome)...)
-	return append(losses, []Loss{
+	return append(append(losses, []Loss{
 		{
 			Category:    "whitespace_only_dialogue",
 			Disposition: DispositionOmitted,
@@ -1824,7 +1890,36 @@ func (c *openCodeConverter) losses() []Loss {
 			Count:       flagCount(c.conv.Fidelity.NeedsRetry),
 			Detail:      needsRetryDetail,
 		},
-	}...)
+	}...), c.selectionLosses()...)
+}
+
+// selectionLosses answers the categories only a selected conversion can produce, so an unflagged
+// conversion's report is the one it always was. The compaction boundary's own tool evidence is the one
+// record shape this format cannot hold: an OpenCode compaction message carries the boundary's summary and
+// has no field for a call or a result, and writing the evidence as a message after the boundary would
+// present it as work the session did after compaction -- a turn the source never recorded. A selected
+// conversion therefore counts the boundary's calls and the results its closure held on the boundary here,
+// and the record's disposition row names this category, so the evidence is accounted for rather than
+// vanishing: an unflagged conversion of the same record leaves the same evidence out without this count.
+func (c *openCodeConverter) selectionLosses() []Loss {
+	if !c.selected {
+		return nil
+	}
+	return []Loss{
+		{
+			Category:    "compaction_record_tool_evidence",
+			Disposition: DispositionOmitted,
+			Count:       c.lossCompactionCalls + c.lossCompactionResults,
+			Detail: "the source recorded this tool evidence on a compaction boundary record. OpenCode's " +
+				"compaction message carries the boundary's summary and has no field for a call or a " +
+				"result, and writing the evidence as a message after the boundary would present it as " +
+				"work the session did after compaction -- a turn the source never recorded. A selected " +
+				"conversion therefore counts the boundary's calls and the results its closure held on " +
+				"the boundary here, and the record's disposition row names this category, so the " +
+				"evidence is accounted for rather than vanishing: an unflagged conversion of the same " +
+				"record leaves the same evidence out without this count",
+		},
+	}
 }
 
 // openCodeBindingDetail words what the report says about the session's own model binding: which model

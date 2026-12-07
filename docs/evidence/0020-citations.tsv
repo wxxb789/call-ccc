@@ -1,0 +1,37 @@
+# 0020 — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# The OpenCode native-load arm is the harness's own answer, which needs the OpenCode binary: its run is
+#   recorded verbatim in docs/evidence/0020-opencode-selection-seam.md and
+#   scripts/opencode-native-check.py --selection is the re-runnable arm. It cannot be a row here because
+#   it is not a gate-runnable Go test.
+# That arm's report reading, its marker assertions against the harness's own session export answer, its
+#   time.completed and selected tool-evidence claims, and the exported-records immutability comparison are
+#   Python cases under scripts/tests/ (selftest); the four-column form holds Go tests only. Source
+#   immutability for this route's source kind is asserted on session export records, never on the
+#   database file's bytes (measured: the store moves with the harness's WAL handling).
+# The strict arm's refusal for a split pair is the selector's own rule (0009c's citations, unchanged) and
+#   is reached here only through the same route-independent call the D3 row exercises.
+# The default path's byte identity is the shared keep-all receipt (0009b's probe, re-derived by the gate);
+#   its row below names the same gate-runnable test the Pi and OMP increments cite, because the receipt
+#   covers every route.
+#
+rule_id	test	package	artifact
+D1-lowering	TestOpenCodeSelectedConversionCarriesTheClosedRecordsIntoTheImportDocument	./internal/ccc	D1/D2/D4 — the OpenCode writer lowers the closure's records into the harness's own import document, the excluded text is absent, every record has a disposition row, every assistant message carries time.completed, and the installed store verifies with the plan check
+D1-omit	TestOpenCodeSelectedConversionWritesOnlyTheClosureResults	./internal/ccc	D1/D2 — the plan's omit half: a result the read links to no call is counted by the selection and never written into a selected OpenCode document, and an undischarged call is counted rather than published
+D1-refusal	TestOpenCodeSelectedConversionRefusesARecordWithNoPlanCheckedEvidence	./internal/ccc	D1 — a delivered record whose lowering places no plan-checked evidence refuses the whole selection by name, naming OpenCode as the route; an all-empty selection refuses rather than install an empty session
+D1-split-unit	TestOpenCodeSelectedConversionRefusesASplitUnitOnACompactionBoundary	./internal/ccc	D1 — a closed call/result unit with one side on a compaction boundary refuses before anything is written, in both directions, and the refusal names the route
+D2-report	TestContinueReportsTheSelectionOnBothSurfaces	./cmd/ccc	D2 — the CLI's JSON document carries the selection classes and a disposition row for every record on every selection pair (including Claude Code → OpenCode), the structure block carries the plan check, and the human block prints the selection and its required records
+D2-plan-check	TestOpenCodeSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree	./internal/ccc	D2 — the OpenCode structural read-back derives the plan check from the installed store: a mutated disposition row and a misplaced item each turn it red, while a matching artifact verifies
+D3-counterpart	TestOpenCodeSelectedConversionCarriesTheCounterpartOfASplitPair	./internal/ccc	D3 — a specification naming a call's record carries the result record as a disclosed necessity and writes both, the result occurrence is accounted at the record it was read on, and the strict arm refuses the same selection by name
+D4-default-path	TestKeepAllConversionsMatchTheBeforeArmReceipts	./internal/ccc	D4 — every route's unflagged conversion of every probe document canonicalises to the receipts recorded before the seam existed, so the OpenCode route's default bytes did not move
+D5-bad-request	TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened	./cmd/ccc	D5 — on every selection pair an empty specification, a malformed one and a strict flag without --select are refused with the usage exit code, no read and nothing written
+D6-identity	TestOpenCodeSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome	./internal/ccc	D6(a)(b)(c) — a closed unit whose recorded result is a progress event has no truthful outcome slot: the selected conversion refuses the whole selection, while the unflagged writer over the same document leaves the call out and never publishes the progress text as the call's completed outcome
+D6-status	TestOpenCodeSelectedConversionNeverPublishesAnUnknownOutcomeWordAsCompleted	./internal/ccc	D6(b) — a recorded status word with a third meaning has no truthful state in this target, so the closed unit refuses rather than write the call under `completed` or `error`; the unflagged writer over the same document writes neither state and counts the word
+D6-boundary	TestOpenCodeSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFor	./internal/ccc	D6(d) — a compaction boundary record that accounts for a call and its result publishes the boundary alone and counts both by the writer's own category, named again in the record's disposition row; the unflagged writer over the same document reports no such category
+D6-membership	TestOpenCodeSelectedMembershipRefusalTakesTheSeamNotTheLineWalk	./internal/ccc	D6(f) — the flat target asks the read's own membership answer: a record the read established off the source's line refuses the whole selection (ErrUnrepresentableLeaf), an on-line record and an unestablished membership do not, and no membership is inferred from the line walk
+D6-order	TestOpenCodeSelectedConversionKeepsTheRecordsOwnOrder	./internal/ccc	D6(c)(f) — the flat walk follows the read's own record order, an omitted record writes nothing between its neighbours, and its disposition row says it was omitted
+D6-time-completed	TestOpenCodeSelectedConversionStatesTimeCompletedOnEveryAssistantMessage	./internal/ccc	OpenCode's importer requirement — every assistant message, a source answer's and the writer's synthesized carried-call message alike, states a non-zero `time.completed`; an omitted record contributes no message

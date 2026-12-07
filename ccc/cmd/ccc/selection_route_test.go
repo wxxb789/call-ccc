@@ -88,8 +88,8 @@ func acceptedSources(t *testing.T) []string {
 // TestSelectionFlagsAreRefusedOutsideTheSelectionPairsBeforeTheSourceIsOpened pins the pair gate: both
 // flags, each on its own, are refused by name on every accepted source crossed with every target except
 // the pairs this build performs a selection on (Claude Code → Codex, goal 0009d; Claude Code → Pi, goal
-// 0018; Claude Code → OMP, goal 0019), with the usage exit code, no read of the source and no file under
-// the target home.
+// 0018; Claude Code → OMP, goal 0019; Claude Code → OpenCode, goal 0020), with the usage exit code, no
+// read of the source and no file under the target home.
 func TestSelectionFlagsAreRefusedOutsideTheSelectionPairsBeforeTheSourceIsOpened(t *testing.T) {
 	continueEnvironment(t)
 	reads := selectionTestReader(t)
@@ -148,7 +148,7 @@ func TestSelectionFlagsAreRefusedOutsideTheSelectionPairsBeforeTheSourceIsOpened
 // pair would otherwise be skipped by its own answer and the matrix would pass about the wrong pairs.
 func selectionPair(source, target string) bool {
 	switch target {
-	case ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP:
+	case ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP, ccc.TargetOpenCode:
 		return source == "claude"
 	}
 	return false
@@ -170,7 +170,7 @@ func TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened(t *t
 		{name: "strict-without-select", args: []string{"--strict-selection"}, want: []string{"--strict-selection", "--select"}},
 	}
 	for _, arm := range arms {
-		for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP} {
+		for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP, ccc.TargetOpenCode} {
 			t.Run(arm.name+"-"+target, func(t *testing.T) {
 				targetHome := t.TempDir()
 				args := append([]string{"continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", target,
@@ -202,7 +202,7 @@ func TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened(t *t
 func TestAValidSelectionOnEveryPairReachesTheRead(t *testing.T) {
 	continueEnvironment(t)
 	reads := selectionTestReader(t)
-	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP} {
+	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP, ccc.TargetOpenCode} {
 		t.Run(target, func(t *testing.T) {
 			reads.calls = 0
 			code, _, stderr := runCLI(t, "continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", target,
@@ -287,7 +287,8 @@ func TestSelectionIsStatedOnBothHelpSurfaces(t *testing.T) {
 				"claude:… --to codex",
 				"claude:… --to pi",
 				"claude:… --to omp",
-				"0020-0021",
+				"claude:… --to opencode",
+				"0021",
 				"refused by name",
 			} {
 				if !strings.Contains(stdout, want) {
@@ -308,21 +309,28 @@ func TestContinueReportsTheSelectionOnBothSurfaces(t *testing.T) {
 	// a derived home that does not exist is refused on a host whose user has never run either.
 	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
 	session := "9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10"
-	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP} {
+	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP, ccc.TargetOpenCode} {
 		t.Run(target, func(t *testing.T) {
-			code, stdout, stderr := runCLI(t, "continue", "claude:"+session, "--to", target, "--select", "0-3",
-				"--dry-run", "--json", "--verify", "none", "--target-binary", missingTargetBinary)
+			args := []string{"continue", "claude:" + session, "--to", target, "--select", "0-3",
+				"--dry-run", "--json", "--verify", "none"}
+			if target == ccc.TargetOpenCode {
+				// This route's dry run installs through the harness's own importer, so the check needs a
+				// harness that answers: the stub writes the same store the fixture writer does.
+				args = append(args, "--target-home", openCodeHomeFor(t), "--target-binary", stubOpenCodeBinary(t))
+			} else {
+				args = append(args, "--target-binary", missingTargetBinary)
+			}
+			code, stdout, stderr := runCLI(t, args...)
 			if code != exitOK {
 				t.Fatalf("exit %d, want %d (stderr %q)", code, exitOK, stderr)
 			}
-			assertSelectionReport(t, stdout, target)
+			assertSelectionReport(t, stdout, target, args)
 		})
 	}
 }
 
-func assertSelectionReport(t *testing.T, stdout, target string) {
+func assertSelectionReport(t *testing.T, stdout, target string, args []string) {
 	t.Helper()
-	const session = "9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10"
 	var document struct {
 		Conversion struct {
 			Selection *struct {
@@ -401,8 +409,14 @@ func assertSelectionReport(t *testing.T, stdout, target string) {
 		t.Errorf("plan check = %+v, want every planned row matched", structure.Selection)
 	}
 
-	code, human, stderr := runCLI(t, "continue", "claude:"+session, "--to", target, "--select", "0-3",
-		"--dry-run", "--verify", "none", "--target-binary", missingTargetBinary)
+	humanArgs := append([]string(nil), args...)
+	for index, word := range humanArgs {
+		if word == "--json" {
+			humanArgs = append(humanArgs[:index], humanArgs[index+1:]...)
+			break
+		}
+	}
+	code, human, stderr := runCLI(t, humanArgs...)
 	if code != exitOK {
 		t.Fatalf("human run: exit %d, want %d (stderr %q)", code, exitOK, stderr)
 	}

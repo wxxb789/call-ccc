@@ -236,9 +236,10 @@ type ContinueOptions struct {
 	// Selection and StrictSelection carry the `--select`/`--strict-selection` request: a non-nil field is
 	// the flag's presence, whatever value it holds (an empty or false spelling is still the caller
 	// asking). This build performs the flags on the routes the table gives a lowering (Claude Code →
-	// Codex, Claude Code → Pi and Claude Code → OMP, from goals 0009d/0018/0019) and refuses every other
-	// pair by name before anything is read (selection_gate.go). Both fields exist so a refusal or an
-	// acceptance is the core's own, and a request handed to the engine cannot be silently ignored.
+	// Codex, Claude Code → Pi, Claude Code → OMP and Claude Code → OpenCode, from goals
+	// 0009d/0018/0019/0020) and refuses every other pair by name before anything is read
+	// (selection_gate.go). Both fields exist so a refusal or an acceptance is the core's own, and a
+	// request handed to the engine cannot be silently ignored.
 	Selection       *string
 	StrictSelection *bool
 

@@ -8,10 +8,10 @@ import (
 
 // ErrSelectionUnsupported reports a selection request this build does not perform on the invocation's
 // pair or read. Selection is performed on the routes the route table gives a lowering: the reference
-// pair (Claude Code → Codex) from goal 0009d and its Pi and OMP fan-outs from goals 0018/0019. The
-// remaining target routes arrive with goals 0020–0021, and a read that is not the characterized Claude
-// Code transcript (an archive projection, another provider) is not selected either, because the
-// closure's own answers only exist for that read.
+// pair (Claude Code → Codex) from goal 0009d and its Pi, OMP and OpenCode fan-outs from goals
+// 0018/0019/0020. The remaining source-direction route arrives with goal 0021, and a read that is not
+// the characterized Claude Code transcript (an archive projection, another provider) is not selected
+// either, because the closure's own answers only exist for that read.
 var ErrSelectionUnsupported = errors.New("selection is not performed on this pair by this build")
 
 // ErrSelectionSourceUnsupported reports a selection request over a read the closure does not establish:
@@ -49,8 +49,8 @@ func CheckSelectionRequest(opts ContinueOptions) error {
 	supplied := selectionFlags(opts)
 	if !selectionPair(route, opts.Ref) {
 		return fmt.Errorf("%w: %s is refused on this pair (this run reads %q and writes %q). Selection "+
-			"is performed on the pairs with a lowering (%s); the remaining target routes arrive with "+
-			"goals 0020–0021", ErrSelectionUnsupported, supplied, opts.Ref.Provider,
+			"is performed on the pairs with a lowering (%s); the remaining source-direction route "+
+			"arrives with goal 0021", ErrSelectionUnsupported, supplied, opts.Ref.Provider,
 			route.Name, selectionPairSentence(selectionPairNames()))
 	}
 	if opts.Selection == nil {

@@ -374,13 +374,18 @@ func openCodeAnswerSentence(output string) string {
 func VerifyOpenCodeSessionStructure(
 	ctx context.Context, dataDir string, session OpenCodeSession, cfg config.Config,
 ) (StructureVerification, error) {
-	return verifyStructure(ctx, dataDir, parser.AgentOpenCode,
+	verification, err := verifyStructure(ctx, dataDir, parser.AgentOpenCode,
 		structureMethodOpenCode, structureReaderOpenCode, structureReaderOpenCode,
 		openCodeStoreRef(dataDir, session.SessionID),
 		func(string) ([]byte, error) { return session.Data, nil },
 		func(readBack Conversation, installed []byte) roundTripComparison {
 			return compareOpenCodeRoundTrip(session, readBack, installed)
 		}, cfg)
+	if err != nil {
+		return verification, err
+	}
+	applySelectionPlanCheck(&verification, session.Items, session.Dispositions)
+	return verification, nil
 }
 
 // compareOpenCodeRoundTrip names every way a read-back of the installed session differs from the

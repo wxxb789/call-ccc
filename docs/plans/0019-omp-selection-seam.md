@@ -1,6 +1,6 @@
 # Plan — 0019 — Fan the selection seam out to Oh My Pi (OMP)
 
-Contract: [`docs/goals/0019-omp-selection-seam.md`](../goals/0019-omp-selection-seam.md).
+Contract: [`docs/goals/archive/0019-omp-selection-seam.md`](../goals/archive/0019-omp-selection-seam.md).
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 The fan-out this one follows: [`docs/plans/0018-pi-selection-seam.md`](0018-pi-selection-seam.md).
 Reference-route implementation: [`docs/plans/0009d-codex-lowering.md`](0009d-codex-lowering.md).
