@@ -302,6 +302,9 @@ func TestSelectionIsStatedOnBothHelpSurfaces(t *testing.T) {
 // the human block prints the same selection and its required records.
 func TestContinueReportsTheSelectionOnBothSurfaces(t *testing.T) {
 	continueEnvironment(t)
+	// The Codex home is the environment's; the Pi home resolves through its own variable, and a
+	// derived home that does not exist is refused on a host whose user has never run Pi.
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
 	session := "9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10"
 	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi} {
 		t.Run(target, func(t *testing.T) {

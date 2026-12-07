@@ -534,7 +534,6 @@ func newPiSessionBuilder(
 	}
 }
 
-// session answers the conversion's own document once the builder has written it.
 func (b *piSessionBuilder) session(family piFamilyConversion, conv Conversation) PiSession {
 	return PiSession{
 		SessionID:    b.sessionID,
@@ -660,7 +659,6 @@ type piSessionBuilder struct {
 	entryIDs []piWrittenEntry
 }
 
-// piWrittenEntry is one written entry's own identity and the entry it hangs off.
 type piWrittenEntry struct {
 	ID     string
 	Parent *string
