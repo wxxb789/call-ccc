@@ -1,15 +1,15 @@
 # 0009f — The frozen oracle, mechanically enforced and reproducible
 
-**Status:** **Implemented on `feat/0009f-oracle-lock`; awaiting operator acceptance.** Re-cut 2026-11-30
+**Status:** **Accepted: merged onto `main` as `0075078`; archived.** Re-cut 2026-11-30
 (owner decision): the v3 attempt's remainder, after the freeze-only re-cut landed as goal 0009a. The `oraclegen`
 command, its hardening, and the oracle lock's mechanical enforcement are this goal's; the same remainder also
 names a gate/harness-portability subject that is **not** part of this increment (see Bounds).
-**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](0009-selective-context.md); the
+**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](../0009-selective-context.md); the
 decomposition's rationale, the per-increment proof obligations and this increment's re-cut are in
-[`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md); this increment's plan is
-[`docs/plans/0009f-oracle-lock.md`](../plans/0009f-oracle-lock.md).
+[`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md); this increment's plan is
+[`docs/plans/0009f-oracle-lock.md`](../../plans/0009f-oracle-lock.md).
 
-**Prerequisite:** [0009a](archive/0009a-native-oracle.md).
+**Prerequisite:** [0009a](0009a-native-oracle.md).
 
 ## Intended advance
 
@@ -37,7 +37,7 @@ scratch directory and diff it instead of trusting its prose.
   disclosed Windows boundary, not a new dependency.
 - **Not this increment:** the v3 remainder's gate/harness-portability subject — retiring the nested
   full-suite self-run and the exact skip inventory. It is not silently dropped: the decomposition names it,
-  and [`docs/decisions/OPEN-QUESTIONS.md`](../decisions/OPEN-QUESTIONS.md) Q-0009f-01 records that it needs
+  and [`docs/decisions/OPEN-QUESTIONS.md`](../../decisions/OPEN-QUESTIONS.md) Q-0009f-01 records that it needs
   its own bounded re-cut rather than riding this one.
 
 ## Done when

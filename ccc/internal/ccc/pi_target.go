@@ -355,6 +355,10 @@ type PiSession struct {
 	Carried    Carried
 	Losses     []Loss
 	Items      []TargetItem
+	// Dispositions is the per-record plan a selected conversion followed, one row for every record the
+	// read surfaced; nil for an unflagged conversion. The structural check proves the installed file
+	// matches it after the round-trip comparison verified the file holds the written items.
+	Dispositions []SelectionDisposition
 	// Model is the last model the source's own messages recorded: what each converted assistant entry
 	// carries, and what the report names beside the provider it deliberately does not record. Empty when
 	// the source recorded none.
@@ -457,14 +461,40 @@ func ConvertToPiSession(conv Conversation, opts PiTargetOptions) (PiSession, err
 // into the family's v3 tree, and the family's own half decides the records around it and the pin a
 // document with no probed version is written as.
 func convertToPiFamilySession(conv Conversation, opts PiTargetOptions, family piFamilyConversion) (PiSession, error) {
+	identity, err := newPiSessionIdentity(conv, opts, family)
+	if err != nil {
+		return PiSession{}, err
+	}
+	builder := newPiSessionBuilder(conv, identity, opts, family)
+	builder.writePreamble()
+	builder.writeConversation(conv)
+	if builder.idErr != nil {
+		return PiSession{}, builder.idErr
+	}
+	if err := selectedLeafRefusal(conv.Messages, builder.tree.lastOrigin.sourceID, conv.Source.Provider); err != nil {
+		return PiSession{}, err
+	}
+	return builder.session(family, conv), nil
+}
+
+// piSessionIdentity is what one Pi-family conversion decides before it writes anything: the fresh native
+// identity, the format version its records are written as, and the instant it starts at. Both paths
+// share it, so a selected conversion mints its identity from the same rules the unflagged one does.
+type piSessionIdentity struct {
+	ID         string
+	CLIVersion string
+	StartedAt  time.Time
+}
+
+func newPiSessionIdentity(conv Conversation, opts PiTargetOptions, family piFamilyConversion) (piSessionIdentity, error) {
 	if strings.TrimSpace(conv.Source.Cwd) == "" {
-		return PiSession{}, ErrNoTargetCwd
+		return piSessionIdentity{}, ErrNoTargetCwd
 	}
 	sessionID := strings.TrimSpace(opts.SessionID)
 	if sessionID == "" {
 		generated, err := uuid.NewV7()
 		if err != nil {
-			return PiSession{}, fmt.Errorf("generating the session id: %w", err)
+			return piSessionIdentity{}, fmt.Errorf("generating the session id: %w", err)
 		}
 		sessionID = generated.String()
 	}
@@ -479,40 +509,47 @@ func convertToPiFamilySession(conv Conversation, opts PiTargetOptions, family pi
 	if startedAt.IsZero() {
 		startedAt = time.Unix(0, 0).UTC()
 	}
-	builder := &piSessionBuilder{
-		sessionID:       sessionID,
+	return piSessionIdentity{ID: sessionID, CLIVersion: cliVersion, StartedAt: startedAt}, nil
+}
+
+// newPiSessionBuilder answers the builder both family paths write through: the clocks, the header's own
+// instant, the call ledger and the tree are the same, so a selected conversion writes the format the
+// unflagged one does.
+func newPiSessionBuilder(
+	conv Conversation, identity piSessionIdentity, opts PiTargetOptions, family piFamilyConversion,
+) *piSessionBuilder {
+	return &piSessionBuilder{
+		sessionID:       identity.ID,
 		cwd:             conv.Source.Cwd,
-		cliVersion:      cliVersion,
+		cliVersion:      identity.CLIVersion,
 		shape:           family.Shape,
 		opts:            opts,
-		clock:           newEntryClock(startedAt, piEntryTimestampLayout),
-		headerTimestamp: startedAt.UTC().Format(piEntryTimestampLayout),
+		clock:           newEntryClock(identity.StartedAt, piEntryTimestampLayout),
+		headerTimestamp: identity.StartedAt.UTC().Format(piEntryTimestampLayout),
+		startedAt:       identity.StartedAt,
 		callNames:       map[string]string{},
 		ledger:          ledger{pendingCalls: map[string]struct{}{}},
 		sourceFidelity:  conv.Fidelity,
 		tree:            newSourceTree(conv.Source.Provider),
 	}
-	builder.writePreamble()
-	builder.writeConversation(conv)
-	if builder.idErr != nil {
-		return PiSession{}, builder.idErr
-	}
-	if err := selectedLeafRefusal(conv.Messages, builder.tree.lastOrigin.sourceID, conv.Source.Provider); err != nil {
-		return PiSession{}, err
-	}
+}
+
+// session answers the conversion's own document once the builder has written it.
+func (b *piSessionBuilder) session(family piFamilyConversion, conv Conversation) PiSession {
 	return PiSession{
-		SessionID:  sessionID,
-		FileName:   piSessionFileName(sessionID, startedAt),
-		Directory:  family.ProjectDir(conv.Source.Cwd),
-		Cwd:        conv.Source.Cwd,
-		StartedAt:  startedAt,
-		CLIVersion: cliVersion,
-		Data:       builder.bytes(),
-		Carried:    builder.carried,
-		Losses:     builder.losses(),
-		Items:      builder.items,
-		Model:      builder.lastModel,
-	}, nil
+		SessionID:    b.sessionID,
+		FileName:     piSessionFileName(b.sessionID, b.startedAt),
+		Directory:    family.ProjectDir(conv.Source.Cwd),
+		Cwd:          conv.Source.Cwd,
+		StartedAt:    b.startedAt,
+		CLIVersion:   b.cliVersion,
+		Data:         b.bytes(),
+		Carried:      b.carried,
+		Losses:       b.losses(),
+		Items:        b.items,
+		Dispositions: b.dispositions,
+		Model:        b.lastModel,
+	}
 }
 
 // piSessionFileName is the name Pi's own writer gives a session file: the session's start instant in UTC
@@ -600,6 +637,33 @@ type piSessionBuilder struct {
 	// timestamp is the session's identity rather than a position in the entry stream, so it must not be
 	// advanced by the entries written after it.
 	headerTimestamp string
+	// startedAt is the instant the session starts at, the same one the header and the entry clock are
+	// built from.
+	startedAt time.Time
+
+	// itemPosition is the source record position every item the writer appends is attributed to, for a
+	// selected conversion's plan check. It stays zero on the unflagged path, whose comparison never reads
+	// it.
+	itemPosition int
+	// selected says this conversion lowers a closed selection: the writer then counts the tool evidence a
+	// compaction boundary accounts for instead of dropping it silently, and reports the selection's own
+	// loss category.
+	selected bool
+	// lossCompactionCalls and lossCompactionResults are the tool evidence one compaction entry cannot hold
+	// (writeCompaction).
+	lossCompactionCalls   int
+	lossCompactionResults int
+	dispositions          []SelectionDisposition
+	// entryIDs is every entry this conversion wrote, in order, with the parent it was chained to: a
+	// selected conversion walks it from the last entry to ask whether a record it delivered is on the
+	// history the target's own loader will read.
+	entryIDs []piWrittenEntry
+}
+
+// piWrittenEntry is one written entry's own identity and the entry it hangs off.
+type piWrittenEntry struct {
+	ID     string
+	Parent *string
 }
 
 // writePreamble writes the records a family's own format carries before the conversation, and records
@@ -668,7 +732,7 @@ func (b *piSessionBuilder) bytes() []byte {
 // Message.SourceParentUUID) is what each entry's parent is decided from.
 func (b *piSessionBuilder) writeConversation(conv Conversation) {
 	for _, message := range conv.Messages {
-		b.writeMessage(message)
+		b.writeMessage(message, nil)
 	}
 }
 
@@ -685,6 +749,7 @@ func (b *piSessionBuilder) write(entry piEntry) {
 	if entry.ParentID == nil {
 		entry.ParentID = b.tree.entryParent()
 	}
+	b.entryIDs = append(b.entryIDs, piWrittenEntry{ID: entry.ID, Parent: entry.ParentID})
 	encoded, err := json.Marshal(entry)
 	if err != nil {
 		if b.idErr == nil {
@@ -713,7 +778,7 @@ func (b *piSessionBuilder) newEntryID() string {
 	return strings.ReplaceAll(generated.String(), "-", "")[:8]
 }
 
-func (b *piSessionBuilder) writeMessage(message Message) {
+func (b *piSessionBuilder) writeMessage(message Message, plan *selectionRecordPlan) {
 	// The record is registered whether or not it is written: a record the target leaves out has no entry
 	// of its own, and the records that hang off it must still be chained to the nearest ancestor this
 	// conversion *did* write. Its first entry is chained by the source's own relation, and the origin
@@ -730,7 +795,7 @@ func (b *piSessionBuilder) writeMessage(message Message) {
 		return
 	}
 	if message.IsCompactBoundary {
-		b.writeCompaction(message)
+		b.writeCompaction(message, plan)
 		return
 	}
 	if message.IsSystem {
@@ -738,7 +803,7 @@ func (b *piSessionBuilder) writeMessage(message Message) {
 		// prompt and tool loadout; another provider's bookkeeping is not that. The record's tool
 		// evidence is still real evidence, so only the text is suppressed.
 		b.lossSystemRecords++
-		b.writeCarriedCalls(message)
+		b.writeCarriedCalls(message, b.distinctCalls(message), plan)
 		return
 	}
 	role := parser.RoleType(message.Role)
@@ -757,7 +822,7 @@ func (b *piSessionBuilder) writeMessage(message Message) {
 			// counted rather than claimed as carried.
 			b.lossNonAssistantReasoning++
 		}
-		b.writeCarriedCalls(message)
+		b.writeCarriedCalls(message, b.distinctCalls(message), plan)
 		return
 	}
 	dialogue := dialogueOf(message)
@@ -811,10 +876,10 @@ func (b *piSessionBuilder) writeMessage(message Message) {
 		b.lossWhitespace++
 		if role == parser.RoleAssistant && hasThinking {
 			b.writeAssistantMessage("", message, calls)
-			b.writeToolEvidence(message, calls)
+			b.writeToolEvidence(message, calls, plan)
 			return
 		}
-		b.writeCarriedCalls(message)
+		b.writeCarriedCalls(message, calls, plan)
 		return
 	}
 	if role == parser.RoleUser {
@@ -827,20 +892,20 @@ func (b *piSessionBuilder) writeMessage(message Message) {
 			// records a call as a block of the assistant message that made it, so the calls travel as the
 			// entry writeCarriedCalls builds and are counted as this conversion's, never as the user's own
 			// words; the comment it carries applies here exactly.
-			b.writeCarriedCalls(message)
+			b.writeCarriedCalls(message, calls, plan)
 			return
 		}
 		// A user record can also carry tool results -- a provider that records a result on the same
 		// record as the prompt. Pi has no one record for both, so the result travels as its own
 		// toolResult entry, in the order the source recorded it.
-		b.writeToolEvidence(message, calls)
+		b.writeToolEvidence(message, calls, plan)
 		return
 	}
 	// An assistant message and its calls are one entry: Pi records a call as a block of the message
 	// that made it, so the calls' blocks go into the same content array as the reasoning and the
 	// dialogue, and only the results follow as entries of their own.
 	b.writeAssistantMessage(text, message, calls)
-	b.writeToolEvidence(message, calls)
+	b.writeToolEvidence(message, calls, plan)
 }
 
 // writeUserMessage writes one user prompt as the target records it: content is a plain JSON string.
@@ -857,7 +922,7 @@ func (b *piSessionBuilder) writeUserMessage(text string, at time.Time) {
 	b.writtenMessages++
 	b.carried.Messages++
 	b.carried.UserMessages++
-	b.items = append(b.items, TargetItem{Kind: ItemUser, Text: text})
+	b.items = append(b.items, TargetItem{Kind: ItemUser, Text: text, SourcePosition: b.itemPosition})
 }
 
 // writeAssistantMessage writes one assistant message as the target records it: one entry whose content
@@ -890,7 +955,7 @@ func (b *piSessionBuilder) writeAssistantMessage(text string, message Message, c
 	b.carried.Messages++
 	b.carried.AssistantMessages++
 	if text != "" {
-		b.items = append(b.items, TargetItem{Kind: ItemAssistant, Text: text})
+		b.items = append(b.items, TargetItem{Kind: ItemAssistant, Text: text, SourcePosition: b.itemPosition})
 	}
 }
 
@@ -998,9 +1063,17 @@ func (b *piSessionBuilder) usageFor() *piUsage {
 // from the summary -- the source's own semantic. systemMessage is null because Pi installs its own
 // prompt and tool loadout at request time; a checkpoint this writer reconstructed would be a prompt
 // nobody recorded.
-func (b *piSessionBuilder) writeCompaction(message Message) {
+//
+// A selected conversion counts the tool evidence this record carries: a compaction entry holds a summary
+// and has no field for a call or a result, so the evidence the boundary accounts for is named by its own
+// loss category instead of vanishing from the report (the closure's boundary ledger).
+func (b *piSessionBuilder) writeCompaction(message Message, plan *selectionRecordPlan) {
 	b.lossPreBoundary = b.carried.Messages
 	b.sawBoundary = true
+	if plan != nil {
+		b.lossCompactionCalls += len(message.ToolCalls)
+		b.lossCompactionResults += countPlannedResults(plan.results)
+	}
 	id := b.newEntryID()
 	if strings.TrimSpace(message.Content) == "" {
 		b.lossEmptySummary++
@@ -1015,7 +1088,9 @@ func (b *piSessionBuilder) writeCompaction(message Message) {
 		},
 	})
 	b.carried.CompactionBoundaries++
-	b.items = append(b.items, TargetItem{Kind: ItemCompactionBoundary, Text: message.Content})
+	b.items = append(b.items, TargetItem{
+		Kind: ItemCompactionBoundary, Text: message.Content, SourcePosition: b.itemPosition,
+	})
 }
 
 // writeCarriedCalls writes the calls one message carries when this conversion writes no message entry
@@ -1028,10 +1103,11 @@ func (b *piSessionBuilder) writeCompaction(message Message) {
 // the count says the entry is this conversion's. Its model is the read's own answer for that record,
 // stated the same way writeAssistantMessage states it through entryModel: the source's where the read
 // answered one, and the family's configured fallback only where it answered none.
-func (b *piSessionBuilder) writeCarriedCalls(message Message) {
-	calls := b.distinctCalls(message)
+func (b *piSessionBuilder) writeCarriedCalls(
+	message Message, calls []piProjectedCall, plan *selectionRecordPlan,
+) {
 	if len(calls) == 0 {
-		b.writeToolEvidence(message, calls)
+		b.writeToolEvidence(message, calls, plan)
 		return
 	}
 	blocks := make([]piContentBlock, 0, len(calls))
@@ -1055,7 +1131,7 @@ func (b *piSessionBuilder) writeCarriedCalls(message Message) {
 	b.carried.Messages++
 	b.carried.AssistantMessages++
 	b.lossCarriedCallEntries++
-	b.writeToolEvidence(message, calls)
+	b.writeToolEvidence(message, calls, plan)
 }
 
 // writeToolEvidence writes the results one message carries, and the recorded outcomes of calls whose
@@ -1065,9 +1141,23 @@ func (b *piSessionBuilder) writeCarriedCalls(message Message) {
 // (writeAssistantMessage), and are written as an entry of this conversion's own where it does not
 // (writeCarriedCalls); either way the call is registered before this runs, so its result has a pair.
 // What is left here is the results.
-func (b *piSessionBuilder) writeToolEvidence(message Message, calls []piProjectedCall) {
-	for _, result := range message.ToolResults {
+func (b *piSessionBuilder) writeToolEvidence(
+	message Message, calls []piProjectedCall, plan *selectionRecordPlan,
+) {
+	for index, result := range message.ToolResults {
+		if plan != nil && !plan.results[index] {
+			// A selected conversion writes only the results its closure closed with a call. A result the
+			// read links to no call is the selection's own explicit omission (0009c's
+			// unpaired_tool_results), not a loss this writer invents a pairing for.
+			continue
+		}
 		b.writeToolResult(result, message.Timestamp, toolResultCarrierRecord(message))
+	}
+	if plan != nil {
+		// The archive's summary of a call is a view of the events the read recorded on it, never another
+		// outcome: where the selection omitted the event, publishing the summary in its place would state
+		// a completion the source had not recorded when it wrote those words.
+		return
 	}
 	for _, entry := range calls {
 		call := entry.call
@@ -1132,7 +1222,10 @@ func (b *piSessionBuilder) callBlock(index int, call ToolCall) piContentBlock {
 	b.callNames[callID] = name
 	b.pendingCalls[callID] = struct{}{}
 	b.carried.ToolCalls++
-	b.items = append(b.items, TargetItem{Kind: ItemToolCall, CallID: callID, ToolName: name, InputJSON: arguments})
+	b.items = append(b.items, TargetItem{
+		Kind: ItemToolCall, CallID: callID, ToolName: name, InputJSON: arguments,
+		SourcePosition: b.itemPosition,
+	})
 	return piContentBlock{Type: piBlockToolCall, ID: callID, Name: name, Arguments: json.RawMessage(arguments)}
 }
 
@@ -1215,7 +1308,9 @@ func (b *piSessionBuilder) writeToolResult(result ToolResult, at time.Time, carr
 		message:   message,
 	})
 	b.carried.ToolResults++
-	b.items = append(b.items, TargetItem{Kind: ItemToolResult, CallID: callID, Text: text})
+	b.items = append(b.items, TargetItem{
+		Kind: ItemToolResult, CallID: callID, Text: text, SourcePosition: b.itemPosition,
+	})
 	return true
 }
 
@@ -1540,7 +1635,33 @@ func (b *piSessionBuilder) losses() []Loss {
 			Count:       flagCount(b.sourceFidelity.NeedsRetry),
 			Detail:      needsRetryLossDetail(b.sourceFidelity),
 		},
-	}...), b.familyLosses()...)
+	}...), append(b.familyLosses(), b.selectionLosses()...)...)
+}
+
+// selectionLosses answers the categories only a selected conversion can produce, so an unflagged
+// conversion's report is the one it always was. The compaction boundary's own tool evidence is the one
+// record shape this format cannot hold: Pi's compaction entry carries a summary and no call or result,
+// so a selected conversion names that evidence here rather than losing it silently, and the per-record
+// disposition table repeats the category for the record whose boundary accounted for it.
+func (b *piSessionBuilder) selectionLosses() []Loss {
+	if !b.selected {
+		return nil
+	}
+	return []Loss{
+		{
+			Category:    "compaction_record_tool_evidence",
+			Disposition: DispositionOmitted,
+			Count:       b.lossCompactionCalls + b.lossCompactionResults,
+			Detail: "the source recorded this tool evidence on a compaction boundary record. Pi's " +
+				"compaction entry carries the boundary's summary and has no field for a call or a " +
+				"result, and writing the evidence as an entry after the boundary would present it as " +
+				"work the session did after compaction -- a turn the source never recorded. A selected " +
+				"conversion therefore counts the boundary's calls and the results its closure held on " +
+				"the boundary here, and the record's disposition row names this category, so the " +
+				"evidence is accounted for rather than vanishing: an unflagged conversion of the same " +
+				"record leaves the same evidence out without this count",
+		},
+	}
 }
 
 // modelAttributionCount is what the message_model_attribution caveat counts: the assistant records whose

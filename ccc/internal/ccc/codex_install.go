@@ -181,61 +181,11 @@ func VerifyCodexRolloutStructure(
 		func(readBack Conversation, installed []byte) roundTripComparison {
 			return compareCodexRoundTrip(rollout, readBack, installed)
 		}, cfg)
-	if err != nil || len(rollout.Dispositions) == 0 || verification.State != VerificationStateVerified {
+	if err != nil {
 		return verification, err
 	}
-	selection, mismatched := selectionMatchesDispositions(rollout)
-	selection.Mismatched = mismatched
-	verification.Selection = &selection
-	if len(mismatched) > 0 {
-		verification.State = VerificationStateNotVerified
-		verification.Detail = "the installed session does not match the selection's planned dispositions: " +
-			"the plan and the file disagree at record position(s) " + joinPositions(mismatched)
-	}
+	applySelectionPlanCheck(&verification, rollout.Items, rollout.Dispositions)
 	return verification, nil
-}
-
-// selectionMatchesDispositions answers one selected artifact's plan check from the items the writer
-// attributed to each source record position -- ordinals may repeat in a source's own numbering, so the
-// position is what names one record: every row the plan emitted must hold at least one item, and every
-// row it omitted must hold none. The round-trip comparison has already verified those items are what the
-// installed file holds.
-func selectionMatchesDispositions(rollout CodexRollout) (SelectionStructure, []int) {
-	items := make(map[int]int, len(rollout.Items))
-	for _, item := range rollout.Items {
-		items[item.SourcePosition]++
-	}
-	selection := SelectionStructure{Records: len(rollout.Dispositions)}
-	planned := make(map[int]bool, len(rollout.Dispositions))
-	var mismatched []int
-	for _, row := range rollout.Dispositions {
-		planned[row.Position] = true
-		switch row.Planned {
-		case "emit":
-			selection.PlannedEmit++
-			if row.Items > 0 && items[row.Position] == row.Items {
-				selection.Emitted++
-			} else {
-				mismatched = append(mismatched, row.Position)
-			}
-		case "omit":
-			selection.PlannedOmit++
-			if row.Items == 0 && items[row.Position] == 0 {
-				selection.Omitted++
-			} else {
-				mismatched = append(mismatched, row.Position)
-			}
-		default:
-			mismatched = append(mismatched, row.Position)
-		}
-	}
-	for position := range items {
-		if !planned[position] {
-			mismatched = append(mismatched, position)
-		}
-	}
-	sort.Ints(mismatched)
-	return selection, mismatched
 }
 
 func joinPositions(positions []int) string {

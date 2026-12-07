@@ -8,7 +8,11 @@ as that `cd` and that assignment at all), the route selection ``--direction`` ma
 verdict a run reports when the target harness is not installed (``main`` driven with its subprocess and
 ``which`` seams replaced by stubs), and the answer block's printed shape. A fourth subject is the
 fixture-copy mechanism the Pi and Claude harnesses share: the working directory is rewritten through the
-session's own **JSON record field**, never through its raw bytes.
+session's own **JSON record field**, never through its raw bytes. The selected arm (``--selection``, goal
+0018) adds two subjects of its own: the report's selection block, per-record disposition table and plan
+check (``_check_selection``), and the marker expectations read from the harness's own ``get_messages``
+answer -- not from the file walk the unflagged arm compares against (``_check_pi_loader``'s selected
+branch). Both are pure Python given the answers, so both are gate cases.
 
 The resume-invocation check is the harness's own rule about the line a caller pastes or an agent runs: it
 must name the working directory the target's loader is started from and the data directory the session was
@@ -38,6 +42,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import argparse
 import tempfile
 import unittest
 from pathlib import Path, PureWindowsPath
@@ -1205,6 +1210,155 @@ class BuildOutputStaysOutOfTheRepositoryRoot(NativeCheckDriver):
         output = Path(build[build.index("-o") + 1])
         self.assertEqual(output.parent.name, "bin", build)
         self.assertEqual(output.name, "ccc-native-check-pi", build)
+
+
+def selection_document(**plan_overrides) -> dict:
+    """One selected conversion's report, with the plan block's members overridable per case."""
+    plan = {"records": 2, "planned_emit": 1, "planned_omit": 1, "emitted": 1, "omitted": 1}
+    plan.update(plan_overrides)
+    return {
+        "conversion": {
+            "state": "converted",
+            "selection": {
+                "spec": "0-1",
+                "ordinal_space": {"records": 2},
+                "included": {"count": 1},
+                "excluded": {"count": 1},
+                "necessities_added": {"count": 0},
+            },
+            "record_dispositions": [
+                {"position": 0, "planned": "emit", "disposition": "emitted", "items": 1},
+                {"position": 1, "planned": "omit", "disposition": "omitted", "items": 0},
+            ],
+        },
+        "verification": {"structure": {"state": "verified", "selection": plan}},
+    }
+
+
+class SelectedArmReportChecks(unittest.TestCase):
+    """The selected arm's report checks: the selection it says it performed, one disposition row per
+    record in the read's order, and the plan check the offline read-back performed against the file.
+
+    The cases drive the shipped function in-process, one layer per defect, so a check that stopped
+    reading the report -- or read another field than the one it names -- turns its own case red.
+    """
+
+    def run_checks(self, document: dict):
+        before = len(NATIVE_CHECK.RESULTS)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                NATIVE_CHECK._check_selection(argparse.Namespace(selection="0-1"), document)
+            return {name: state for name, state, _ in NATIVE_CHECK.RESULTS[before:]}
+        finally:
+            del NATIVE_CHECK.RESULTS[before:]
+
+    def test_the_selected_arm_is_refused_for_the_other_direction(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+            code = NATIVE_CHECK.main(["--direction", "pi-to-claude", "--selection", "0-3"])
+        self.assertEqual(code, 2, stderr.getvalue())
+        self.assertIn("--selection describes the Claude Code → Pi route", stderr.getvalue())
+
+    def test_a_matching_report_passes_every_check(self) -> None:
+        states = self.run_checks(selection_document())
+        self.assertTrue(states)
+        self.assertEqual({state for state in states.values()}, {"PASS"}, states)
+
+    def test_a_mismatched_plan_check_turns_its_own_case_red(self) -> None:
+        states = self.run_checks(selection_document(emitted=0))
+        self.assertEqual(states.get("the offline read-back verified the selected artifact against its plan"),
+                         "FAIL", states)
+
+    def test_a_missing_selection_block_is_named(self) -> None:
+        document = selection_document()
+        del document["conversion"]["selection"]
+        states = self.run_checks(document)
+        self.assertEqual(states.get("the conversion reports the selection it performed"), "FAIL", states)
+
+    def test_a_planned_emit_row_with_no_item_turns_its_case_red(self) -> None:
+        document = selection_document()
+        document["conversion"]["record_dispositions"][0]["items"] = 0
+        states = self.run_checks(document)
+        self.assertEqual(
+            states.get("every planned-emit record was emitted with at least one target item"), "FAIL", states)
+
+    def test_a_disposition_table_that_loses_a_record_turns_its_case_red(self) -> None:
+        document = selection_document()
+        document["conversion"]["record_dispositions"].pop()
+        states = self.run_checks(document)
+        self.assertEqual(
+            states.get("the disposition table accounts for every record the read surfaced"), "FAIL", states)
+
+
+class SelectedArmNativeViewChecks(unittest.TestCase):
+    """The selected arm's native expectation is the harness's own ``get_messages`` answer.
+
+    The unflagged arm compares the loader's roles with a walk this script re-derives from the file; the
+    selected arm must not, because the goal's native claim is about the harness's own view. The case
+    stubs the loader's answer, asserts the markers against it in both directions, and asserts that the
+    mirror comparison is not recorded at all -- a selected run that still compared roles would fail this
+    last assertion rather than pass by reading the file.
+    """
+
+    SESSION = "01a1e225-a986-7372-bf0f-2c51da684752"
+
+    def setUp(self) -> None:
+        self.home = Path(tempfile.mkdtemp(prefix="ccc-selected-view-home-"))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.workspace = Path("workspace")
+        self.installed = (self.home / NATIVE_CHECK.PI_SESSION_SUBDIR
+                          / NATIVE_CHECK.pi_project_dir(str(self.workspace))
+                          / f"2026-01-01T00-00-00-000Z_{self.SESSION}.jsonl")
+        self.installed.parent.mkdir(parents=True)
+        self.installed.write_text(json.dumps({"type": "session", "version": 3,
+                                              "id": self.SESSION}) + "\n", encoding="utf-8")
+
+    def ask_loader(self, pi, loader_home, cwd, session_id, timeout=90):
+        if session_id != self.SESSION:
+            return "", f"No session found matching '{session_id}'"
+        state = json.dumps({"type": "response", "command": "get_state", "success": True,
+                            "data": {"sessionId": self.SESSION, "messageCount": 2}})
+        messages = json.dumps({"type": "response", "command": "get_messages", "success": True,
+                               "data": {"messages": [
+                                   {"role": "user", "content": "the kept prompt"},
+                                   {"role": "assistant", "content": [
+                                       {"type": "text", "text": "the kept answer"}]},
+                               ]}})
+        return state + "\n" + messages + "\n", ""
+
+    def run_loader(self, **kwargs):
+        before = len(NATIVE_CHECK.RESULTS)
+        try:
+            with mock.patch.object(NATIVE_CHECK, "ask_pi_loader", self.ask_loader), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                NATIVE_CHECK._check_pi_loader("pi", self.home, self.workspace, self.SESSION,
+                                              self.installed, selection=True, **kwargs)
+            return {name: state for name, state, _ in NATIVE_CHECK.RESULTS[before:]}
+        finally:
+            del NATIVE_CHECK.RESULTS[before:]
+
+    def test_the_markers_are_asserted_against_the_loaders_own_answer(self) -> None:
+        states = self.run_loader(markers=("the kept prompt", "the kept answer"),
+                                 excluded=("the excluded answer",))
+        for marker in ("the kept prompt", "the kept answer"):
+            self.assertEqual(
+                states.get(f"the loader's own view holds the selected history: {marker!r}"), "PASS", states)
+        self.assertEqual(
+            states.get("the loader's own view omits the excluded history: 'the excluded answer'"),
+            "PASS", states)
+        self.assertNotIn("the loader's own message list is the file's model-visible history", states,
+                         "the selected arm compared the loader with a mirror of the file")
+
+    def test_an_excluded_marker_the_loader_shows_turns_its_case_red(self) -> None:
+        states = self.run_loader(markers=("the kept prompt",), excluded=("the kept answer",))
+        self.assertEqual(
+            states.get("the loader's own view omits the excluded history: 'the kept answer'"), "FAIL", states)
+
+    def test_an_expected_marker_the_loader_does_not_show_turns_its_case_red(self) -> None:
+        states = self.run_loader(markers=("a text the loader never built",))
+        self.assertEqual(
+            states.get("the loader's own view holds the selected history: 'a text the loader never built'"),
+            "FAIL", states)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,10 @@ What it does, for the direction it is asked about:
 2. plants an unrelated session in the target home the run will write into;
 3. converts through the CLI (``ccc continue … --json``), reading the conversion, installation and the
    structural read-back out of the report rather than trusting them;
+   with ``--selection SPEC`` the conversion is a selected one (``--select SPEC``): the report's selection
+   block and per-record disposition table are checked, and the marker expectations are asserted against
+   the harness's own ``get_messages`` answer -- never against a reader this script re-derives from the
+   file;
 4. runs Pi's **own loader** offline (``pi --mode rpc``: ``get_state``/``get_messages``) against a
    **throw-away copy** of the installed session, with an unknown-id control arm, and compares what the
    harness answered about the session with what the installed file's own bytes say;
@@ -85,6 +89,18 @@ PI_BACK_SOURCE_SESSION = "01a1c335-7098-71c2-a91b-b5295c0464f5"
 PI_BACK_TARGET = "claude"
 
 GO_TAGS = "fts5"
+
+#: The selection this harness converts when `--selection` is given without markers of its own, and the
+#: marker sets its native assertions use: the committed fixture's records 0-3 are its prompt, the
+#: assistant's first answer, the recorded Read call and the result that answers it; record 4 is the
+#: answer after them, whose text is the excluded marker.
+DEFAULT_SELECTION = "0-3"
+DEFAULT_SELECTION_MARKERS = (
+    "Summarize the retry policy in internal/retry/policy.go.",
+    "I will read the retry policy first.",
+    "const MaxAttempts = 4",
+)
+DEFAULT_SELECTION_EXCLUDED = ("Four attempts with exponential backoff",)
 
 #: The binary this harness builds and drives. It lives under `bin/`, which `.gitignore` covers, so a run
 #: leaves the repository exactly as it found it: `scripts/upstream-parity.py` refuses a tree holding a
@@ -462,12 +478,37 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume-prompt",
                         help="run one real turn in the installed session with this prompt")
     parser.add_argument("--expect", help="require the resume turn's answer to contain this text")
+    parser.add_argument("--selection", default=None,
+                        help="convert with --select SPEC and assert the selected history against the "
+                             f"harness's own get_messages answer (default markers: the committed "
+                             f"fixture's records {DEFAULT_SELECTION})")
+    parser.add_argument("--marker", action="append", default=[],
+                        help="a text the selected history must show in the harness's own get_messages "
+                             "answer (repeatable; with --selection)")
+    parser.add_argument("--excluded-marker", action="append", default=[],
+                        help="a text the selected history must not show in the harness's own "
+                             "get_messages answer (repeatable; with --selection)")
     parser.add_argument("--pi-dir", type=Path,
                         help="the host's Pi agent directory to seed provider definitions from "
                              "(default: $PI_CODING_AGENT_DIR, else ~/.pi/agent)")
     parser.add_argument("--keep", action="store_true", help="keep the scratch directory and say where it is")
     parser.add_argument("--json", action="store_true", help="also print a machine-readable summary")
     args = parser.parse_args(argv)
+    if args.selection is not None and not args.marker and not args.excluded_marker:
+        if args.selection != DEFAULT_SELECTION:
+            print(f"--selection {args.selection} names no markers: pass --marker/--excluded-marker for a "
+                  f"specification other than the committed fixture's default ({DEFAULT_SELECTION})",
+                  file=sys.stderr)
+            return 2
+        args.marker = list(DEFAULT_SELECTION_MARKERS)
+        args.excluded_marker = list(DEFAULT_SELECTION_EXCLUDED)
+    if args.selection is None and (args.marker or args.excluded_marker):
+        print("--marker/--excluded-marker describe a selection and need --selection SPEC", file=sys.stderr)
+        return 2
+    if args.selection is not None and args.direction != "claude-to-pi":
+        print(f"--selection describes the Claude Code → Pi route, and --direction {args.direction} is "
+              f"not that route: this build performs no selection on it", file=sys.stderr)
+        return 2
 
     repo = args.repo.resolve()
     fixture_root = repo / FIXTURE_ROOT
@@ -633,6 +674,8 @@ def main(argv: list[str] | None = None) -> int:
         env = {SOURCE_ROOT_ENV[source_provider]: str(source_root)}
         command = [str(repo / BINARY), "continue", f"{source_provider}:{source_session}", "--to",
                    target_provider, "--target-home", str(home), "--target-binary", target_binary, "--json"]
+        if args.selection is not None:
+            command += ["--select", args.selection]
         if args.resume_prompt:
             command += ["--verify", "resume", "--resume-prompt", args.resume_prompt]
         convert = run(command, cwd=repo, env=env)
@@ -660,6 +703,13 @@ def main(argv: list[str] | None = None) -> int:
         record("the structural read-back verified the installed session",
                (verification.get("structure") or {}).get("state") == "verified",
                bounded((verification.get("structure") or {}).get("detail", ""), 300))
+        if args.selection is not None:
+            _check_selection(args, document)
+            source_text = destination.read_text(encoding="utf-8", errors="replace")
+            for marker in args.excluded_marker:
+                record(f"the excluded marker is in the source the selection leaves behind: {marker!r}",
+                       marker in source_text,
+                       f"{source_text.count(marker)} occurrence(s) in the copied source")
         load_state = (verification.get("load") or {}).get("state", "")
         load_detail = (verification.get("load") or {}).get("detail", "")
         if target_path is None:
@@ -690,15 +740,18 @@ def main(argv: list[str] | None = None) -> int:
                    installed.parent == home / PI_SESSION_SUBDIR / pi_project_dir(str(workspace))
                    and counts.get("session") == 1,
                    f"{installed.relative_to(home)}; entries {dict(sorted(counts.items()))}")
-            prompt = first_user_text(destination)
-            record("the installed file carries the source's own first prompt",
-                   bool(prompt) and prompt.strip() in installed.read_text(encoding="utf-8"),
-                   f"{prompt[:60]!r}")
-            tools = pi_tool_names(installed)
-            record("the installed file holds the source's tool call and its result",
-                   bool(tools) and counts.get("role:toolResult", 0) >= 1
-                   and carried.get("tool_calls", 0) == len(tools),
-                   f"call block(s) {tools}, toolResult record(s) {counts.get('role:toolResult', 0)}")
+            if args.selection is None:
+                # These two read the whole source against the file, which only the unflagged arm
+                # converts: a selection may legitimately leave the first prompt or the tool record out.
+                prompt = first_user_text(destination)
+                record("the installed file carries the source's own first prompt",
+                       bool(prompt) and prompt.strip() in installed.read_text(encoding="utf-8"),
+                       f"{prompt[:60]!r}")
+                tools = pi_tool_names(installed)
+                record("the installed file holds the source's tool call and its result",
+                       bool(tools) and counts.get("role:toolResult", 0) >= 1
+                       and carried.get("tool_calls", 0) == len(tools),
+                       f"call block(s) {tools}, toolResult record(s) {counts.get('role:toolResult', 0)}")
             assistants, without_usage = assistant_messages_without_usage(installed)
             record("the installed file's assistant records carry a usage object",
                    assistants > 0 and without_usage == 0,
@@ -711,7 +764,9 @@ def main(argv: list[str] | None = None) -> int:
             report = verification.get("load") or {}
             record("the load check verified the installed session natively",
                    report.get("state") == "verified", bounded(report.get("detail", ""), 400))
-            _check_pi_loader(pi, home, workspace, session_id, installed)
+            _check_pi_loader(pi, home, workspace, session_id, installed,
+                             selection=args.selection is not None,
+                             markers=tuple(args.marker), excluded=tuple(args.excluded_marker))
         else:
             # The target here is not Pi: the CLI's own verification ran that harness's loader
             # (`verification.load`), and its state is recorded so a PASS for this direction rests on the
@@ -770,7 +825,25 @@ def main(argv: list[str] | None = None) -> int:
         unrelated.unlink(missing_ok=True)
 
 
-def _check_pi_loader(pi: str, home: Path, workspace: Path, session_id: str, installed: Path) -> None:
+def _json_strings(value):
+    """Every string one decoded JSON value holds, in order.
+
+    The selected arm's marker checks read these rather than a serialized copy: `json.dumps` escapes a
+    quote, a backslash or a line break, so a marker holding one would never match -- and an exclusion
+    check written that way would pass without looking at the text the harness reported."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _json_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _json_strings(item)
+
+
+def _check_pi_loader(pi: str, home: Path, workspace: Path, session_id: str, installed: Path,
+                     selection: bool = False, markers: tuple[str, ...] = (),
+                     excluded: tuple[str, ...] = ()) -> None:
     """Ask Pi's own loader about the installed session and about an unknown id, and compare its answers
     with the installed file's own bytes.
 
@@ -806,10 +879,32 @@ def _check_pi_loader(pi: str, home: Path, workspace: Path, session_id: str, inst
     record("the harness's own loader answers about the installed session",
            data.get("sessionId") == session_id,
            f"sessionId {data.get('sessionId')!r}, messageCount {data.get('messageCount')}")
-    roles = [(message or {}).get("role", "") for message in ((messages or {}).get("data") or {}).get("messages", [])]
-    record("the loader's own message list is the file's model-visible history",
-           roles == model_visible_roles(installed),
-           f"loader {roles} vs file {model_visible_roles(installed)}")
+    if selection:
+        # The selected arm's expectations are the harness's own answer, not a re-derivation of the file:
+        # `get_messages` holds the messages the loader built from the session, so a marker found there is
+        # the loader's view of the history rather than this script's reading of the bytes. The search runs
+        # over the answer's own strings, never over a serialized copy of them: a marker holding a quote or
+        # a line break is escaped there, and an exclusion check against that spelling would pass without
+        # ever looking at the text the harness reported.
+        data = (messages or {}).get("data") or {}
+        strings = list(_json_strings(data))
+        count = len(data.get("messages") or [])
+        record("the loader's own view holds the selected history (get_messages answered)",
+               count > 0, f"{count} message(s) in the harness's own list")
+        for marker in markers:
+            record(f"the loader's own view holds the selected history: {marker!r}",
+                   any(marker in text for text in strings),
+                   f"{sum(1 for text in strings if marker in text)} of {len(strings)} string(s)")
+        for marker in excluded:
+            record(f"the loader's own view omits the excluded history: {marker!r}",
+                   not any(marker in text for text in strings),
+                   f"{sum(1 for text in strings if marker in text)} of {len(strings)} string(s)")
+    else:
+        roles = [(message or {}).get("role", "")
+                 for message in ((messages or {}).get("data") or {}).get("messages", [])]
+        record("the loader's own message list is the file's model-visible history",
+               roles == model_visible_roles(installed),
+               f"loader {roles} vs file {model_visible_roles(installed)}")
 
     unknown = "01a1c335-dead-beef-0000-000000000000"
     control_home = Path(tempfile.mkdtemp(prefix="ccc-pi-loader-control-"))
@@ -824,6 +919,58 @@ def _check_pi_loader(pi: str, home: Path, workspace: Path, session_id: str, inst
     # makes the check's own copy the mechanism rather than a preference.
     record("the load check ran against a copy and left the installed file alone",
            sha256(installed) == before)
+
+
+def _check_selection(args: argparse.Namespace, document: dict) -> None:
+    """Check the report of a selected conversion: the selection's own classes, one disposition row per
+    source record in the read's order, and the plan check the offline structural read-back performed
+    against the installed file.
+
+    The checks read the report rather than the artifact's bytes: what the conversion says it carried is
+    compared with the selection it says it performed, and the native half (the loader's own answer) is
+    asserted separately in ``_check_pi_loader`` so neither verdict can stand for the other.
+    """
+    conversion = document.get("conversion") or {}
+    selection = conversion.get("selection")
+    if not selection:
+        record("the conversion reports the selection it performed", False,
+               "the JSON document holds no selection block")
+        return
+    record("the conversion reports the selection it performed",
+           selection.get("spec") == args.selection,
+           f"state={conversion.get('state')}, spec={selection.get('spec')!r}")
+    included = selection.get("included") or {}
+    excluded = selection.get("excluded") or {}
+    record("the selection names the records it carried and the ones it left behind",
+           included.get("count", 0) > 0,
+           f"included={included.get('count')}, excluded={excluded.get('count')}, "
+           f"necessities={(selection.get('necessities_added') or {}).get('count')}")
+
+    rows = conversion.get("record_dispositions") or []
+    space = (selection.get("ordinal_space") or {}).get("records", 0)
+    record("the disposition table accounts for every record the read surfaced",
+           len(rows) == space and space > 0, f"{len(rows)} row(s) for the report's {space} record(s)")
+    in_order = all(row.get("position") == index for index, row in enumerate(rows))
+    record("the disposition rows name the read's own order", in_order,
+           "positions " + ",".join(str(row.get("position")) for row in rows[:8]) if rows else "no rows")
+    emitted = [row for row in rows if row.get("planned") == "emit"]
+    omitted = [row for row in rows if row.get("planned") == "omit"]
+    record("every planned-emit record was emitted with at least one target item",
+           all(row.get("disposition") == "emitted" and row.get("items", 0) > 0 for row in emitted)
+           and bool(emitted),
+           f"{len(emitted)} planned-emit row(s)")
+    record("every planned-omit record produced no target item",
+           all(row.get("disposition") == "omitted" and row.get("items", 0) == 0 for row in omitted),
+           f"{len(omitted)} planned-omit row(s)")
+
+    structure = (document.get("verification") or {}).get("structure") or {}
+    plan = structure.get("selection")
+    ok = (plan is not None and plan.get("records") == len(rows)
+          and plan.get("emitted") == plan.get("planned_emit")
+          and plan.get("omitted") == plan.get("planned_omit")
+          and not plan.get("mismatched"))
+    record("the offline read-back verified the selected artifact against its plan",
+           ok, f"state={structure.get('state')}, plan={bounded(json.dumps(plan), 200)}")
 
 
 def reported_invocation(command: str, workspace, home, home_env: str, arguments: list[str],

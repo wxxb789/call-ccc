@@ -175,11 +175,12 @@ type targetRoute struct {
 	PinVersion   string
 	FormatLimits []FormatLimit
 
-	// ReferenceSource is the source-provider label of the reference pair this target completes (goal
-	// 0009's Claude Code → Codex), or empty when this target is not the reference pair's. It is the
-	// route table's own answer to "which pair is the reference pair": goal 0009d performs the selection
-	// flags on that pair and refuses them on every other.
-	ReferenceSource string
+	// SelectionSource is the source-provider label this route performs the selection flags over, or empty
+	// when this route has no lowering for a closed selection. It is the route table's own answer to
+	// "which reads this target selects from": goal 0009d lowered the reference pair (Claude Code →
+	// Codex) and goal 0018 fanned the seam out to Pi, so both name the characterized Claude Code
+	// transcript and every other pair is refused by name.
+	SelectionSource string
 
 	ResolveHome func(explicit string) (string, bool, error)
 	Probe       func(ctx context.Context, binary string) harnessProbe
@@ -195,10 +196,10 @@ type targetRoute struct {
 	// answer is detached from the binding's own state, so no raw, mutable conversation and no backing
 	// state reaches a writer -- and the binding is the seam the selection increments lower from.
 	Convert func(bound boundSource, in targetConvertInput) (convertedTarget, error)
-	// ConvertSelected is this route's lowering of a closed selection (0009d). It is nil on every route
-	// whose pair does not accept the selection flags yet; the Codex route lowers the closed records and
-	// units directly, so the selection's own product -- not a second document walk -- is what the writer
-	// receives.
+	// ConvertSelected is this route's lowering of a closed selection (0009d, and 0018's Pi route). It is
+	// nil on every route that does not accept the selection flags yet; a route that sets it lowers the
+	// closed records and units directly, so the selection's own product -- not a second document walk --
+	// is what the writer receives.
 	ConvertSelected func(selection closedSelection, in targetConvertInput) (convertedTarget, error)
 	Install         func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error)
 	// StructureRoot is the directory inside a data directory that holds the target's sessions.
@@ -250,7 +251,7 @@ func codexRoute() targetRoute {
 		BinaryDefault:   CodexBinaryDefault,
 		PinVersion:      CodexFormatVersion,
 		FormatLimits:    codexFormatLimits(),
-		ReferenceSource: claudeCodeProvider,
+		SelectionSource: claudeCodeProvider,
 		ResolveHome:     ResolveCodexHome,
 		Probe:           ProbeCodexBinary,
 		Facts:           codexFacts,
@@ -482,14 +483,19 @@ func piRoute() targetRoute {
 		BinaryDefault: PiBinaryDefault,
 		PinVersion:    PiFormatVersion,
 		FormatLimits:  piFormatLimits(piFamilyShape{}),
-		ResolveHome:   ResolvePiHome,
-		Probe:         ProbePiBinary,
-		Facts:         piFacts,
+		// Goal 0018 fans the selection seam out to this route: the characterized Claude Code transcript's
+		// read is what a closed selection is established over, and the Pi writer lowers its records and
+		// units into the family's own tree.
+		SelectionSource: claudeCodeProvider,
+		ResolveHome:     ResolvePiHome,
+		Probe:           ProbePiBinary,
+		Facts:           piFacts,
 		// A Pi session binds no model provider of its own: the writer records the source's per-message
 		// model where the source recorded one, and a dry run leaves nothing unfilled that the harness
 		// would otherwise have answered.
-		DryRunWarnings: func(targetFacts, harnessProbe) []string { return nil },
-		Convert:        convertToPiTarget,
+		DryRunWarnings:  func(targetFacts, harnessProbe) []string { return nil },
+		Convert:         convertToPiTarget,
+		ConvertSelected: convertSelectedToPiTarget,
 		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallPiSession(session.Raw.(PiSession), in.Home)
 		},

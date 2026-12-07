@@ -1,0 +1,28 @@
+# 0018 — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# The Pi native-load arm is the harness's own answer, which needs the Pi binary: its run is recorded
+#   verbatim in docs/evidence/0018-pi-selection-seam.md and scripts/pi-native-check.py --selection is the
+#   re-runnable arm. It cannot be a row here because it is not a gate-runnable Go test.
+# That arm's report reading and its marker assertions against the loader's get_messages answer are
+#   Python cases under scripts/tests/ (selftest); the four-column form holds Go tests only.
+# The strict arm's refusal for a split pair is the selector's own rule (0009c's citations, unchanged) and
+#   is reached here only through the same route-independent call the D3 row exercises.
+#
+rule_id	test	package	artifact
+D1-lowering	TestPiSelectedConversionCarriesTheClosedRecordsAndExcludesTheRest	./internal/ccc	D1/D2/D4 — the Pi writer lowers the closure's records into the source's own tree, the excluded record's text is absent, every record has a disposition row, and the installed file verifies with the plan check
+D1-omit	TestPiSelectedConversionWritesOnlyTheClosureResults	./internal/ccc	D1/D2 — the plan's omit half: a result the read links to no call is counted by the selection and never written into a selected Pi session
+D1-call-arguments	TestCodexSelectedConversionCanonicalisesOneArgumentObject	./internal/ccc	D1 — the shared item check compares one argument object by its canonical bytes on both writing routes, so a faithful record whose JSON carries insignificant whitespace is not refused for a spelling difference (the Codex route holds the record's bytes, the Pi route compacts them)
+D1-refusal	TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence	./internal/ccc	D1 — a delivered record whose lowering places no plan-checked evidence refuses the whole selection by name before installation, naming the ordinal and the writer's own category; an all-empty selection refuses rather than install an empty session
+D2-report	TestContinueReportsTheSelectionOnBothSurfaces	./cmd/ccc	D2 — the CLI's JSON document carries the selection classes and a disposition row for every record on both selection pairs, the structure block carries the plan check, and the human block prints the selection and its required records
+D3-counterpart	TestPiSelectedConversionCarriesTheCounterpartOfASplitPair	./internal/ccc	D3 — a specification naming a call's record carries the result record as a disclosed necessity and writes both, while the strict arm refuses the same selection by name
+D4-default-path	TestKeepAllConversionsMatchTheBeforeArmReceipts	./internal/ccc	D4 — every route's unflagged conversion of every probe document canonicalises to the receipts recorded before the seam existed, so the Pi route's default bytes did not move
+D5-bad-request	TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened	./cmd/ccc	D5 — on both selection pairs an empty specification, a malformed one and a strict flag without --select are refused with the usage exit code, no read and nothing written
+D6-identity	TestPiSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome	./internal/ccc	D6(a)(b)(c) — with the carried plan the archive's summary of an omitted progress event is not published as the call's completed outcome and the call stays counted outstanding; the same reduced document through the unflagged writer writes that summary, so the case fails without the seam
+D6-boundary	TestPiSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFor	./internal/ccc	D6(d) — a compaction boundary record that accounts for a call and its result publishes the boundary alone and counts both by the writer's own category, named again in the record's disposition row; the unflagged writer over the same documents counts nothing
+D6-ancestry	TestPiSelectedConversionKeepsAnOmittedRecordsPlaceInTheTree	./internal/ccc	D6(e) — the child of a record the selection omits hangs off the place the unflagged writer gives that record rather than the entry before it on the reduced stream
+D6-leaf	TestPiSelectedConversionTakesTheLeafFromTheSeamNotTheLineWalk	./internal/ccc	D6(f) — the entry written last is checked against the read's own membership answer rather than the unflagged line walk (whose different answer over the same read is asserted beside it), and a read establishing the record off its line refuses the selection
+D6-reachability	TestPiSelectedConversionRefusesARecordTheTargetTreeCannotPlace	./internal/ccc	D6 — a delivered record whose read stated no source line, and whose final entry the loader's walk from the last entry cannot reach, refuses the whole selection before installation

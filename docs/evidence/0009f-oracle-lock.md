@@ -1,7 +1,7 @@
 # Evidence — 0009f — The frozen oracle, mechanically enforced and reproducible
 
 Branch `feat/0009f-oracle-lock` at base `df20848` (0009d's squash merge). Contract:
-[`docs/goals/0009f-oracle-lock.md`](../goals/0009f-oracle-lock.md); plan:
+[`docs/goals/0009f-oracle-lock.md`](../goals/archive/0009f-oracle-lock.md); plan:
 [`docs/plans/0009f-oracle-lock.md`](../plans/0009f-oracle-lock.md); citations:
 [`0009f-citations.tsv`](0009f-citations.tsv).
 
