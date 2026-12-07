@@ -50,7 +50,7 @@ func CheckSelectionRequest(opts ContinueOptions) error {
 		return fmt.Errorf("%w: %s is refused on this pair (this run reads %q and writes %q). Selection "+
 			"is performed on the pairs with a lowering (%s); the remaining target routes arrive with "+
 			"goals 0020–0021", ErrSelectionUnsupported, supplied, opts.Ref.Provider,
-			route.Name, strings.Join(selectionPairNames(), " and "))
+			route.Name, selectionPairSentence(selectionPairNames()))
 	}
 	if opts.Selection == nil {
 		return fmt.Errorf("%w: %s is refused without a specification: --strict-selection is the strict "+
@@ -98,6 +98,20 @@ func selectionPairNames() []string {
 		pairs = append(pairs, fmt.Sprintf("%s:… --to %s", route.SelectionSource, route.Name))
 	}
 	return pairs
+}
+
+// selectionPairSentence spells the accepted pairs as one English list ("a, b and c"): the refusal is a
+// diagnostic a caller reads, and a bare "and" between three or more pairs reads as a grammar slip rather
+// than a list of routes.
+func selectionPairSentence(pairs []string) string {
+	switch len(pairs) {
+	case 0:
+		return "none"
+	case 1:
+		return pairs[0]
+	default:
+		return strings.Join(pairs[:len(pairs)-1], ", ") + " and " + pairs[len(pairs)-1]
+	}
 }
 
 // selectionRequested answers whether the invocation asked for a selection at all: the presence of either

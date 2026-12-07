@@ -1390,6 +1390,7 @@ class SelectedArmNativeViewChecks(unittest.TestCase):
         self.home = Path(tempfile.mkdtemp(prefix="ccc-selected-omp-home-"))
         self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
         self.workspace = Path("workspace")
+        self.messages_mode = "ok"
         self.installed = (self.home / NATIVE_CHECK.OMP_SESSIONS_SUBDIR
                           / NATIVE_CHECK.omp_project_dir(str(self.workspace))
                           / f"2026-01-01T00-00-00-000Z_{self.SESSION}.jsonl")
@@ -1421,6 +1422,9 @@ class SelectedArmNativeViewChecks(unittest.TestCase):
                                    {"role": "assistant", "content": [
                                        {"type": "text", "text": "the kept answer"}]},
                                ]}})
+        if self.messages_mode == "empty":
+            messages = json.dumps({"type": "response", "command": "get_messages", "success": True,
+                                   "data": {"messages": []}})
         return subprocess.CompletedProcess(args=[], returncode=0,
                                            stdout=state + "\n" + messages + "\n", stderr="")
 
@@ -1458,6 +1462,64 @@ class SelectedArmNativeViewChecks(unittest.TestCase):
         self.assertEqual(
             states.get("the loader's own view holds the selected history: 'a text the loader never built'"),
             "FAIL", states)
+
+    def test_an_empty_get_messages_answer_turns_its_own_case_red(self) -> None:
+        self.messages_mode = "empty"
+        states = self.run_loader(excluded=("the kept answer",))
+        self.assertEqual(
+            states.get("the loader's own view holds the selected history (get_messages answered)"),
+            "FAIL", states)
+
+
+class AssistantProviderChecks(unittest.TestCase):
+    """The selected arm's target-projection provider claims, read against the binding record alone."""
+
+    def session(self, entries: list[dict]) -> Path:
+        directory = Path(tempfile.mkdtemp(prefix="ccc-selected-provider-"))
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        path = directory / "session.jsonl"
+        path.write_bytes("".join(json.dumps(entry) + "\n" for entry in entries).encode("utf-8"))
+        return path
+
+    def binding(self, provider: str = "home-proxy", model: str = "home-model") -> dict:
+        return {"type": "model_change", "id": "bind0001", "parentId": None,
+                "model": f"{provider}/{model}", "resolvedModelIsFallback": False}
+
+    def assistant(self, provider: str, model: str = "home-model") -> dict:
+        return {"type": "message", "id": "msg00001", "parentId": "bind0001",
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "kept"}],
+                            "model": model, "provider": provider}}
+
+    def run_checks(self, installed: Path):
+        before = len(NATIVE_CHECK.RESULTS)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                NATIVE_CHECK.check_assistant_providers(installed, "claude")
+            return {name: state for name, state, _ in NATIVE_CHECK.RESULTS[before:]}
+        finally:
+            del NATIVE_CHECK.RESULTS[before:]
+
+    def test_the_binding_provider_passes_both_claims(self) -> None:
+        states = self.run_checks(self.session([self.binding(), self.assistant("home-proxy")]))
+        self.assertEqual(set(states.values()), {"PASS"}, states)
+        self.assertEqual(len(states), 2)
+
+    def test_a_stamped_provider_without_a_binding_is_refused(self) -> None:
+        states = self.run_checks(self.session([self.assistant("wrong-provider")]))
+        self.assertEqual(
+            states.get("every assistant record's provider is the target home's own answer"), "FAIL", states)
+
+    def test_the_sources_label_as_a_provider_is_refused(self) -> None:
+        states = self.run_checks(self.session([self.binding(), self.assistant("claude")]))
+        self.assertEqual(
+            states.get("no assistant record carries the source's harness label as its provider"),
+            "FAIL", states)
+
+    def test_no_assistant_record_fails_both_claims_rather_than_passing_vacuously(self) -> None:
+        states = self.run_checks(self.session([self.binding()]))
+        for name in ("every assistant record's provider is the target home's own answer",
+                     "no assistant record carries the source's harness label as its provider"):
+            self.assertEqual(states.get(name), "FAIL", states)
 
 
 class SelectionArgumentChecks(unittest.TestCase):

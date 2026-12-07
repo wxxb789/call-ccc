@@ -99,3 +99,15 @@ taken, all inside the contract's clauses.
   `get_messages` value for strings instead of searching a serialized copy, so a marker holding a quote or a
   line break cannot pass or fail for a JSON-escaping reason; OMP keeps its own `_json_strings` because the
   two scripts' loader answers have different shapes around it.
+- **The truncated-prefix rule keys on whether a source entry was written.** The shared `parentFor` branch
+  asked `priorEntry() == nil`, which a family preamble makes false; on OMP that made the branch dead and
+  charged the cut relation as invented while Pi charged nothing. It now asks `lastEntryID == nil` and
+  answers `priorEntry()` (nil on Pi, the binding entry on OMP), so both routes agree on the count and the
+  OMP binding stays on the loader's walk. The review round found this; the flags' other paths never set
+  `truncatedPrefix`, so no unflagged byte moved.
+- **The native selected arm trusts the loader's answers, not its own fallbacks.** The provider claim reads
+  the `model_change` record directly (`session_binding`'s message-pair fallback would read a stamped value
+  back as the answer that produced it), both provider claims require at least one assistant record, and a
+  `get_messages` answer that failed or holds no messages is its own failing check before the
+  marker/exclusion claims run. The `get_state` comparison in this arm takes the loader's identity and a
+  non-zero message list rather than this script's role walk, so the selected arm relies on no mirror.

@@ -3466,3 +3466,26 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** the same case's model-set assertion, the unflagged route's
   `TestOMPSessionKeepsTheSourcesModelOnAWhitespaceOnlyCallRecord`, and the native arm's
   "every assistant record's provider is the target home's own answer" check.
+
+## Q-0019-03 — The truncated-prefix rule asks whether a source entry was written, not whether a place exists
+
+- **Status:** resolved (fix round, 2026-12-08; cross-family review finding)
+- **Question:** `sourceTree.parentFor` treats a relation to a read-known record that the conversion did not
+  write, with nothing written before the current record, as the source's own order cut at its start rather
+  than an invented parent. It decided "nothing written before" with `priorEntry() == nil` — but a family
+  whose format writes a preamble (OMP's `model_change` binding) always has a place there, so the branch
+  was unreachable on OMP and the same relation was charged `unresolved_source_parents` while Pi charged
+  none.
+- **Options:** (a) key on `lastEntryID == nil` and answer `priorEntry()`; (b) key on `lastEntryID == nil`
+  and answer `preambleEntryID`; (c) leave the shared rule alone and special-case OMP's selected lowering.
+- **Default taken:** (a). `lastEntryID` is what "a source entry was written" means; the preamble is a
+  place, not a source record, and `priorEntry()` already answers it when no entry exists (nil on Pi, the
+  binding on OMP), so the retained stream hangs off the binding instead of going parentless — the measured
+  OMP requirement (`SessionModelRestoreError` for a binding nothing chains to). (b) is the same value today
+  but restates `priorEntry`'s contract in a second place; (c) would fork a shared rule for one route and
+  leave the counters disagreeing about one document.
+- **Reversal:** restore the `priorEntry() == nil` test and special-case OMP at the call site; the
+  cross-route count equality in `TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding` then fails.
+- **Settled by:** `TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding` (red with the old test,
+  green with `lastEntryID`), the Pi and OMP selected suites, and the keep-all receipt re-derivation
+  (unflagged conversions never set `truncatedPrefix`).

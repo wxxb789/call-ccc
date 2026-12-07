@@ -321,8 +321,9 @@ func TestOMPSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFo
 		Message{Role: "user", Dialogue: "start", DialogueProjected: true},
 		Message{Role: "assistant", Dialogue: "an answer", DialogueProjected: true, Model: "claude-sonnet-4-5"},
 		boundary,
+		Message{Role: "user", Dialogue: "after the boundary", DialogueProjected: true},
 	)
-	selection, _, session := selectedOMPSession(t, conversation, "0-2")
+	selection, _, session := selectedOMPSession(t, conversation, "0-3")
 	if got := piLossCount(session, "compaction_record_tool_evidence"); got != 2 {
 		t.Errorf("compaction_record_tool_evidence = %d, want the boundary's call and result counted", got)
 	}
@@ -343,6 +344,24 @@ func TestOMPSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFo
 	assistants := ompSelectedAssistantRecords(t, session.Data)
 	if len(assistants) != 1 || assistants[0].Model != "claude-sonnet-4-5" {
 		t.Errorf("assistant records = %+v, want the one answer carrying the model the source recorded", assistants)
+	}
+	entries := ompEntries(t, session.Data)
+	var postBoundary ompEntry
+	binding := ""
+	for _, entry := range entries {
+		switch {
+		case entry.Type == piEntryModelChange:
+			binding = entry.ID
+		case entry.Text == "after the boundary":
+			postBoundary = entry
+		}
+	}
+	if postBoundary.ParentID == nil || *postBoundary.ParentID == binding {
+		t.Errorf("the post-boundary message hangs off %v, want the compaction entry the writer published",
+			postBoundary.ParentID)
+	}
+	if binding == "" || !ompWalkToRoot(t, entries)[binding] {
+		t.Errorf("the model binding is off the walk the harness's loader makes from the file's last entry")
 	}
 
 	reduced := craftReducedConversation(conversation, selection)
@@ -631,4 +650,77 @@ func TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree(t *testing.T)
 	if verify.Selection == nil || len(verify.Selection.Mismatched) == 0 {
 		t.Errorf("an item attributed to an omitted position = %+v, want the plan check red", verify)
 	}
+
+	// An unflagged conversion carries no disposition table, so the plan check is a no-op rather than an
+	// empty (and therefore failed) selection: the default path's verification is unchanged.
+	unflagged := readFixtureConversation(t, claudeFixtureRef)
+	session, err = ConvertToOMPSession(unflagged, ompSelectedTargetOptions())
+	if err != nil {
+		t.Fatalf("converting without a selection: %v", err)
+	}
+	if _, _, err := InstallOMPSession(session, home); err != nil {
+		t.Fatalf("installing the unflagged session: %v", err)
+	}
+	verify, err = VerifyOMPSessionStructure(context.Background(), sessionsDir, session, fixtureConfig(t))
+	if err != nil {
+		t.Fatalf("verifying the unflagged session: %v", err)
+	}
+	if verify.State != VerificationStateVerified || verify.Selection != nil {
+		t.Errorf("the unflagged artifact = %+v, want it verified with no plan check", verify)
+	}
+}
+
+// TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding pins the prefix cut on this route: a
+// selection whose first record is omitted, over a read whose first record names itself (the cycle a
+// source may record), starts the retained stream at the place the writer resolved -- OMP's own
+// model_change entry -- without charging the relation as invented, exactly as Pi's route does. The
+// preamble is not a source record written before the stream, so the truncated-prefix rule must key on
+// "no entry written" rather than "no place to hang off"; keying on the latter made OMP charge one
+// unresolved relation here while Pi charged none.
+func TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding(t *testing.T) {
+	conversation := craftedPiConversation(
+		Message{Role: "user", SourceUUID: "u0", SourceParentUUID: "u0"},
+		Message{Role: "assistant", Dialogue: "kept", DialogueProjected: true, SourceUUID: "a1",
+			SourceParentUUID: "u0", Model: "claude-sonnet-4-5"},
+	)
+	_, _, session := selectedOMPSession(t, conversation, "1")
+	if got := piLossCount(session, "unresolved_source_parents"); got != 0 {
+		t.Errorf("unresolved_source_parents = %d, want the truncated prefix to start at the resolved place "+
+			"rather than charge an invented relation", got)
+	}
+	pi, err := ConvertSelectedToPiSession(mustSelect(t, conversation, "1"), PiTargetOptions{CLIVersion: "9.9.9"})
+	if err != nil {
+		t.Fatalf("lowering the same selection through the Pi route: %v", err)
+	}
+	if got := piLossCount(pi, "unresolved_source_parents"); got != 0 {
+		t.Errorf("the Pi route charges %d unresolved relation(s) for the same document: the two routes "+
+			"would not agree on the prefix cut", got)
+	}
+	entries := ompEntries(t, session.Data)
+	binding := ""
+	var kept ompEntry
+	for _, entry := range entries {
+		switch {
+		case entry.Type == piEntryModelChange:
+			binding = entry.ID
+		case entry.Text == "kept":
+			kept = entry
+		}
+	}
+	if binding == "" || kept.ParentID == nil || *kept.ParentID != binding {
+		t.Errorf("the first retained entry = %+v, want it chained to the model_change binding %q",
+			kept, binding)
+	}
+	if binding == "" || !ompWalkToRoot(t, entries)[binding] {
+		t.Errorf("the model binding is off the walk the harness's loader makes from the file's last entry")
+	}
+}
+
+func mustSelect(t *testing.T, conversation Conversation, spec string) closedSelection {
+	t.Helper()
+	selection, _, err := selectFrom(conversation, spec, false)
+	if err != nil {
+		t.Fatalf("selecting %q: %v", spec, err)
+	}
+	return selection
 }

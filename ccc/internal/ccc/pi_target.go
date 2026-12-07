@@ -1649,13 +1649,17 @@ func (b *piSessionBuilder) selectionLosses() []Loss {
 	if !b.selected {
 		return nil
 	}
+	harness := "Pi's"
+	if b.shape.Name == piFamilyOMP {
+		harness = "OMP's"
+	}
 	return []Loss{
 		{
 			Category:    "compaction_record_tool_evidence",
 			Disposition: DispositionOmitted,
 			Count:       b.lossCompactionCalls + b.lossCompactionResults,
-			Detail: "the source recorded this tool evidence on a compaction boundary record. Pi's " +
-				"compaction entry carries the boundary's summary and has no field for a call or a " +
+			Detail: "the source recorded this tool evidence on a compaction boundary record. " +
+				harness + " compaction entry carries the boundary's summary and has no field for a call or a " +
 				"result, and writing the evidence as an entry after the boundary would present it as " +
 				"work the session did after compaction -- a turn the source never recorded. A selected " +
 				"conversion therefore counts the boundary's calls and the results its closure held on " +

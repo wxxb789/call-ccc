@@ -36,6 +36,7 @@ func TestTheEngineRefusesSelectionOutsideTheSelectionPairsBeforeAnythingIsRead(t
 		{name: "strict-selection-false", opts: ContinueOptions{StrictSelection: &strictFalse}, flag: "--strict-selection"},
 	}
 	refs := []Ref{{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID}, {Provider: "pi", ID: piFixtureRef.ID}}
+	spelledPairs := "claude:… --to codex, claude:… --to pi and claude:… --to omp"
 	for _, arm := range arms {
 		for _, ref := range refs {
 			for _, target := range Targets() {
@@ -70,6 +71,9 @@ func TestTheEngineRefusesSelectionOutsideTheSelectionPairsBeforeAnythingIsRead(t
 						!strings.Contains(err.Error(), "0020") {
 						t.Errorf("the refusal for %s→%s does not name the pairs with a lowering and where "+
 							"the other routes arrive: %q", ref.Provider, target, err)
+					}
+					if !strings.Contains(err.Error(), spelledPairs) {
+						t.Errorf("the refusal for %s→%s spells the pairs %q, want %q", ref.Provider, target, err, spelledPairs)
 					}
 					if reads.calls != 0 {
 						t.Errorf("the refused run read the source %d time(s)", reads.calls)

@@ -1024,6 +1024,42 @@ def session_binding(text: str) -> tuple[str, str]:
     return provider, model
 
 
+def model_change_provider(text: str) -> str:
+    """The provider the session's own `model_change` record names, or "" when the file holds none.
+
+    Unlike `session_binding`, this never falls back to the pairs the messages carry: the selected arm's
+    claim is that the provider is the *target home's* answer, and that answer is only the binding record.
+    A fallback would read a stamped value back as the answer that produced it.
+    """
+    for entry in session_records(text):
+        if entry.get("type") != "model_change":
+            continue
+        recorded = str(entry.get("model") or "").strip()
+        slash = recorded.find("/")
+        if 0 < slash < len(recorded) - 1:
+            return recorded[:slash]
+    return ""
+
+
+def check_assistant_providers(installed: Path, source_label: str) -> None:
+    """Record a selected OMP artifact's assistant-provider claims, against the binding record alone.
+
+    The provider every assistant record states must be the one the file's `model_change` record names --
+    the target home's own answer -- and must never be the source's harness label. Both checks require at
+    least one assistant record, so an empty history cannot pass them vacuously.
+    """
+    provider = model_change_provider(installed.read_text(encoding="utf-8"))
+    pairs = assistant_record_pairs(installed)
+    providers = sorted({stated for _, stated in pairs})
+    record("every assistant record's provider is the target home's own answer",
+           bool(pairs) and bool(provider) and all(stated == provider for _, stated in pairs),
+           f"{len(pairs)} assistant record(s), provider(s) {providers or '(none)'}; the session "
+           f"binding's model_change names {provider or '(no provider)'}")
+    record("no assistant record carries the source's harness label as its provider",
+           bool(pairs) and all(stated != source_label for _, stated in pairs),
+           f"provider(s) {providers or '(none)'}, the source's own label is {source_label!r}")
+
+
 # --- the two harnesses' own loaders -----------------------------------------------------------------
 
 
@@ -1398,17 +1434,7 @@ def _claude_to_omp(args: argparse.Namespace, repo: Path, scratch: Path, workspac
            assistants > 0 and without_pair == 0,
            f"{assistants} assistant message(s), {without_pair} without the pair")
     if args.selection is not None:
-        binding_provider, _ = session_binding(installed.read_text(encoding="utf-8"))
-        pairs = assistant_record_pairs(installed)
-        providers = sorted({provider for _, provider in pairs})
-        record("every assistant record's provider is the target home's own answer",
-               bool(pairs) and bool(binding_provider)
-               and all(provider == binding_provider for _, provider in pairs),
-               f"{len(pairs)} assistant record(s), provider(s) {providers or '(none)'}; the session "
-               f"binding names {binding_provider or '(no provider)'}")
-        record("no assistant record carries the source's harness label as its provider",
-               all(provider != SOURCE_PROVIDER for _, provider in pairs),
-               f"provider(s) {providers or '(none)'}, the source's own label is {SOURCE_PROVIDER!r}")
+        check_assistant_providers(installed, SOURCE_PROVIDER)
     report_load = verification.get("load") or {}
     record("the load check verified the installed session natively",
            report_load.get("state") == "verified", bounded(report_load.get("detail", ""), 400))
@@ -1503,25 +1529,38 @@ def _check_omp_loader(omp: str, home: Path, workspace: Path, installed: Path, se
             return
         state = rpc_answer(completed.stdout, "get_state")
         messages = rpc_answer(completed.stdout, "get_messages")
+        built = ((messages or {}).get("data") or {}).get("messages", [])
+        messages_answered = messages is not None and bool(messages.get("success"))
+        count = len(built)
         if state is None or not state.get("success"):
             record("the harness's own loader answers about the installed session", False,
                    bounded(completed.stderr or completed.stdout, 300))
+            return
+        data = state.get("data") or {}
+        answered_file = str(data.get("sessionFile") or "")
+        same_copy = bool(answered_file) and Path(answered_file).resolve() == copy.resolve()
+        # A selected run's native expectations are the harness's answers, not this script's mirror of the
+        # file's walk: the selected arm takes get_state's identity and the get_messages markers below,
+        # while the unflagged arm keeps comparing the loader's message count with the roles this script
+        # derives from the bytes.
+        counted = count > 0 if selection else data.get("messageCount") == len(file_roles)
+        if selection:
+            count_detail = f"get_messages answered {count}"
         else:
-            data = state.get("data") or {}
-            answered_file = str(data.get("sessionFile") or "")
-            same_copy = bool(answered_file) and Path(answered_file).resolve() == copy.resolve()
-            record("the harness's own loader answers about the installed session",
-                   data.get("sessionId") == session_id
-                   and data.get("messageCount") == len(file_roles) and same_copy,
-                   f"sessionId {data.get('sessionId')!r}, messageCount {data.get('messageCount')} "
-                   f"(the file's own history holds {len(file_roles)}), sessionFile "
-                   f"{'the copy this check installed' if same_copy else answered_file!r}")
-        built = ((messages or {}).get("data") or {}).get("messages", [])
+            count_detail = f"the file's own history holds {len(file_roles)}"
+        record("the harness's own loader answers about the installed session",
+               data.get("sessionId") == session_id and counted and same_copy,
+               f"sessionId {data.get('sessionId')!r}, messageCount {data.get('messageCount')} "
+               f"({count_detail}), sessionFile "
+               f"{'the copy this check installed' if same_copy else answered_file!r}")
         if selection:
             # A selected run's native expectation is the harness's own answer, not a mirror this script
             # rebuilds from the file: the markers are asserted against the strings ``get_messages``
             # returned, so a converted history the loader does not build cannot pass by reading bytes.
             strings = list(_json_strings(built))
+            record("the loader's own view holds the selected history (get_messages answered)",
+                   messages_answered and count > 0,
+                   f"{count} message(s) in the harness's own list")
             for marker in markers:
                 record(f"the loader's own view holds the selected history: {marker!r}",
                        any(marker in text for text in strings),

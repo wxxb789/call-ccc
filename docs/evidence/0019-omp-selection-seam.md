@@ -34,17 +34,28 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
 - **`ccc/internal/ccc/targets.go`** — the OMP route names the characterized Claude Code transcript as its
   `SelectionSource` and sets `ConvertSelected`; the pair gate and its refusal sentence are spelled from the
   route table, so the accepted pairs grow without a second list.
+- **`ccc/internal/ccc/route_shared.go`** — the truncated-prefix rule keys on whether a source entry was
+  written (`lastEntryID == nil`) rather than on whether a place to hang off exists (`priorEntry() == nil`):
+  a family's own preamble is a place, not a source record written before the retained stream, so on OMP
+  the old condition was dead and the relation was charged as invented while Pi charged nothing. The
+  branch still answers the preamble (nil on Pi, the binding entry on OMP), so the binding stays on the
+  loader's walk. The unflagged writer never sets `truncatedPrefix`, so its bytes and counts are untouched.
 - **`ccc/internal/ccc/selection_gate.go`** — the refusal names goals 0020–0021 as the routes still to
-  arrive.
+  arrive, and spells the accepted pairs as one English list ("a, b and c").
+- **`ccc/internal/ccc/continue.go`** — the `Selection` field's contract comment names the three routes.
+- **`ccc/internal/ccc/pi_target.go`** — the `compaction_record_tool_evidence` detail names the harness
+  whose format it describes (`Pi's`/`OMP's`) rather than Pi's on both routes.
 - **`ccc/cmd/ccc/main.go`** — both help surfaces name the three pairs (Codex, Pi, OMP) and goals 0020–0021.
 - **`scripts/native_check_common.py`** — `check_selection_report` is the route-independent report reader
   (selection classes, one disposition row per record, plan check); Pi's `_check_selection` and OMP's
   delegate to it.
 - **`scripts/omp-native-check.py`** — `--selection`, `--marker`, `--excluded-marker`: the selected arm
   converts with `--select`, checks the report through the shared reader, proves every assistant record's
-  provider is the target home's answer named by the file's session binding (never the source's label),
-  and asserts the markers against the harness's own `get_messages` strings instead of the role walk the
-  unflagged arm compares.
+  provider is the target home's answer named by the file's `model_change` record (never the source's
+  label, and never the message-pair fallback `session_binding` keeps for its other job), requires both
+  provider claims to see at least one assistant record, requires `get_messages` to answer with messages
+  before the marker/exclusion claims run, and takes `get_state`'s identity from the loader rather than
+  comparing its message count with the role walk the unflagged arm uses.
 - **Tests** — `ccc/internal/ccc/omp_selection_test.go` (new), the pair-gate matrix and route-table case,
   the CLI selection matrices and report cases over three pairs, and the OMP native check's report, native
   and argument cases (`scripts/tests/test_omp_native_check.py`).
@@ -52,6 +63,8 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
   contract and scope), `docs/conventions.md` and `docs/harness.md` (the selected OMP arm), `docs/goals/`
   (0018 archived at `6371db25` with its links retargeted; 0019's prerequisite pointed at accepted
   0009d/0009f and its status set to the branch), `docs/decisions/OPEN-QUESTIONS.md` Q-0019-01/02.
+  The fix round added `docs/decisions/OPEN-QUESTIONS.md` Q-0019-03 for the prefix rule and the plan's
+  departure bullets for it and the native hardening.
 
 ## 2. Offline checks
 
@@ -59,8 +72,8 @@ The final tree's full Go suites, run in `ccc/` with the compiler above:
 
 ```
 $ go test -tags fts5 -count=1 ./internal/ccc/ ./cmd/ccc/
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	34.743s
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	35.480s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	36.022s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	26.467s
 ```
 
 The frozen 0009a oracle (`ccc/internal/ccc/oracle_test.go` and its `testdata/oracle/`) is unedited and ran
@@ -74,9 +87,9 @@ bytes are the receipts' own:
 ```
 $ go test -tags fts5 -count=1 -v -run 'TestKeepAllConversionsMatchTheBeforeArmReceipts' ./internal/ccc/
 === RUN   TestKeepAllConversionsMatchTheBeforeArmReceipts
---- PASS: TestKeepAllConversionsMatchTheBeforeArmReceipts (0.04s)
+--- PASS: TestKeepAllConversionsMatchTheBeforeArmReceipts (0.10s)
 PASS
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.419s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	1.050s
 ```
 
 D4's own throw-away check converts every probe document through every route twice and compares the base
@@ -106,13 +119,13 @@ The new cases and what each clause rests on:
 ```
 $ go test -tags fts5 -count=1 -v -run '^TestOMPSelected' ./internal/ccc/
 === RUN   TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape
---- PASS: TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape (0.01s)
+--- PASS: TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape (0.02s)
 === RUN   TestOMPSelectedConversionWritesOnlyTheClosureResults
 --- PASS: TestOMPSelectedConversionWritesOnlyTheClosureResults (0.00s)
 === RUN   TestOMPSelectedConversionCarriesTheCounterpartOfASplitPair
 --- PASS: TestOMPSelectedConversionCarriesTheCounterpartOfASplitPair (0.00s)
 === RUN   TestOMPSelectedConversionRefusesARecordWithNoPlanCheckedEvidence
---- PASS: TestOMPSelectedConversionRefusesARecordWithNoPlanCheckedEvidence (0.00s)
+--- PASS: TestOMPSelectedConversionRefusesARecordWithNoPlanCheckedEvidence (0.01s)
 === RUN   TestOMPSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome
 --- PASS: TestOMPSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome (0.00s)
 === RUN   TestOMPSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFor
@@ -130,8 +143,10 @@ $ go test -tags fts5 -count=1 -v -run '^TestOMPSelected' ./internal/ccc/
 === RUN   TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistantRecord
 --- PASS: TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistantRecord (0.00s)
 === RUN   TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree
---- PASS: TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree (0.01s)
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.420s
+--- PASS: TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree (0.05s)
+=== RUN   TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding
+--- PASS: TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding (0.00s)
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.784s
 ```
 
 - **D1** — `TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape` lowers `0-3` of the
@@ -194,6 +209,15 @@ entry), not off the entry before it on the reduced stream (the tool-result entry
 `unresolved_source_parents` count stays 0, and the loader's walk from the file's last entry still reaches
 OMP's model binding.
 
+`TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding` pins the prefix cut the review round found:
+a selection that omits the read's first record — here a record whose source parent is itself, the cycle a
+source may record — starts the retained stream at the place the writer resolved (OMP's `model_change`
+entry) without charging the relation as invented (`unresolved_source_parents` 0, the Pi route's own answer
+for the same document asserted beside it), and the binding stays on the loader's walk. The shared rule now
+keys on whether a source entry was written (`lastEntryID == nil`), not on whether a place to hang off
+exists: a family's preamble is a place, not a source record, and the old test made the branch dead on OMP
+while Pi took it.
+
 `TestOMPSelectedConversionTakesTheLeafFromTheSeamNotTheLineWalk` (**D6(f)**): the selection ends on a
 record the unflagged line walk leaves off the source's line while the read's branch verdict establishes it
 on that line; the selected conversion succeeds from the seam's answer and the case asserts the unflagged
@@ -212,11 +236,11 @@ OMP home outside the repository, and drives that home's own loader against a thr
 installed session. Its selected branch reads the markers from `get_messages`; the file-role walk the
 unflagged arm compares against is not recorded at all in this arm. It also asserts every assistant
 record's provider against the provider the file's own `model_change` binding names, and that the source's
-label never appears there. The run, verbatim in part:
+label never appears there; and it requires `get_messages` to answer with messages before those marker
+claims run. The run, verbatim in part:
 
 ```
 omp:         C:\Users\lhan\AppData\Local\mise\installs\oh-my-pi\latest\omp.EXE (omp/19.4.8)
-PASS: ccc continue exits 0 for a conversion whose verification ran — exit 0; stderr Error: Session "628b8458-e164-4bd7-b13b-7caaa98943bb" not found.
 PASS: the conversion reports the selection it performed — state=converted, spec='0-3'
 PASS: the selection names the records it carried and the ones it left behind — included=4, excluded=4, necessities=0
 PASS: the disposition table accounts for every record the read surfaced — 8 row(s) for the report's 8 record(s)
@@ -226,20 +250,21 @@ PASS: every planned-omit record produced no target item — 4 planned-omit row(s
 PASS: the offline read-back verified the selected artifact against its plan — state=verified, plan={"records": 8, "planned_emit": 4, "planned_omit": 4, "emitted": 4, "omitted": 4}
 PASS: the excluded marker is in the source the selection leaves behind: 'Four attempts with exponential backoff' — 1 occurrence(s) in the copied source
 PASS: the caller's home names a model role its loader can start from — the harness's own get_state answer resolved probe/probe-model
-PASS: the installed session is filed under this run's own OMP spelling of the workspace — sessions\-tmp-ccc-omp-native-check-s826vb36-workspace\2026-05-04T09-15-00Z_01a251d8-2471-7954-a6b3-169778c60d9e.jsonl; this run's OMP spelling of Q:\.tools\.temp\ccc-omp-native-check-s826vb36\workspace is -tmp-ccc-omp-native-check-s826vb36-workspace
+PASS: the installed session is filed under this run's own OMP spelling of the workspace — sessions\-tmp-ccc-omp-native-check-suhwwufh-workspace\2026-05-04T09-15-00Z_01a251f1-73c8-79b8-a4a6-f049483c3b8c.jsonl; this run's OMP spelling of Q:\.tools\.temp\ccc-omp-native-check-suhwwufh\workspace is -tmp-ccc-omp-native-check-suhwwufh-workspace
 PASS: the installed file is an OMP session — entries {'message': 4, 'model_change': 1, 'role:assistant': 2, 'role:toolResult': 1, 'role:user': 1, 'session': 1, 'title': 1}
 PASS: the installed file opens with a 256-byte title slot record — first line 256 byte(s) including its line feed, type title
 PASS: every assistant record carries a non-empty model and provider — 2 assistant message(s), 0 without the pair
-PASS: every assistant record's provider is the target home's own answer — 2 assistant record(s), provider(s) ['probe']; the session binding names probe
+PASS: every assistant record's provider is the target home's own answer — 2 assistant record(s), provider(s) ['probe']; the session binding's model_change names probe
 PASS: no assistant record carries the source's harness label as its provider — provider(s) ['probe'], the source's own label is 'claude'
-PASS: the load check verified the installed session natively — the harness's own loader read the session and answered about it (sessionId "01a251d8-2471-7954-a6b3-169778c60d9e", messageCount 4); the same question with an unknown session id was answered "not found". …[this record's elision]
-PASS: the harness's own loader answers about the installed session — sessionId '01a251d8-2471-7954-a6b3-169778c60d9e', messageCount 4 (the file's own history holds 4), sessionFile 'the copy this check installed'
+PASS: the load check verified the installed session natively — the harness's own loader read the session and answered about it (sessionId "01a251f1-73c8-79b8-a4a6-f049483c3b8c", messageCount 4); the same question with an unknown session id was answered "not found". …[this record's elision]
+PASS: the harness's own loader answers about the installed session — sessionId '01a251f1-73c8-79b8-a4a6-f049483c3b8c', messageCount 4 (get_messages answered 4), sessionFile 'the copy this check installed'
+PASS: the loader's own view holds the selected history (get_messages answered) — 4 message(s) in the harness's own list
 PASS: the loader's own view holds the selected history: 'Summarize the retry policy in internal/retry/policy.go.' — 1 of 21 string(s)
 PASS: the loader's own view holds the selected history: 'I will read the retry policy first.' — 1 of 21 string(s)
 PASS: the loader's own view holds the selected history: 'const MaxAttempts = 4' — 1 of 21 string(s)
 PASS: the loader's own view omits the excluded history: 'Four attempts with exponential backoff' — 0 of 21 string(s)
 PASS: the load ran against a copy and left the installed file alone
-RESULT: PASS — 35 check(s), none failed
+RESULT: PASS — 36 check(s), none failed
 ```
 
 The caller-named home and its model role are this run's own fixture, outside the repository: the host's
@@ -249,7 +274,7 @@ here as the host's condition rather than hidden. A first run against the host ho
 binding) failed the load and the pair checks exactly as that policy predicts (`SessionModelRestoreError:
 Could not restore model unde…`, 8 checks failed); the recorded run is the one with the model role the
 harness named for itself. The selected arm's own suite
-(`python -m unittest scripts.tests.test_omp_native_check scripts.tests.test_pi_native_check`) ran 104
+(`python -m unittest scripts.tests.test_omp_native_check scripts.tests.test_pi_native_check`) ran 109
 cases with no failure, the gate's `selftest` step re-runs them.
 
 ## 5. Mutations that turn these arms red
@@ -261,6 +286,7 @@ Each was applied alone to the final tree, run, then reverted.
 | the OMP selected entry passes Pi's family conversion (the collapse the goal forbids) | `TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistantRecord` | `an assistant record carries no model/provider pair (model "claude-sonnet-4-5", provider ""): OMP's request builder fails to build the next turn from one record without it:` … `FAIL` |
 | the OMP read-back no longer derives the plan check (`applySelectionPlanCheck` removed) | `TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree` | `the matching artifact = {State:verified … Selection:<nil>}, want it verified with every planned row matched` — `FAIL` |
 | the same mutation, observed through the CLI | `TestContinueReportsTheSelectionOnBothSurfaces/omp` | `structure = {State:verified Selection:<nil>}, want a verified artifact with its plan check` — `FAIL` |
+| the shared truncated-prefix rule keys on a place existing (`priorEntry() == nil`) rather than on a source entry having been written | `TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding` | `unresolved_source_parents = 1, want the truncated prefix to start at the resolved place rather than charge an invented relation` — `FAIL` |
 
 ## 6. Local gate
 
@@ -270,16 +296,16 @@ The final tree's gate, run from the repository root with a fresh portability cac
 ```
 gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0019
 gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3640 file(s) gofmt-clean
+  PASS     gofmt       3641 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — no pinned checkout is available: git checkout --detach 83195c8a6861b8c74a4b6cb87512817fed6f8584 failed (rc=128): fatal: cannot create directory at 'internal/parser/testdata/data-version-corpus/cowork/org/ws/local_50000000-0000-4000-8000-000000000001/.claude/projects/-sessions-demo/c0000000-0000-4000-8000-000000000001': Filename too long — not checked: fetch 83195c8a6861b8c74a4b6cb87512817fed6f8584 into Q:\.tools\.temp\ccc-upstream-0019-cache\83195c8a6861b8c74a4b6cb87512817fed6f8584 by hand, or pass --upstream DIR with a clean checkout of it
-  PASS     selftest    Ran 533 tests in 82.957s (rc=0)
+  PASS     selftest    Ran 538 tests in 65.517s (rc=0)
   PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5819 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | carried link(s) matched in this platform's own spelling: 3 (its symlink layer stores a link's target with backslashes, so the pin's target was folded to compare; git's own working-tree comparison of those links is the same spelling, and their index entries are still the pin's) | owner-executable bits not verified for 5576 file(s): this platform has no POSIX mode bits | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified | docs/evidence/0009f-citations.tsv: 3 row(s) verified | docs/evidence/0018-citations.tsv: 13 row(s) verified | docs/evidence/0019-citations.tsv: 15 row(s) verified
-  PASS     secrets     no leaks found in 245 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified | docs/evidence/0009f-citations.tsv: 3 row(s) verified | docs/evidence/0018-citations.tsv: 13 row(s) verified | docs/evidence/0019-citations.tsv: 16 row(s) verified
+  PASS     secrets     no leaks found in 248 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
@@ -287,8 +313,5 @@ Every required step (`parity`, `oraclelock`, `citations`, `selftest`) is `PASS`.
 `portability` step could not be checked on this host: git cannot check out the pinned upstream's own
 `internal/parser/testdata/data-version-corpus/...` path on Windows (the platform's path length), so the
 step reports `INCOMPLETE` with that reason and the verdict discloses it rather than claiming a full pass.
-An earlier gate run on this host met a stale portability cache at another revision and disclosed the same
-class of skip (`SKIP portability`); pointing the cache at a fresh directory is what produced the
-checkout-limit reason recorded here. This §6 block is the only edit after that gate run; it changes no
-file the gate's steps read for correctness (the two evidence-reading selftest cases were re-run against
-it and pass).
+This §6 block is the only edit after that gate run; it changes no file the gate's steps read for
+correctness (the evidence-reading and transcript-claim selftest cases were re-run against it and pass).
