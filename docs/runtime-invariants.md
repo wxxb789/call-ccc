@@ -141,7 +141,7 @@ Every target writer reads message text through `dialogueOf`.
   downstream layer may upgrade it or infer origin from ID shape/suffix. Non-surfaced records
   (superseded retry siblings, merged chunks, trimmed prefixes, pre-projection collisions) are a
   declared limit (`docs/goals/archive/0009b-source-binding.md`). Uncharacterized providers remain
-  `unestablished` until their own route increments (`0018`–`0021`); adding per-dialect inference in
+  `unestablished` until their own route increments (`0019`–`0021`); adding per-dialect inference in
   the binding is an abstraction-boundary failure.
 - **Unflagged writer lowering**: the legacy line-walk used by unflagged writers remains separate
   writer lowering for D1 baseline compatibility; the binding must not read it and no structure may
@@ -151,9 +151,10 @@ Every target writer reads message text through `dialogueOf`.
   unlinked results and empty planned records are explicitly omitted and counted, and result-before-call
   ordering is refused (`ErrUnrepresentableOrder`). Each occurrence carries one typed triple
   (established / required / planned).
-- **Codex lowering & acceptance (`0009d`)**: the flags are performed **only** on the reference pair
-  (Claude Code → Codex) and only over the characterized transcript read; an archive projection or any
-  other provider is refused by name, because the closure's facts exist only for that read. The Codex
+- **Codex lowering & acceptance (`0009d`)**: the flags are performed on the reference pair (Claude Code
+  → Codex; and, from `0018`, on Claude Code → Pi below) and only over the characterized transcript
+  read; an archive projection or any other provider is refused by name, because the closure's facts
+  exist only for that read. The Codex
   route's `ConvertSelected` lowers the closure's `closedRecord`s and `closedUnit`s directly (never a
   second selector pass or conversion): only carried records are written, a record's **established**
   off-line membership is refused while unestablished membership is not reconstructed from the unflagged
@@ -165,10 +166,29 @@ Every target writer reads message text through `dialogueOf`.
   misattributed item is refused independently of the writer's labels. The conversion report carries the
   selection's classes and one `record_dispositions` row per source record (position, ordinal,
   requirement, plan, disposition, item count, narrowed categories); the structural read-back verifies
-  the installed file against the written items and, only then, the plan (`structure.selection`). The strict arm is the selector's, unchanged; the other three target
-  routes arrive with goals `0018`–`0021`.
-- **Scope**: goal 0009's reference route is Claude Code → Codex; Pi, OMP, OpenCode, and Codex-as-source
-  are separate later increments.
+  the installed file against the written items and, only then, the plan (`structure.selection`). The strict arm is the selector's, unchanged.
+- **Pi lowering (`0018`)**: the flags are performed on Claude Code → Pi beside the reference pair and only
+  over the same characterized transcript read. `ConvertSelectedToPiSession` walks the read's records in
+  order (the records the selection omits register their place and write nothing), so each delivered entry
+  hangs off the source's own parent through the records the conversion did write — the place the
+  unflagged writer gives an omitted record — and never off the entry before it on the reduced stream.
+  Only a unit's linked result is written and the archive's derived summary is not, so a call whose
+  progress event the selection omitted stays counted outstanding instead of being published as a
+  completed outcome. A delivered compaction boundary publishes the boundary alone and counts the calls
+  and planned results it accounts for (`compaction_record_tool_evidence`), repeated in the record's
+  disposition row; a closed unit with one side on the boundary and the other outside it refuses. After
+  every delivered record the writer checks that each recorded call and each planned result was written
+  or counted and that at least one item was placed, refusing the whole selection by name otherwise; every
+  item is checked against the closure's own records and units, and the structural read-back derives the
+  same plan check from the installed file. The entry written last is asked of the seam's membership
+  answer, so a read establishing it off the source's line refuses (`ErrUnrepresentableLeaf`) and the
+  unflagged line walk is never consulted on this path. Every delivered record is also asked of the tree
+  the writer built: an entry that does not sit on the chain from the last written entry through
+  `Entry.Parent`, with no stated source line for its place, refuses the same way (`ErrUnrepresentableLeaf`)
+  — a linear-parse read may be a projection whose ancestry places the record on a branch the reduced
+  stream does not hold.
+- **Scope**: goal 0009's reference route is Claude Code → Codex, and goal 0018 carries the same flags to
+  Claude Code → Pi; OMP, OpenCode, and Codex-as-source are separate later increments (`0019`–`0021`).
 
 ## Contractive Review Bound
 

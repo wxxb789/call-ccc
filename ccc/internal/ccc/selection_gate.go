@@ -7,10 +7,11 @@ import (
 )
 
 // ErrSelectionUnsupported reports a selection request this build does not perform on the invocation's
-// pair or read. Selection is performed on the reference pair (Claude Code → Codex) from goal 0009d; the
-// other three target routes arrive with goals 0018–0021, and a read that is not the characterized
-// Claude Code transcript (an archive projection, another provider) is not selected either, because the
-// closure's own answers only exist for that read.
+// pair or read. Selection is performed on the routes the route table gives a lowering: the reference
+// pair (Claude Code → Codex) from goal 0009d and its Pi fan-out from goal 0018. The remaining target
+// routes arrive with goals 0019–0021, and a read that is not the characterized Claude Code transcript
+// (an archive projection, another provider) is not selected either, because the closure's own answers
+// only exist for that read.
 var ErrSelectionUnsupported = errors.New("selection is not performed on this pair by this build")
 
 // ErrSelectionSourceUnsupported reports a selection request over a read the closure does not establish:
@@ -45,11 +46,11 @@ func CheckSelectionRequest(opts ContinueOptions) error {
 		return err
 	}
 	supplied := selectionFlags(opts)
-	if !referencePair(route, opts.Ref) {
+	if !selectionPair(route, opts.Ref) {
 		return fmt.Errorf("%w: %s is refused on this pair (this run reads %q and writes %q). Selection "+
-			"is performed on the reference pair (%s) from goal 0009d; the other three target routes "+
-			"arrive with goals 0018–0021", ErrSelectionUnsupported, supplied, opts.Ref.Provider,
-			route.Name, referencePairName())
+			"is performed on the pairs with a lowering (%s); the remaining target routes arrive with "+
+			"goals 0019–0021", ErrSelectionUnsupported, supplied, opts.Ref.Provider,
+			route.Name, strings.Join(selectionPairNames(), " and "))
 	}
 	if opts.Selection == nil {
 		return fmt.Errorf("%w: %s is refused without a specification: --strict-selection is the strict "+
@@ -78,21 +79,25 @@ func selectionFlags(opts ContinueOptions) string {
 	return strings.Join(supplied, " and ")
 }
 
-// referencePair reports whether one invocation is the pair the route table designates as the reference
-// pair: the route completes that pair, and the source it reads is the designated source.
-func referencePair(route targetRoute, ref Ref) bool {
-	return route.ReferenceSource != "" &&
-		strings.EqualFold(strings.TrimSpace(ref.Provider), route.ReferenceSource)
+// selectionPair reports whether one invocation is a pair the route table gives a selection lowering: the
+// route sets one, and the source it reads is the source that lowering is established for.
+func selectionPair(route targetRoute, ref Ref) bool {
+	return route.ConvertSelected != nil && route.SelectionSource != "" &&
+		strings.EqualFold(strings.TrimSpace(ref.Provider), route.SelectionSource)
 }
 
-// referencePairName spells the reference pair the way a caller reads it, from the Codex route's own
-// designation rather than a second copy of the two labels.
-func referencePairName() string {
-	route, err := targetRouteFor(TargetCodex)
-	if err != nil || route.ReferenceSource == "" {
-		return fmt.Sprintf("%s:… --to %s", claudeCodeProvider, TargetCodex)
+// selectionPairNames spells the pairs that perform a selection the way a caller reads them, from the
+// route table's own answers rather than a second copy of the labels.
+func selectionPairNames() []string {
+	var pairs []string
+	for _, name := range Targets() {
+		route, err := targetRouteFor(name)
+		if err != nil || route.ConvertSelected == nil || route.SelectionSource == "" {
+			continue
+		}
+		pairs = append(pairs, fmt.Sprintf("%s:… --to %s", route.SelectionSource, route.Name))
 	}
-	return fmt.Sprintf("%s:… --to %s", route.ReferenceSource, route.Name)
+	return pairs
 }
 
 // selectionRequested answers whether the invocation asked for a selection at all: the presence of either

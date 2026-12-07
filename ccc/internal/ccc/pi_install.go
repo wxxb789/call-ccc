@@ -56,13 +56,18 @@ func InstallPiSession(session PiSession, home string) (string, string, error) {
 func VerifyPiSessionStructure(
 	ctx context.Context, sessionsDir string, session PiSession, cfg config.Config,
 ) (StructureVerification, error) {
-	return verifyStructure(ctx, sessionsDir, parser.AgentPi, structureMethodPi,
+	verification, err := verifyStructure(ctx, sessionsDir, parser.AgentPi, structureMethodPi,
 		structureReaderPi, structureReaderPi,
 		filepath.Join(sessionsDir, session.Directory, session.FileName),
 		os.ReadFile,
 		func(readBack Conversation, installed []byte) roundTripComparison {
 			return comparePiRoundTrip(session, readBack, installed)
 		}, cfg)
+	if err != nil {
+		return verification, err
+	}
+	applySelectionPlanCheck(&verification, session.Items, session.Dispositions)
+	return verification, nil
 }
 
 // comparePiRoundTrip names every way the file's read-back differs from the target document, through the

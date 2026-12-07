@@ -235,9 +235,10 @@ type ContinueOptions struct {
 
 	// Selection and StrictSelection carry the `--select`/`--strict-selection` request: a non-nil field is
 	// the flag's presence, whatever value it holds (an empty or false spelling is still the caller
-	// asking). This build performs no selection and refuses every request by name before anything is
-	// read (selection_gate.go); the capability arrives with goal 0009d. Both fields exist so the refusal
-	// is the core's own and a request handed to the engine cannot be silently ignored.
+	// asking). This build performs the flags on the routes the table gives a lowering (Claude Code →
+	// Codex from goal 0009d, Claude Code → Pi from goal 0018) and refuses every other pair by name before
+	// anything is read (selection_gate.go). Both fields exist so a refusal or an acceptance is the
+	// core's own, and a request handed to the engine cannot be silently ignored.
 	Selection       *string
 	StrictSelection *bool
 
@@ -449,8 +450,7 @@ func convertWithBinding(route targetRoute, conversation Conversation, in targetC
 }
 
 // convertSelected hands one closed selection to the route that accepts the flags. The pair gate has
-// already refused every route without a lowering, and the route table sets it only on the reference
-// target.
+// already refused every route without a lowering, so the route table's entry is the one this reaches.
 func convertSelected(route targetRoute, selection closedSelection, in targetConvertInput) (convertedTarget, error) {
 	return route.ConvertSelected(selection, in)
 }
@@ -552,7 +552,7 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 
 	// The selection is resolved over the read before any target fact is asked or anything is written:
 	// a bad request or a source the closure cannot establish is answered here, and the closure's own
-	// product is what the Codex writer receives (it is never re-derived from a second document walk).
+	// product is what the route's writer receives (it is never re-derived from a second document walk).
 	selection, selectionReport, err := selectRequested(conversation, opts)
 	if err != nil {
 		return ContinueResult{}, err

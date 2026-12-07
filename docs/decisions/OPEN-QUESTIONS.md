@@ -3367,3 +3367,50 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   manifest and checker stay as they are.
 - **Settled by:** the gate's own growth policy (a check is a step plus an in-repo knob), the parity precedent,
   and `scripts/tests/test_oracle_lock.py`'s must-fail cases.
+
+## Q-0018-01 — The Pi route accounts for a compaction boundary's tool evidence instead of refusing it
+
+- **Status:** resolved (default taken by the 0018 implement stage, 2026-12-08)
+- **Question:** Pi's compaction entry carries a summary and no call or result, so a delivered compaction
+  boundary record that records tool evidence has nowhere in the format for that evidence. The reference
+  route (0009d) refuses a selected boundary carrying a call; the umbrella plan's negative case (b) asks for
+  it to be *counted*. Which does the Pi route do? No carried reader emits this shape today — the Claude
+  reader lowers a compaction receipt to `CompactionLine`/`Message` records — so the decision is exercised
+  against the route's contract input rather than a harness document.
+- **Options:** (a) refuse the whole selection as Codex does; (b) publish the boundary, count the calls and
+  the planned results it accounts for in the writer's own category, and repeat that category in the
+  record's disposition row; (c) write the evidence as entries after the boundary.
+- **Default taken:** (b). (c) is wrong: an entry after the compaction would present tool evidence as work
+  the session did after compaction, a turn the source never recorded. Between (a) and (b), the Pi writer
+  already names every evidence omission it makes in its own loss vocabulary, and D1 explicitly allows a
+  record to be "lost — with a reason"; counting keeps the boundary's summary (real history) and makes the
+  lost evidence inspectable per record. A closed unit with one side on the boundary and the other outside
+  it still refuses, because publishing one side would split a recorded pair. The reference route keeps its
+  refusal, so neither route's semantics were weakened to share machinery.
+- **Reversal:** make the selected Pi path refuse a boundary carrying calls by deleting the boundary
+  categories and reusing the unit check's refusal; the negative case's red arm would then assert the
+  refusal instead of the count.
+- **Settled by:** `TestPiSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFor` (both arms)
+  and the 0009 umbrella plan's negative case (b).
+
+## Q-0018-02 — A trace-only record refuses on the Pi selection path rather than growing an item kind
+
+- **Status:** resolved (default taken by the 0018 implement stage, 2026-12-08)
+- **Question:** the Pi writer places an assistant record's persisted reasoning trace as a `thinking` block,
+  but the conversion's item ledger (the per-record plan check's input) carries only dialogue, calls,
+  results and compaction boundaries. A selected record whose only evidence is a trace therefore produces
+  an entry and no item. Should the ledger grow a reasoning item kind?
+- **Options:** (a) add `ItemReasoning`, carry it in the ledger, and leave it out of the round-trip
+  comparison (the read-back comparison has no reasoning channel today); (b) refuse a delivered
+  trace-only record by name, as the reference route refuses its reasoning-only shape; (c) emit no item
+  and let the plan check count the record as emitted anyway.
+- **Default taken:** (b). (c) would make the plan check derive an emitted row from nothing, which is the
+  claim `structure.selection` exists to avoid. (a) is sound but needs its own comparison design (the
+  Pi read-back's `Thinking` field is a candidate channel) and belongs to a future increment's bound, not
+  this one's; refusing keeps the accounting exact and names the category
+  (`reasoning_text`), and the route still carries a trace beside any dialogue or tool evidence the record
+  has. The same shape refuses on the reference route, so the two routes agree.
+- **Reversal:** add the item kind plus a read-back reasoning comparison and delete the refusal;
+  `TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence` names the arm that changes.
+- **Settled by:** `TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence`'s reasoning-only arm
+  and the reference route's own reasoning-only refusal (0009d).

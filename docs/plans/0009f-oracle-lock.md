@@ -1,6 +1,6 @@
 # Plan — 0009f — The frozen oracle, mechanically enforced and reproducible
 
-Contract: [`docs/goals/0009f-oracle-lock.md`](../goals/0009f-oracle-lock.md).
+Contract: [`docs/goals/0009f-oracle-lock.md`](../goals/archive/0009f-oracle-lock.md).
 Rationale, the decomposition and the v3 remainder: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).
 

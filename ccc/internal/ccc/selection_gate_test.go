@@ -18,10 +18,12 @@ func (r *countingCoreReads) Read(context.Context, Ref) (Conversation, error) {
 	return Conversation{}, errors.New("a refused selection must not open the source")
 }
 
-// TestTheEngineRefusesSelectionOutsideTheReferencePairBeforeAnythingIsRead pins the pair gate: a
-// selection request on any pair but Claude Code → Codex is answered by name before any read, names both
-// the flags supplied and the routes where the capability is still to arrive, and names no read.
-func TestTheEngineRefusesSelectionOutsideTheReferencePairBeforeAnythingIsRead(t *testing.T) {
+// TestTheEngineRefusesSelectionOutsideTheSelectionPairsBeforeAnythingIsRead pins the pair gate: a
+// selection request on any pair the route table gives no lowering is answered by name before any read,
+// names both the flags supplied and the routes where the capability is still to arrive, and names no
+// read. The accepted pairs are read from the same route table the gate reads, so neither a route gaining
+// a lowering nor one losing it can leave this case passing about the wrong pairs.
+func TestTheEngineRefusesSelectionOutsideTheSelectionPairsBeforeAnythingIsRead(t *testing.T) {
 	spec, strict, empty, strictFalse := "0-", true, "", false
 	arms := []struct {
 		name string
@@ -37,7 +39,11 @@ func TestTheEngineRefusesSelectionOutsideTheReferencePairBeforeAnythingIsRead(t 
 	for _, arm := range arms {
 		for _, ref := range refs {
 			for _, target := range Targets() {
-				if ref.Provider == claudeCodeProvider && target == TargetCodex {
+				route, err := targetRouteFor(target)
+				if err != nil {
+					t.Fatalf("resolving the %s route: %v", target, err)
+				}
+				if selectionPair(route, ref) {
 					continue
 				}
 				t.Run(arm.name+"-"+ref.Provider+"-"+target, func(t *testing.T) {
@@ -60,9 +66,10 @@ func TestTheEngineRefusesSelectionOutsideTheReferencePairBeforeAnythingIsRead(t 
 					if !strings.Contains(err.Error(), ref.Provider) || !strings.Contains(err.Error(), target) {
 						t.Errorf("the refusal for %s→%s does not name the pair: %q", ref.Provider, target, err)
 					}
-					if !strings.Contains(err.Error(), "reference pair") || !strings.Contains(err.Error(), "0018") {
-						t.Errorf("the refusal for %s→%s does not name the reference pair and where the other "+
-							"routes arrive: %q", ref.Provider, target, err)
+					if !strings.Contains(err.Error(), "pairs with a lowering") ||
+						!strings.Contains(err.Error(), "0019") {
+						t.Errorf("the refusal for %s→%s does not name the pairs with a lowering and where "+
+							"the other routes arrive: %q", ref.Provider, target, err)
 					}
 					if reads.calls != 0 {
 						t.Errorf("the refused run read the source %d time(s)", reads.calls)
@@ -145,29 +152,40 @@ func TestTheEngineAnswersABadSelectionOnTheReferencePairBeforeAnythingIsRead(t *
 	}
 }
 
-// TestTheEngineAcceptsAValidSelectionOnTheReferencePair is the control: a well-formed selection on the
-// reference pair passes the gate and reaches the read. The counting reader's own failure is what the run
-// then answers, so the assertion is about the gate and nothing else.
-func TestTheEngineAcceptsAValidSelectionOnTheReferencePair(t *testing.T) {
+// TestTheEngineAcceptsAValidSelectionOnEverySelectionPair is the control: a well-formed selection on a
+// pair the route table gives a lowering passes the gate and reaches the read. The counting reader's own
+// failure is what the run then answers, so the assertion is about the gate and nothing else.
+func TestTheEngineAcceptsAValidSelectionOnEverySelectionPair(t *testing.T) {
 	spec := "0-"
-	reads := &countingCoreReads{}
-	_, err := Continue(context.Background(), ContinueOptions{
-		Ref:          Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
-		Target:       TargetCodex,
-		Selection:    &spec,
-		Reader:       reads,
-		Config:       fixtureConfig(t),
-		TargetHome:   t.TempDir(),
-		TargetBinary: missingTargetBinary,
-	})
-	if err == nil {
-		t.Fatal("the counting reader answered a run and the engine returned no error")
-	}
-	if IsSelectionRefusal(err) {
-		t.Fatalf("a valid reference-pair selection was refused by the gate: %v", err)
-	}
-	if reads.calls != 1 {
-		t.Errorf("the accepted selection read the source %d time(s), want 1", reads.calls)
+	for _, target := range Targets() {
+		route, err := targetRouteFor(target)
+		if err != nil {
+			t.Fatalf("resolving the %s route: %v", target, err)
+		}
+		if route.ConvertSelected == nil {
+			continue
+		}
+		t.Run(target, func(t *testing.T) {
+			reads := &countingCoreReads{}
+			_, err := Continue(context.Background(), ContinueOptions{
+				Ref:          Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
+				Target:       target,
+				Selection:    &spec,
+				Reader:       reads,
+				Config:       fixtureConfig(t),
+				TargetHome:   t.TempDir(),
+				TargetBinary: missingTargetBinary,
+			})
+			if err == nil {
+				t.Fatal("the counting reader answered a run and the engine returned no error")
+			}
+			if IsSelectionRefusal(err) {
+				t.Fatalf("a valid %s selection was refused by the gate: %v", target, err)
+			}
+			if reads.calls != 1 {
+				t.Errorf("the accepted selection read the source %d time(s), want 1", reads.calls)
+			}
+		})
 	}
 }
 
@@ -219,27 +237,26 @@ func TestSelectionRefusalsPrecedeVerificationOptionErrors(t *testing.T) {
 	}
 }
 
-// TestTheRouteTablePinsTheReferencePair designates the reference pair once, where the acceptances and
-// refusals read it: the Codex route carries the Claude source label as its reference, every other route
-// carries none, and only the Codex route has a selection lowering.
-func TestTheRouteTablePinsTheReferencePair(t *testing.T) {
+// TestTheRouteTablePinsTheSelectionPairs designates the selection pairs once, where the acceptances and
+// refusals read them: the Codex route (goal 0009d) and the Pi route (goal 0018) carry the Claude source
+// label, every other route carries none, and a route carries a selection lowering exactly when it names
+// that source.
+func TestTheRouteTablePinsTheSelectionPairs(t *testing.T) {
 	for _, target := range Targets() {
 		route, err := targetRouteFor(target)
 		if err != nil {
 			t.Fatalf("resolving the %s route: %v", target, err)
 		}
 		want := ""
-		if target == TargetCodex {
+		if target == TargetCodex || target == TargetPi {
 			want = claudeCodeProvider
 		}
-		if route.ReferenceSource != want {
-			t.Errorf("the %s route's reference source = %q, want %q", target, route.ReferenceSource, want)
+		if route.SelectionSource != want {
+			t.Errorf("the %s route's selection source = %q, want %q", target, route.SelectionSource, want)
 		}
-		if target == TargetCodex && route.ConvertSelected == nil {
-			t.Errorf("the Codex route has no selection lowering")
-		}
-		if target != TargetCodex && route.ConvertSelected != nil {
-			t.Errorf("the %s route has a selection lowering before its own increment", target)
+		if (route.ConvertSelected != nil) != (want != "") {
+			t.Errorf("the %s route has a selection lowering = %t while its selection source is %q",
+				target, route.ConvertSelected != nil, want)
 		}
 	}
 }

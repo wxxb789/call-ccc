@@ -222,6 +222,10 @@ type sourceRecordOrigin struct {
 // *final* entry written for it, which is what keeps the tool result on the walk the target's loader
 // makes.
 type sourceTree struct {
+	// truncatedPrefix marks a selected conversion whose first record the selection omits: the retained
+	// stream starts at the source's own order cut at its start, so a relation to a record the read holds
+	// but the write did not reach, with no entry yet written, is a truncation rather than an invention.
+	truncatedPrefix bool
 	// sourceRecordParents is every source record the document holds, keyed by its own identity: the
 	// record it hangs off, as the read answered it. It is filled for the records the target writes and
 	// for the ones it leaves out, so an entry whose own parent has no entry of its own can still be
@@ -431,6 +435,15 @@ func (t *sourceTree) parentFor(parent string) *string {
 	}
 	if id, ok := t.writtenAncestor(parent); ok {
 		return &id
+	}
+	if _, held := t.sourceRecordParents[parent]; held && t.priorEntry() == nil && t.truncatedPrefix {
+		// The named record is one of the read's own that this conversion did not write, and no entry
+		// stands before this one: the retained stream starts here, which is the source's own order
+		// truncated at its start rather than a parent this conversion invented. Only a selected
+		// conversion whose first record the selection omits sets truncatedPrefix; the unflagged writer
+		// walks its whole read from the first record, so the same relation there is one it could not
+		// place and is counted (a read that records a cycle at its start is the pinned case).
+		return nil
 	}
 	t.unresolved++
 	return t.priorEntry()

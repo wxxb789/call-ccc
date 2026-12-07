@@ -259,7 +259,7 @@ func TestSelectionStructureTurnsRedWhenThePlanAndTheArtifactDisagree(t *testing.
 	mutated := rollout
 	mutated.Dispositions = append([]SelectionDisposition(nil), rollout.Dispositions...)
 	mutated.Dispositions[0].Planned = "omit"
-	plan, mismatched := selectionMatchesDispositions(mutated)
+	plan, mismatched := selectionPlanCheck(mutated.Items, mutated.Dispositions)
 	if len(mismatched) == 0 {
 		t.Fatalf("the mutated plan matched every row: %+v", plan)
 	}
@@ -379,6 +379,33 @@ func TestCodexSelectedConversionRefusesAnEmptySelection(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "empty session") {
 		t.Errorf("the refusal does not say why nothing is installed: %q", err)
+	}
+}
+
+// TestCodexSelectedConversionCanonicalisesOneArgumentObject guards the check's spelling rule: the Codex
+// writer holds the record's own bytes for an argument object while this route's Pi sibling compacts it,
+// so a faithful record whose JSON carries insignificant whitespace must be accepted on both routes
+// rather than refused for a spelling difference.
+func TestCodexSelectedConversionCanonicalisesOneArgumentObject(t *testing.T) {
+	conversation := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "assistant", Dialogue: "the call", DialogueProjected: true,
+				ToolCalls: []ToolCall{{ToolUseID: "call_1", Name: "Read",
+					InputJSON: `{ "file_path": "a" }`}}},
+		},
+	}
+	selection, _, err := selectFrom(conversation, "0", false)
+	if err != nil {
+		t.Fatalf("selecting the call record: %v", err)
+	}
+	rollout, err := ConvertSelectedToCodexRollout(selection, CodexTargetOptions{CLIVersion: "9.9.9"})
+	if err != nil {
+		t.Fatalf("lowering a faithful record whose argument object carries whitespace: %v", err)
+	}
+	if rollout.Carried.ToolCalls != 1 {
+		t.Errorf("carried = %+v, want the recorded call", rollout.Carried)
 	}
 }
 

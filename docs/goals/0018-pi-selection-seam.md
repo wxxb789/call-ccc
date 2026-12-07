@@ -1,7 +1,10 @@
 # 0018 — Fan the selection seam out to Pi
 
-**Status:** Ready 2026-11-20 (owner decision: one route per increment).
-**Prerequisite:** [0009 — Select which recorded context crosses a harness boundary](0009-selective-context.md).
+**Status:** **Implemented on `feat/0018-pi-selection-seam`; awaiting operator acceptance.** Ready
+2026-11-20 (owner decision: one route per increment).
+**Prerequisite:** [0009d — Codex lowering and native acceptance](archive/0009d-codex-lowering.md) (the
+reference-route lowering this increment fans out) and [0009f — the frozen oracle's lock](archive/0009f-oracle-lock.md)
+(the gate that keeps that oracle frozen while this route is written).
 
 ## Intended advance
 

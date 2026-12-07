@@ -116,7 +116,8 @@ secret corpora). Reports the exact scope and file count.
   `test_gate_transcript_claims.py`), and CI matrix claims (`test_ci_matrix_claim.py`).
 - `CALLCCC_GATE_ROOT` — run `gate.py` against an alternate tree (used by `scripts/tests/`).
 - `scripts/{codex,claude,pi,omp,opencode}-native-check.py`, `scripts/codex-selected-native-check.py`
-  (goal 0009d's selected Codex arm) + `scripts/native_check_common.py` —
+  (goal 0009d's selected Codex arm), `scripts/pi-native-check.py --selection` (goal 0018's selected Pi
+  arm, whose marker expectations are read from Pi's own `get_messages`) + `scripts/native_check_common.py` —
   target-side native verification harnesses (**deliberately not gate steps**; need target binaries
   and optional model access). Missing harnesses exit `2` (`INCOMPLETE`). See
   [`docs/evidence/harness-history.md`](evidence/harness-history.md#detailed-native-check-implementation-notes)
