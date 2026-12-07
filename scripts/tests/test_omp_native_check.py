@@ -1425,6 +1425,11 @@ class SelectedArmNativeViewChecks(unittest.TestCase):
         if self.messages_mode == "empty":
             messages = json.dumps({"type": "response", "command": "get_messages", "success": True,
                                    "data": {"messages": []}})
+        elif self.messages_mode == "failed":
+            messages = json.dumps({"type": "response", "command": "get_messages", "success": False})
+        elif self.messages_mode == "null":
+            messages = json.dumps({"type": "response", "command": "get_messages", "success": True,
+                                   "data": {"messages": None}})
         return subprocess.CompletedProcess(args=[], returncode=0,
                                            stdout=state + "\n" + messages + "\n", stderr="")
 
@@ -1465,6 +1470,23 @@ class SelectedArmNativeViewChecks(unittest.TestCase):
 
     def test_an_empty_get_messages_answer_turns_its_own_case_red(self) -> None:
         self.messages_mode = "empty"
+        states = self.run_loader(excluded=("the kept answer",))
+        self.assertEqual(
+            states.get("the loader's own view holds the selected history (get_messages answered)"),
+            "FAIL", states)
+        self.assertNotIn("the loader's own view omits the excluded history: 'the kept answer'", states)
+
+    def test_a_failed_get_messages_answer_turns_its_own_case_red(self) -> None:
+        self.messages_mode = "failed"
+        states = self.run_loader(markers=("the kept prompt",), excluded=("the kept answer",))
+        self.assertEqual(
+            states.get("the loader's own view holds the selected history (get_messages answered)"),
+            "FAIL", states)
+        self.assertNotIn("the loader's own view omits the excluded history: 'the kept answer'", states)
+        self.assertNotIn("the loader's own view holds the selected history: 'the kept prompt'", states)
+
+    def test_a_null_message_list_is_a_named_failure_not_a_crash(self) -> None:
+        self.messages_mode = "null"
         states = self.run_loader(excluded=("the kept answer",))
         self.assertEqual(
             states.get("the loader's own view holds the selected history (get_messages answered)"),

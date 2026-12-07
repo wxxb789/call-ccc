@@ -1529,7 +1529,7 @@ def _check_omp_loader(omp: str, home: Path, workspace: Path, installed: Path, se
             return
         state = rpc_answer(completed.stdout, "get_state")
         messages = rpc_answer(completed.stdout, "get_messages")
-        built = ((messages or {}).get("data") or {}).get("messages", [])
+        built = ((messages or {}).get("data") or {}).get("messages") or []
         messages_answered = messages is not None and bool(messages.get("success"))
         count = len(built)
         if state is None or not state.get("success"):
@@ -1543,10 +1543,11 @@ def _check_omp_loader(omp: str, home: Path, workspace: Path, installed: Path, se
         # file's walk: the selected arm takes get_state's identity and the get_messages markers below,
         # while the unflagged arm keeps comparing the loader's message count with the roles this script
         # derives from the bytes.
-        counted = count > 0 if selection else data.get("messageCount") == len(file_roles)
         if selection:
+            counted = messages_answered and count > 0
             count_detail = f"get_messages answered {count}"
         else:
+            counted = data.get("messageCount") == len(file_roles)
             count_detail = f"the file's own history holds {len(file_roles)}"
         record("the harness's own loader answers about the installed session",
                data.get("sessionId") == session_id and counted and same_copy,
@@ -1561,14 +1562,15 @@ def _check_omp_loader(omp: str, home: Path, workspace: Path, installed: Path, se
             record("the loader's own view holds the selected history (get_messages answered)",
                    messages_answered and count > 0,
                    f"{count} message(s) in the harness's own list")
-            for marker in markers:
-                record(f"the loader's own view holds the selected history: {marker!r}",
-                       any(marker in text for text in strings),
-                       f"{sum(1 for text in strings if marker in text)} of {len(strings)} string(s)")
-            for marker in excluded:
-                record(f"the loader's own view omits the excluded history: {marker!r}",
-                       not any(marker in text for text in strings),
-                       f"{sum(1 for text in strings if marker in text)} of {len(strings)} string(s)")
+            if messages_answered and count > 0:
+                for marker in markers:
+                    record(f"the loader's own view holds the selected history: {marker!r}",
+                           any(marker in text for text in strings),
+                           f"{sum(1 for text in strings if marker in text)} of {len(strings)} string(s)")
+                for marker in excluded:
+                    record(f"the loader's own view omits the excluded history: {marker!r}",
+                           not any(marker in text for text in strings),
+                           f"{sum(1 for text in strings if marker in text)} of {len(strings)} string(s)")
         else:
             roles = [(message or {}).get("role", "")
                      for message in built]

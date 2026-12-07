@@ -32,11 +32,12 @@ func IsSelectionRefusal(err error) bool {
 
 // CheckSelectionRequest answers the selection request's own refusal for one invocation, before anything
 // is read: the pair, the flags' own combination and the specification's grammar are all answers about the
-// invocation, so a bad request costs no read. Selection is accepted only on the reference pair, and only
-// with --select present; a strict flag without a specification names nothing to select. The grammar is
-// read here as well as by the selector so a malformed specification is answered before a source read and
-// before a verification-option error can mask it (Q-0009b-06). The CLI asks this before it loads a
-// configuration and the core asks it again before it resolves a home or opens anything.
+// invocation, so a bad request costs no read. Selection is accepted only on the pairs the route table
+// gives a lowering, and only with --select present; a strict flag without a specification names nothing
+// to select. The grammar is read here as well as by the selector so a malformed specification is answered
+// before a source read and before a verification-option error can mask it (Q-0009b-06). The CLI asks
+// this before it loads a configuration and the core asks it again before it resolves a home or opens
+// anything.
 func CheckSelectionRequest(opts ContinueOptions) error {
 	if !selectionRequested(opts) {
 		return nil

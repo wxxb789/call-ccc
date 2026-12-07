@@ -54,8 +54,9 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
   provider is the target home's answer named by the file's `model_change` record (never the source's
   label, and never the message-pair fallback `session_binding` keeps for its other job), requires both
   provider claims to see at least one assistant record, requires `get_messages` to answer with messages
-  before the marker/exclusion claims run, and takes `get_state`'s identity from the loader rather than
-  comparing its message count with the role walk the unflagged arm uses.
+  before the marker/exclusion claims run (a failed, empty or null answer records its own failing check and
+  runs neither claim), and takes `get_state`'s identity from the loader rather than comparing its message
+  count with the role walk the unflagged arm uses.
 - **Tests** — `ccc/internal/ccc/omp_selection_test.go` (new), the pair-gate matrix and route-table case,
   the CLI selection matrices and report cases over three pairs, and the OMP native check's report, native
   and argument cases (`scripts/tests/test_omp_native_check.py`).
@@ -274,7 +275,7 @@ here as the host's condition rather than hidden. A first run against the host ho
 binding) failed the load and the pair checks exactly as that policy predicts (`SessionModelRestoreError:
 Could not restore model unde…`, 8 checks failed); the recorded run is the one with the model role the
 harness named for itself. The selected arm's own suite
-(`python -m unittest scripts.tests.test_omp_native_check scripts.tests.test_pi_native_check`) ran 109
+(`python -m unittest scripts.tests.test_omp_native_check scripts.tests.test_pi_native_check`) ran 111
 cases with no failure, the gate's `selftest` step re-runs them.
 
 ## 5. Mutations that turn these arms red
