@@ -2,7 +2,8 @@
 """call/ccc project gate — one command, real exit codes, no network for its required steps (the
 disclosed ``portability`` step fetches the pin).
 
-Steps, in order: gofmt, build, vet, test, portability, selftest, parity, citations, secrets.
+Steps, in order: gofmt, build, vet, test, portability, selftest, parity, oraclelock, citations,
+secrets.
 Exit 0 only when every step that RAN passed. A step that could not run prints
 SKIP/BOUNDARY with its reason, a step whose hook is not in the tree prints N/A,
 and none of the three is counted as a pass: the verdict line names every one of
@@ -63,8 +64,8 @@ from upstream_manifest import (  # noqa: E402  (path set up above)
 
 ROOT = Path(os.environ.get("CALLCCC_GATE_ROOT") or Path(__file__).resolve().parent.parent).resolve()
 PASS, FAIL, SKIP, BOUNDARY, NA = "PASS", "FAIL", "SKIP", "BOUNDARY", "N/A"
-KNOWN_STEPS = ("gofmt", "build", "vet", "test", "portability", "selftest", "parity", "citations",
-               "secrets")
+KNOWN_STEPS = ("gofmt", "build", "vet", "test", "portability", "selftest", "parity", "oraclelock",
+               "citations", "secrets")
 
 #: How many characters of ``*.go`` paths one ``gofmt`` invocation may carry. Windows caps a process
 #: command line at 32 767 characters, and the carried tree's file list is far past that, so the step
@@ -336,6 +337,24 @@ def step_parity() -> tuple[str, str]:
     return PASS, tail(proc.stdout, 800).replace("\n", " | ") or "rc=0"
 
 
+def step_oraclelock() -> tuple[str, str]:
+    """The frozen 0009a oracle's bytes, re-derived from the lock committed beside them.
+
+    ``scripts/oracle-lock.py`` answers with one verdict line and a receipt per moved path; a
+    non-zero exit is a failure of this required step, so a tree whose frozen test or expectation
+    moved cannot pass -- see the script's docstring for what the lock does and does not make
+    impossible.
+    """
+    script = ROOT / "scripts" / "oracle-lock.py"
+    if not script.exists():
+        return NA, "no scripts/oracle-lock.py in this tree yet"
+    proc = run([sys.executable, str(script)], timeout=120)
+    text = (proc.stdout or "") + (proc.stderr or "")
+    if proc.returncode != 0:
+        return FAIL, f"oracle-lock.py -> rc={proc.returncode}\n{tail(text, 2000)}"
+    return PASS, tail(proc.stdout, 800).replace("\n", " | ") or "rc=0"
+
+
 def step_citations() -> tuple[str, str]:
     """The obligation manifests: every cited test runs and passes.
 
@@ -511,6 +530,7 @@ def build_steps() -> list[tuple[str, str, str]]:
     steps.append(("portability", *step_portability()))
     steps.append(("selftest", *step_selftest()))
     steps.append(("parity", *step_parity()))
+    steps.append(("oraclelock", *step_oraclelock()))
     steps.append(("citations", *step_citations()))
     steps.append(("secrets", *step_secrets()))
     return steps

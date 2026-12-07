@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""The frozen 0009a oracle's lock: a moved byte is refused, and the gate says so.
+
+Goal 0009f makes 0009a's freeze mechanical. These cases read the shipped lock the way the gate does --
+`scripts/oracle-lock.py --root <tree>` -- against a copy of the frozen paths, and mutate one shape at
+a time: one byte of the artifact, one line of the frozen test, one added file inside the frozen
+directory, and the manifest removed. Each must answer FAIL and print a receipt naming what moved; the
+unmutated copy must answer PASS. The last two cases run the shipped gate over those copies, so the
+step's wiring is exercised and not only the checker's.
+
+The copies are built by hand rather than with a copy of the repository, so no case needs git, a Go
+module or an installed tool: the gate's other steps are the disclosed SKIP/NA answers a throw-away tree
+gives them, and the two verdict cases drive the shipped gate in-process with only its gofmt step stubbed
+(the subject is the lock, and a tree holding the frozen `*.go` file would otherwise need a Go toolchain
+the suite's empty-`PATH` child cannot have).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+CHECKER = ROOT / "scripts" / "oracle-lock.py"
+GATE = ROOT / "scripts" / "gate.py"
+
+FROZEN_FILE = "ccc/internal/ccc/oracle_test.go"
+FROZEN_DIR = "ccc/internal/ccc/testdata/oracle"
+ARTIFACT = FROZEN_DIR + "/artifact.jsonl"
+
+
+class Tree:
+    """One throw-away copy of the frozen paths, the checker and the lock."""
+
+    def __init__(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="oracle-lock-"))
+
+    def close(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def copy(self, relative: str) -> None:
+        target = self.root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / relative, target)
+
+    def build(self, gate: bool, mutate: str | None = None) -> Path:
+        self.copy(FROZEN_FILE)
+        for path in sorted((ROOT / FROZEN_DIR).rglob("*")):
+            if path.is_file():
+                self.copy(path.relative_to(ROOT).as_posix())
+        self.copy("scripts/oracle-lock.py")
+        self.copy("scripts/oracle-lock.txt")
+        if gate:
+            (self.root / "scripts" / "gate-required.txt").write_text("oraclelock\n", encoding="utf-8")
+        if mutate == "artifact":
+            artifact = self.root / ARTIFACT
+            data = bytearray(artifact.read_bytes())
+            data[len(data) // 2] ^= 0x01
+            artifact.write_bytes(bytes(data))
+        elif mutate == "test":
+            frozen = self.root / FROZEN_FILE
+            frozen.write_bytes(frozen.read_bytes() + b"\n")
+        elif mutate == "added":
+            (self.root / FROZEN_DIR / "extra.json").write_text("{}\n", encoding="utf-8")
+        elif mutate == "manifest":
+            (self.root / "scripts" / "oracle-lock.txt").unlink()
+        elif mutate is not None:
+            raise ValueError(mutate)
+        return self.root
+
+
+class LockCase(unittest.TestCase):
+    def tree(self, gate: bool = False, mutate: str | None = None) -> Tree:
+        tree = Tree()
+        self.addCleanup(tree.close)
+        tree.build(gate, mutate)
+        return tree
+
+    def run_gate(self, tree: Tree) -> tuple[int, str]:
+        """The shipped gate's own ``main()`` over ``tree``, with only its host-dependent gofmt step stubbed."""
+        with mock.patch.dict(os.environ, {"CALLCCC_GATE_ROOT": str(tree.root)}):
+            spec = importlib.util.spec_from_file_location("gate_under_test", GATE)
+            gate = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(gate)
+            gate.step_gofmt = lambda files: ("PASS", "stubbed: this case's subject is oraclelock")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = gate.main()
+        return rc, out.getvalue()
+
+    def verdict(self, text: str) -> str:
+        lines = [line for line in text.splitlines() if line.startswith("GATE:")]
+        self.assertEqual(len(lines), 1, text)
+        return lines[0]
+
+    def test_the_committed_tree_passes(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, str(CHECKER), "--root", str(ROOT)],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("oracle-lock: PASS", proc.stdout)
+        self.assertIn("4 frozen file(s)", proc.stdout)
+
+    def test_a_mutated_artifact_is_refused_with_a_receipt(self) -> None:
+        tree = self.tree(mutate="artifact")
+        proc = subprocess.run(
+            [sys.executable, str(tree.root / "scripts" / "oracle-lock.py"), "--root", str(tree.root)],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("oracle-lock: FAIL", proc.stdout)
+        self.assertIn(ARTIFACT, proc.stdout)
+        self.assertIn("recorded sha256", proc.stdout)
+        self.assertIn("actual", proc.stdout)
+        self.assertNotIn("oracle-lock: PASS", proc.stdout)
+
+    def test_a_mutated_frozen_test_is_refused(self) -> None:
+        tree = self.tree(mutate="test")
+        proc = subprocess.run(
+            [sys.executable, str(tree.root / "scripts" / "oracle-lock.py"), "--root", str(tree.root)],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("moved: " + FROZEN_FILE, proc.stdout)
+
+    def test_an_added_file_inside_the_frozen_directory_is_refused(self) -> None:
+        tree = self.tree(mutate="added")
+        proc = subprocess.run(
+            [sys.executable, str(tree.root / "scripts" / "oracle-lock.py"), "--root", str(tree.root)],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("uncovered: " + FROZEN_DIR + "/extra.json", proc.stdout)
+
+    def test_a_missing_manifest_is_a_failure_not_a_pass(self) -> None:
+        tree = self.tree(mutate="manifest")
+        proc = subprocess.run(
+            [sys.executable, str(tree.root / "scripts" / "oracle-lock.py"), "--root", str(tree.root)],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("oracle-lock: FAIL", proc.stdout)
+        self.assertIn("oracle-lock.txt is missing", proc.stdout)
+
+    def test_the_gate_refuses_a_mutated_oracle(self) -> None:
+        tree = self.tree(gate=True, mutate="artifact")
+        rc, text = self.run_gate(tree)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(self.verdict(text), "GATE: FAIL — oraclelock", text)
+        self.assertIn("oracle-lock: FAIL", text)
+        self.assertIn(ARTIFACT, text)
+
+    def test_the_gate_passes_over_the_unmutated_copy(self) -> None:
+        tree = self.tree(gate=True)
+        rc, text = self.run_gate(tree)
+        self.assertEqual(rc, 0, text)
+        self.assertTrue(self.verdict(text).startswith("GATE: PASS"), text)
+        statuses = {
+            parts[1]: parts[0]
+            for parts in (line.split() for line in text.splitlines() if line.startswith("  "))
+            if len(parts) > 1
+        }
+        self.assertEqual(statuses.get("oraclelock"), "PASS", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

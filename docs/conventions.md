@@ -43,12 +43,16 @@ internal/ccc/parity the canonical dump and the oracle a pristine checkout runs t
 internal/ccc/opencodefixture  the store a test builds when it needs one the inherited OpenCode reader
                     can open (a fixture, not a writer of this build's: OpenCode sessions exist only
                     inside the harness's own SQLite store)
+internal/ccc/oraclegen  the frozen Codex conversion oracle's only producer (goal 0009a/0009f); it
+                    writes into an explicit -root and refuses an existing baseline
 internal/ccc/testdata/fixtures  committed native-shaped sessions, written by internal/ccc/fixturegen
                     (fixtures/opencode/ holds the harness's own export document for one session, the
                     source direction's fixture: that provider's session is a row in a store only the
                     harness writes)
 internal/ccc/testdata/growth    committed fragments a run appends to a *copy* of one fixture, so one
                     source session grows; the same generator writes and pins them
+internal/ccc/testdata/oracle    the frozen 0009a container fact (conversation, artifact, receipt);
+                    read-only for goal 0009 and held byte-identical by scripts/oracle-lock.txt
 docs/core-design/   the long-lived product and engineering boundaries
 docs/goals/         numbered outcome contracts (archive/ once accepted)
 docs/plans/         one plan per increment, written before its implementation

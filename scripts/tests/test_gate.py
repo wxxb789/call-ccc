@@ -294,8 +294,8 @@ class GateCase(GateTree, unittest.TestCase):
     def test_unrequired_steps_that_cannot_run_are_disclosed_not_failed(self) -> None:
         """Every non-PASS status, SKIP and N/A alike, is named in the verdict line.
 
-        A tree with no Go sources, no tests and neither hook reaches SKIP on six
-        steps and N/A on the two whose scripts are absent. This is therefore the
+        A tree with no Go sources, no tests and none of the three hooks reaches SKIP
+        on six steps and N/A on the three whose scripts are absent. This is therefore the
         case that makes a verdict naming only one of those two statuses fail:
         dropping SKIP from the partial selection, naming only the first such
         step, or hiding the whole line behind a plain ``GATE: PASS`` changes
@@ -311,14 +311,15 @@ class GateCase(GateTree, unittest.TestCase):
             ("portability", "N/A"),
             ("selftest", "SKIP"),
             ("parity", "N/A"),
+            ("oraclelock", "N/A"),
             ("citations", "N/A"),
             ("secrets", "SKIP"),
         ):
             self.assertEqual(self.step_line(proc.stdout, step)[0], status, proc.stdout)
         self.assertEqual(
             self.partial_steps(proc.stdout),
-            ["gofmt", "build", "vet", "test", "portability", "selftest", "parity", "citations",
-             "secrets"],
+            ["gofmt", "build", "vet", "test", "portability", "selftest", "parity", "oraclelock",
+             "citations", "secrets"],
             proc.stdout,
         )
 
@@ -340,8 +341,8 @@ class GateCase(GateTree, unittest.TestCase):
         ]
         self.assertEqual(
             names,
-            ["gofmt", "build", "vet", "test", "portability", "selftest", "parity", "citations",
-             "secrets"],
+            ["gofmt", "build", "vet", "test", "portability", "selftest", "parity", "oraclelock",
+             "citations", "secrets"],
             proc.stdout,
         )
         gate = load_shipped_gate()
@@ -427,6 +428,15 @@ class GateCase(GateTree, unittest.TestCase):
         proc = self.gate()
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("upstream-parity.py -> rc=1", proc.stdout)
+        self.assertNotIn("GATE: PASS", proc.stdout)
+
+    def test_oraclelock_hook_that_fails_fails_the_gate(self) -> None:
+        """The frozen oracle's lock is required: a checker that refuses cannot be a partial pass."""
+        self.write("scripts/oracle-lock.py", "import sys\n\nsys.exit(1)\n")
+        self.write("scripts/gate-required.txt", "oraclelock\n")
+        proc = self.gate()
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("oracle-lock.py -> rc=1", proc.stdout)
         self.assertNotIn("GATE: PASS", proc.stdout)
 
     def test_portability_that_could_not_run_is_a_disclosed_skip(self) -> None:
@@ -544,7 +554,8 @@ class GateProbeCase(GateTree, unittest.TestCase):
         self.assertEqual(self.step_line(text, "gofmt")[0], "PASS", text)
         self.assertEqual(
             self.partial_steps(text),
-            ["build", "vet", "test", "portability", "selftest", "parity", "citations", "secrets"],
+            ["build", "vet", "test", "portability", "selftest", "parity", "oraclelock", "citations",
+             "secrets"],
             text,
         )
         # The portability step is N/A here for its own reason: this throw-away tree has no
