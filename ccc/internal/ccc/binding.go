@@ -161,9 +161,8 @@ type boundSource interface {
 // the writer's line lowering (route_shared.go's unflaggedLoweredLine) is not consulted here.
 func keepAll(conversation Conversation) sourceBinding {
 	binding := sourceBinding{
-		document: frozenConversation(conversation),
-		characterized: conversation.Fidelity.ReadFrom == transcriptRead &&
-			strings.EqualFold(strings.TrimSpace(conversation.Source.Provider), claudeCodeProvider),
+		document:      frozenConversation(conversation),
+		characterized: characterizedRead(conversation),
 	}
 	binding.records = make([]boundRecord, 0, len(binding.document.Messages))
 	for index, message := range binding.document.Messages {
@@ -221,6 +220,14 @@ func keepAll(conversation Conversation) sourceBinding {
 		}
 	}
 	return binding
+}
+
+// characterizedRead reports whether one document is the read this build's binding establishes facts
+// for: the characterized source, read from its own transcript rather than from an archive projection.
+// Both the keep-all pass and the selection acceptance ask this one question, so the two cannot drift.
+func characterizedRead(conversation Conversation) bool {
+	return conversation.Fidelity.ReadFrom == transcriptRead &&
+		strings.EqualFold(strings.TrimSpace(conversation.Source.Provider), claudeCodeProvider)
 }
 
 // attributedIdentity answers the occurrence identity one record names, and whether the read attributes

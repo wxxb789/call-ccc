@@ -13,8 +13,12 @@ and the active goal remain the higher-order contract.
 - Native verification needs the target harness installed (and model access for a real turn), so it is
   **not** a gate step. Re-runnable scripts live in `scripts/`: `codex-native-check.py`,
   `claude-native-check.py`, `pi-native-check.py`, `omp-native-check.py`, and
-  `opencode-native-check.py` (directions `claude-to-opencode` and `opencode-to-codex`). Missing
-  harnesses exit `2` (`RESULT: INCOMPLETE` on Pi/OMP/OpenCode; stderr reason on Codex/Claude).
+  `opencode-native-check.py` (directions `claude-to-opencode` and `opencode-to-codex`). Goal 0009d adds
+  `codex-selected-native-check.py`, the selected arm beside the unflagged Codex check: it converts with
+  `--select`, drives Codex's own app server, and asserts the selected markers are in the harness's view
+  and the excluded marker is not; it reuses the unflagged harness's app-server client, configuration
+  seeding and fixture-copy rule rather than growing a second one. Missing harnesses exit `2`
+  (`RESULT: INCOMPLETE` on Pi/OMP/OpenCode; stderr reason on Codex/Claude).
 - Pi and OMP checks drive their harness RPC loader against a **throw-away copy** of the converted
   bytes (a load appends records to the opened session) and read `get_state`/`get_messages` beside an
   unknown-id control arm. The OMP check's scratch data directory carries a run-local placeholder
@@ -146,7 +150,19 @@ Every target writer reads message text through `dialogueOf`.
   construction before any writer sees the stream—carried calls and linked results cross together,
   unlinked results and empty planned records are explicitly omitted and counted, and result-before-call
   ordering is refused (`ErrUnrepresentableOrder`). Each occurrence carries one typed triple
-  (established / required / planned). `--select`/`--strict-selection` remain refused until `0009d`.
+  (established / required / planned).
+- **Codex lowering & acceptance (`0009d`)**: the flags are performed **only** on the reference pair
+  (Claude Code → Codex) and only over the characterized transcript read; an archive projection or any
+  other provider is refused by name, because the closure's facts exist only for that read. The Codex
+  route's `ConvertSelected` lowers the closure's `closedRecord`s and `closedUnit`s directly (never a
+  second document walk): only carried records are written, only a unit's linked result is written, and a
+  required record that yields no target item, or a unit whose result has no truthfully writable output,
+  refuses the **whole selection** before installation (`ErrUnrepresentableSelection`, naming the ordinal
+  and the writer's own loss category). The conversion report carries the selection's classes and one
+  `record_dispositions` row per source record (position, ordinal, requirement, plan, disposition, item
+  count); the structural read-back verifies the installed file against the written items and then against
+  the plan (`structure.selection`). The strict arm is the selector's, unchanged; the other three target
+  routes arrive with goals `0018`–`0021`.
 - **Scope**: goal 0009's reference route is Claude Code → Codex; Pi, OMP, OpenCode, and Codex-as-source
   are separate later increments.
 

@@ -1,6 +1,6 @@
 # Plan — 0009c — Selection and closure, pure and offline
 
-Contract: [`docs/goals/0009c-selection-closure.md`](../goals/0009c-selection-closure.md).
+Contract: [`docs/goals/archive/0009c-selection-closure.md`](../goals/archive/0009c-selection-closure.md).
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).
 

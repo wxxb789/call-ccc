@@ -57,9 +57,10 @@ docs/evidence/      one evidence record per increment: real commands, exit codes
 docs/upstream.md    the carried AgentsView pin, its declared deviations and the update procedure
 docs/decisions/     append-only record of decisions taken and defaults chosen
 scripts/            harness entry points (gate, knobs, carry importer, parity, comparison,
-                    codex-native-check, claude-native-check, pi-native-check, omp-native-check and
-                    opencode-native-check, whose two directions are 0007's claude-to-opencode and 0008's
-                    opencode-to-codex: the native verifications, deliberately not gate steps)
+                    codex-native-check, codex-selected-native-check (0009d's selected arm),
+                    claude-native-check, pi-native-check, omp-native-check and opencode-native-check,
+                    whose two directions are 0007's claude-to-opencode and 0008's opencode-to-codex: the
+                    native verifications, deliberately not gate steps)
 ```
 
 Inherited AgentsView packages keep their upstream paths and stay where upstream put them. The carry is

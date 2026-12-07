@@ -6,24 +6,32 @@ import (
 	"strings"
 )
 
-// ErrSelectionUnsupported reports a selection request handed to this build. No pair accepts one yet:
-// the selection capability arrives with goal 0009d (selection and closure), whose own Bounds state that
-// the flags are exposed at that increment, so this build accepts nothing and filters nothing.
-var ErrSelectionUnsupported = errors.New("selection is not performed by this build")
+// ErrSelectionUnsupported reports a selection request this build does not perform on the invocation's
+// pair or read. Selection is performed on the reference pair (Claude Code → Codex) from goal 0009d; the
+// other three target routes arrive with goals 0018–0021, and a read that is not the characterized
+// Claude Code transcript (an archive projection, another provider) is not selected either, because the
+// closure's own answers only exist for that read.
+var ErrSelectionUnsupported = errors.New("selection is not performed on this pair by this build")
 
 // IsSelectionRefusal reports whether a run failed because of the selection flags on its invocation. The
 // CLI answers these with the usage exit code, because the caller's next move is a different command line
-// -- exactly as for a malformed option.
+// -- exactly as for a malformed option. A selection the route cannot lower truthfully is not one of
+// these: the command line was valid and the source's own shape is what the conversion refuses, so that
+// refusal is a failed conversion rather than a usage error.
 func IsSelectionRefusal(err error) bool {
-	return errors.Is(err, ErrSelectionUnsupported)
+	return errors.Is(err, ErrSelectionUnsupported) ||
+		errors.Is(err, ErrBadSelection) ||
+		errors.Is(err, ErrStrictSelection) ||
+		errors.Is(err, ErrUnrepresentableOrder)
 }
 
 // CheckSelectionRequest answers the selection request's own refusal for one invocation, before anything
-// is read: the flags are refused by name on every pair, including the reference pair. The answer needs
-// only the invocation itself -- the reference's provider label and the route table's reference-pair fact
-// -- so it costs no read; the CLI asks it before it loads a configuration and the core asks it again
-// before it resolves a home or opens anything, so a configuration that cannot be read can never mask the
-// named refusal.
+// is read: the pair, the flags' own combination and the specification's grammar are all answers about the
+// invocation, so a bad request costs no read. Selection is accepted only on the reference pair, and only
+// with --select present; a strict flag without a specification names nothing to select. The grammar is
+// read here as well as by the selector so a malformed specification is answered before a source read and
+// before a verification-option error can mask it (Q-0009b-06). The CLI asks this before it loads a
+// configuration and the core asks it again before it resolves a home or opens anything.
 func CheckSelectionRequest(opts ContinueOptions) error {
 	if !selectionRequested(opts) {
 		return nil
@@ -32,17 +40,30 @@ func CheckSelectionRequest(opts ContinueOptions) error {
 	if err != nil {
 		return err
 	}
-	return selectionRefusal(route, opts.Ref, opts)
+	supplied := selectionFlags(opts)
+	if !referencePair(route, opts.Ref) {
+		return fmt.Errorf("%w: %s is refused on this pair (this run reads %q and writes %q). Selection "+
+			"is performed on the reference pair (%s) from goal 0009d; the other three target routes "+
+			"arrive with goals 0018–0021", ErrSelectionUnsupported, supplied, opts.Ref.Provider,
+			route.Name, referencePairName(route))
+	}
+	if opts.Selection == nil {
+		return fmt.Errorf("%w: %s is refused without a specification: --strict-selection is the strict "+
+			"arm of --select and does not select anything by itself", ErrBadSelection, supplied)
+	}
+	if strings.TrimSpace(*opts.Selection) == "" {
+		return fmt.Errorf("%w: --select is present with an empty specification; %v", ErrBadSelection,
+			emptySelectionRefusal())
+	}
+	if _, err := parseSelectionSpec(strings.TrimSpace(*opts.Selection)); err != nil {
+		return err
+	}
+	return nil
 }
 
-// selectionRefusal refuses a request by name: the flags that were supplied are named in the diagnostic,
-// a presence spelled empty or false included (the flag's presence is the request), and the reference
-// pair's diagnostic says that this build refuses the flags on the reference pair too -- so no reader of
-// the refusal can take the flag for accepted-and-ignored on the one pair the capability is coming to.
-// The two diagnostics are exclusive by construction (`) itself included` names the reference pair; `this
-// run reads` names any other invocation), so a test can tell which branch answered and clearing or
-// moving the route table's designation cannot leave the refusals green.
-func selectionRefusal(route targetRoute, ref Ref, opts ContinueOptions) error {
+// selectionFlags names the flags the caller supplied, for a diagnostic about the request itself. A
+// presence spelled empty or false is named: the flag's presence is the request.
+func selectionFlags(opts ContinueOptions) string {
 	var supplied []string
 	if opts.Selection != nil {
 		supplied = append(supplied, "--select")
@@ -50,18 +71,23 @@ func selectionRefusal(route targetRoute, ref Ref, opts ContinueOptions) error {
 	if opts.StrictSelection != nil {
 		supplied = append(supplied, "--strict-selection")
 	}
-	named := strings.Join(supplied, " and ")
-	reference := fmt.Sprintf("%s:… --to %s", claudeCodeProvider, TargetCodex)
-	if route.ReferenceSource != "" && strings.EqualFold(strings.TrimSpace(ref.Provider), route.ReferenceSource) {
-		return fmt.Errorf("%w: %s is refused by name on every pair in this build, the reference pair (%s) "+
-			"itself included: the selection capability arrives with goal 0009d (selection and closure), "+
-			"whose Bounds expose the flags; this build accepts nothing and filters nothing",
-			ErrSelectionUnsupported, named, reference)
+	return strings.Join(supplied, " and ")
+}
+
+// referencePair reports whether one invocation is the pair the route table designates as the reference
+// pair: the route completes that pair, and the source it reads is the designated source.
+func referencePair(route targetRoute, ref Ref) bool {
+	return route.ReferenceSource != "" &&
+		strings.EqualFold(strings.TrimSpace(ref.Provider), route.ReferenceSource)
+}
+
+// referencePairName spells the reference pair the way a caller reads it, from the route table's own
+// designation rather than a second copy of the two labels.
+func referencePairName(route targetRoute) string {
+	if route.ReferenceSource == "" {
+		return fmt.Sprintf("%s:… --to %s", claudeCodeProvider, TargetCodex)
 	}
-	return fmt.Errorf("%w: %s is refused by name on every pair in this build (this run reads %q and "+
-		"writes %q): the selection capability arrives on the reference pair (%s) with goal 0009d "+
-		"(selection and closure); this build accepts nothing and filters nothing",
-		ErrSelectionUnsupported, named, ref.Provider, route.Name, reference)
+	return fmt.Sprintf("%s:… --to %s", route.ReferenceSource, route.Name)
 }
 
 // selectionRequested answers whether the invocation asked for a selection at all: the presence of either

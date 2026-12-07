@@ -123,6 +123,24 @@ type StructureVerification struct {
 	// conversion did not make; the file's record is what establishes that, so a message the file does not
 	// hold stays a failure.
 	NotReadBackVerbatim int `json:"not_read_back_verbatim,omitempty"`
+	// Selection is the selected conversion's own plan check: what the closure planned for every source
+	// record, what the installed artifact holds for each, and the ordinals where the two disagree. It is
+	// absent for an unflagged conversion, whose plan is its writer's line lowering rather than a
+	// per-record selection.
+	Selection *SelectionStructure `json:"selection,omitempty"`
+}
+
+// SelectionStructure proves a selected artifact matches the disposition table the conversion reported.
+// It is answered only after the round-trip comparison above verified the file holds exactly the items the
+// writer recorded, so a row's item count is evidence about the installed file rather than the writer's
+// claim about itself.
+type SelectionStructure struct {
+	Records     int   `json:"records"`
+	PlannedEmit int   `json:"planned_emit"`
+	PlannedOmit int   `json:"planned_omit"`
+	Emitted     int   `json:"emitted"`
+	Omitted     int   `json:"omitted"`
+	Mismatched  []int `json:"mismatched,omitempty"`
 }
 
 // ReadBackCounts is what the inherited reader made of the target file: the session it found and the
@@ -152,13 +170,71 @@ type ReadBackCounts struct {
 func VerifyCodexRolloutStructure(
 	ctx context.Context, sessionsDir string, rollout CodexRollout, cfg config.Config,
 ) (StructureVerification, error) {
-	return verifyStructure(ctx, sessionsDir, parser.AgentCodex, structureMethodCodex,
+	verification, err := verifyStructure(ctx, sessionsDir, parser.AgentCodex, structureMethodCodex,
 		structureReaderCodex, structureReaderCodex,
 		filepath.Join(sessionsDir, filepath.FromSlash(rollout.Directory), rollout.FileName),
 		os.ReadFile,
 		func(readBack Conversation, installed []byte) roundTripComparison {
 			return compareCodexRoundTrip(rollout, readBack, installed)
 		}, cfg)
+	if err != nil || len(rollout.Dispositions) == 0 {
+		return verification, err
+	}
+	selection, mismatched := selectionMatchesDispositions(rollout)
+	verification.Selection = &selection
+	if len(mismatched) > 0 && verification.State == VerificationStateVerified {
+		verification.State = VerificationStateNotVerified
+		verification.Detail = "the installed session does not match the selection's planned dispositions: " +
+			"the plan and the file disagree at record position(s) " + joinOrdinals(mismatched)
+	}
+	return verification, nil
+}
+
+// selectionMatchesDispositions answers one selected artifact's plan check from the items the writer
+// attributed to each source record position -- ordinals may repeat in a source's own numbering, so the
+// position is what names one record: every row the plan emitted must hold at least one item, and every
+// row it omitted must hold none. The round-trip comparison has already verified those items are what the
+// installed file holds.
+func selectionMatchesDispositions(rollout CodexRollout) (SelectionStructure, []int) {
+	items := make(map[int]int, len(rollout.Dispositions))
+	for _, item := range rollout.Items {
+		items[item.SourcePosition]++
+	}
+	selection := SelectionStructure{Records: len(rollout.Dispositions)}
+	var mismatched []int
+	for _, row := range rollout.Dispositions {
+		switch row.Planned {
+		case "emit":
+			selection.PlannedEmit++
+			if items[row.Position] > 0 {
+				selection.Emitted++
+			} else {
+				mismatched = append(mismatched, row.Position)
+			}
+		case "omit":
+			selection.PlannedOmit++
+			if items[row.Position] == 0 {
+				selection.Omitted++
+			} else {
+				mismatched = append(mismatched, row.Position)
+			}
+		}
+	}
+	return selection, mismatched
+}
+
+// joinOrdinals spells a bounded list of source record positions for a verification detail.
+func joinOrdinals(ordinals []int) string {
+	const limit = 8
+	words := make([]string, 0, limit+1)
+	for index, ordinal := range ordinals {
+		if index == limit {
+			words = append(words, fmt.Sprintf("and %d more", len(ordinals)-limit))
+			break
+		}
+		words = append(words, fmt.Sprintf("%d", ordinal))
+	}
+	return strings.Join(words, ", ")
 }
 
 func readBackCounts(conversation Conversation) ReadBackCounts {

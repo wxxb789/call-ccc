@@ -80,6 +80,13 @@ type TargetItem struct {
 	CallID    string `json:"call_id,omitempty"`
 	ToolName  string `json:"tool_name,omitempty"`
 	InputJSON string `json:"input_json,omitempty"`
+	// SourceOrdinal and SourcePosition name the source record this item was lowered from, for a selected
+	// conversion: the read's own ordinal value and the record's position in the read. They are not
+	// serialized and are zero for the unflagged writer's items, whose comparison never reads them; the
+	// selected conversion's structural check uses the position -- ordinals may repeat in a source's own
+	// numbering -- to prove each planned record contributed the evidence the plan named.
+	SourceOrdinal  int `json:"-"`
+	SourcePosition int `json:"-"`
 }
 
 // CodexRollout is one converted target session, in memory and ready to install. Data is the exact
@@ -96,6 +103,10 @@ type CodexRollout struct {
 	Items      []TargetItem `json:"-"`
 	Carried    Carried      `json:"carried"`
 	Losses     []Loss       `json:"losses"`
+	// Dispositions is the per-record plan a selected conversion followed, one row for every record the
+	// read surfaced. It is nil for the unflagged writer, whose line lowering reports its omissions through
+	// the loss list instead.
+	Dispositions []SelectionDisposition `json:"-"`
 }
 
 // CodexTargetOptions configures one conversion. SessionID and CLIVersion are normally left empty: the
@@ -254,6 +265,20 @@ func convertToCodexTarget(bound boundSource, in targetConvertInput) (convertedTa
 // envelope per record, and the report of what could not be carried. It writes no file; installation is
 // the caller's step (InstallCodexRollout).
 func ConvertToCodexRollout(conv Conversation, opts CodexTargetOptions) (CodexRollout, error) {
+	builder, startedAt, err := newCodexRolloutBuilder(conv, opts)
+	if err != nil {
+		return CodexRollout{}, err
+	}
+	builder.sessionMeta(startedAt)
+	builder.writeConversation(conv)
+	return builder.rollout(startedAt), nil
+}
+
+// newCodexRolloutBuilder answers the builder both conversion entries share: the fresh or explicit
+// identity, the document's own start instant, and one encoder over the buffer every record is written
+// through. The selection entry walks its closed records instead of writeConversation; nothing else about
+// the builder differs, so the two paths cannot drift in the target's own record shapes.
+func newCodexRolloutBuilder(conv Conversation, opts CodexTargetOptions) (*codexRolloutBuilder, time.Time, error) {
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -267,7 +292,7 @@ func ConvertToCodexRollout(conv Conversation, opts CodexTargetOptions) (CodexRol
 	if sessionID == "" {
 		generated, err := uuid.NewV7()
 		if err != nil {
-			return CodexRollout{}, fmt.Errorf("generating a target session id: %w", err)
+			return nil, time.Time{}, fmt.Errorf("generating a target session id: %w", err)
 		}
 		sessionID = generated.String()
 	}
@@ -301,23 +326,26 @@ func ConvertToCodexRollout(conv Conversation, opts CodexTargetOptions) (CodexRol
 	// was recorded, not as JSON would quote it for a browser.
 	builder.encoder = json.NewEncoder(&builder.buffer)
 	builder.encoder.SetEscapeHTML(false)
-	builder.sessionMeta(startedAt)
-	builder.writeConversation(conv)
-	carried := builder.carried
-	carried.Bytes = builder.buffer.Len()
-	rollout := CodexRollout{
-		SessionID:  sessionID,
-		CLIVersion: cliVersion,
-		FileName:   codexRolloutFileName(sessionID, startedAt),
-		Directory:  codexRolloutDirectory(startedAt),
-		Cwd:        source.Cwd,
-		StartedAt:  startedAt,
-		Data:       bytes.Clone(builder.buffer.Bytes()),
-		Items:      builder.items,
-		Carried:    carried,
-		Losses:     builder.losses(),
+	return builder, startedAt, nil
+}
+
+// rollout answers the finished target document from the builder's buffer and its own accounting.
+func (b *codexRolloutBuilder) rollout(startedAt time.Time) CodexRollout {
+	carried := b.carried
+	carried.Bytes = b.buffer.Len()
+	return CodexRollout{
+		SessionID:    b.sessionID,
+		CLIVersion:   b.cliVersion,
+		FileName:     codexRolloutFileName(b.sessionID, startedAt),
+		Directory:    codexRolloutDirectory(startedAt),
+		Cwd:          b.cwd,
+		StartedAt:    startedAt,
+		Data:         bytes.Clone(b.buffer.Bytes()),
+		Items:        b.items,
+		Carried:      carried,
+		Losses:       b.losses(),
+		Dispositions: b.dispositions,
 	}
-	return rollout, nil
 }
 
 // firstRecordedTime is the earliest timestamp the source recorded, so a session whose file has no
@@ -354,6 +382,18 @@ type codexRolloutBuilder struct {
 	// generated for a call that recorded none (toolCall): a message's own ordinal is not unique when an
 	// embedding caller never assigned one, and two calls sharing a generated id would read as one call.
 	messageIndex int
+	// recordOrdinal and recordPosition name the source record the items being written belong to, for a
+	// selected conversion. They are zero for the unflagged writer, whose items are not attributed to a
+	// plan.
+	recordOrdinal  int
+	recordPosition int
+	// selectionOmission names why a selected record's planned result could not be written. It is set by
+	// the lowering and read by the selected walk, which refuses the selection rather than leaving a
+	// required occurrence out; the unflagged writer never reads it.
+	selectionOmission string
+	// dispositions is the selected conversion's per-record plan table, appended as its walk lowers each
+	// record; nil for the unflagged writer.
+	dispositions []SelectionDisposition
 
 	// sourceFidelity is the completeness and the provider's own classification of the read itself.
 	// Lines the provider's reader could not turn into a message never reach this writer as evidence at
@@ -448,11 +488,15 @@ func (b *codexRolloutBuilder) writeConversation(conv Conversation) {
 			b.lossInactiveBranch++
 			continue
 		}
-		b.writeMessage(message)
+		b.writeMessage(message, nil)
 	}
 }
 
-func (b *codexRolloutBuilder) writeMessage(message Message) {
+// writeMessage lowers one record. plan is the selected conversion's own answer about which of the
+// record's results are closed units the selection carries; nil is the unflagged writer, whose record
+// rules and loss accounting are unchanged. A selected record that produces no target item is refused by
+// the caller (codexSelectionWalk), never silently dropped.
+func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecordPlan) {
 	if message.IsSidechain {
 		// A subagent's turn, recorded in the same transcript. The target has no subagent attribution
 		// for a flat message, so carrying it as an ordinary turn would state that the conversation's
@@ -477,7 +521,10 @@ func (b *codexRolloutBuilder) writeMessage(message Message) {
 			Payload:   codexCompactedPayload{Message: message.Content},
 		})
 		b.carried.CompactionBoundaries++
-		b.items = append(b.items, TargetItem{Kind: ItemCompactionBoundary, Text: message.Content})
+		b.items = append(b.items, TargetItem{
+			Kind: ItemCompactionBoundary, Text: message.Content,
+			SourceOrdinal: b.recordOrdinal, SourcePosition: b.recordPosition,
+		})
 		return
 	}
 	if message.IsSystem {
@@ -491,7 +538,7 @@ func (b *codexRolloutBuilder) writeMessage(message Message) {
 		// the record's text. So the text alone is suppressed; the tool evidence travels exactly as a
 		// dialogue record's would, because a call and its output carry no role of their own.
 		b.lossSystemRecords++
-		b.writeToolEvidence(message)
+		b.writeToolEvidence(message, plan)
 		return
 	}
 	dialogue := dialogueOf(message)
@@ -578,7 +625,7 @@ func (b *codexRolloutBuilder) writeMessage(message Message) {
 		}
 	}
 
-	b.writeToolEvidence(message)
+	b.writeToolEvidence(message, plan)
 }
 
 // writeToolEvidence writes the calls and results a record carries: each call, each result paired with
@@ -588,12 +635,21 @@ func (b *codexRolloutBuilder) writeMessage(message Message) {
 // written (a system-injected record), because a call and its output carry no role of their own in the
 // target and dropping real evidence silently is what the report exists to prevent. A record with no
 // tool evidence contributes nothing here.
-func (b *codexRolloutBuilder) writeToolEvidence(message Message) {
+func (b *codexRolloutBuilder) writeToolEvidence(message Message, plan *selectionRecordPlan) {
 	for index, call := range message.ToolCalls {
 		b.toolCall(index, call, message.Timestamp)
 	}
-	for _, result := range message.ToolResults {
-		b.toolResult(result, message.Timestamp)
+	for index, result := range message.ToolResults {
+		if plan != nil && !plan.results[index] {
+			// A selected conversion writes only the results its closure closed with a call. A result the
+			// read links to no call is the selection's own explicit omission (0009c's
+			// unpaired_tool_results), not a loss this writer invents a pairing for.
+			continue
+		}
+		b.toolResult(result, message.Timestamp, plan)
+	}
+	if plan != nil {
+		return
 	}
 	// An archive read carries a call's outcome both as the result events the archive kept on the call
 	// and as the summary it holds in ResultContent. That summary is derived from those same events by
@@ -611,7 +667,7 @@ func (b *codexRolloutBuilder) writeToolEvidence(message Message) {
 		if callHasRecordedResult(message.ToolResults, call.ToolUseID) {
 			continue
 		}
-		b.toolResult(result, message.Timestamp)
+		b.toolResult(result, message.Timestamp, nil)
 	}
 }
 
@@ -720,7 +776,9 @@ func (b *codexRolloutBuilder) messageItem(kind TargetItemKind, role, contentType
 	} else {
 		b.carried.AssistantMessages++
 	}
-	b.items = append(b.items, TargetItem{Kind: kind, Text: text})
+	b.items = append(b.items, TargetItem{
+		Kind: kind, Text: text, SourceOrdinal: b.recordOrdinal, SourcePosition: b.recordPosition,
+	})
 }
 
 func (b *codexRolloutBuilder) toolCall(index int, call ToolCall, at time.Time) {
@@ -777,10 +835,17 @@ func (b *codexRolloutBuilder) toolCall(index int, call ToolCall, at time.Time) {
 	}
 	b.pendingCalls[callID] = struct{}{}
 	b.carried.ToolCalls++
-	b.items = append(b.items, TargetItem{Kind: ItemToolCall, CallID: callID, ToolName: name, InputJSON: input})
+	b.items = append(b.items, TargetItem{
+		Kind: ItemToolCall, CallID: callID, ToolName: name, InputJSON: input,
+		SourceOrdinal: b.recordOrdinal, SourcePosition: b.recordPosition,
+	})
 }
 
-func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time) {
+// toolResult writes one recorded result, answering whether the target can hold it. plan is non-nil only
+// for a selected conversion, whose required result must be written: the caller refuses the selection when
+// this answers false, so a planEmit occurrence never disappears behind a loss counter. The unflagged
+// writer ignores the answer, counts the omission and continues as it always has.
+func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time, plan *selectionRecordPlan) bool {
 	callID := strings.TrimSpace(result.ToolUseID)
 	// resultIDInferred says the pairing below is the only id this result has: the source recorded none of
 	// its own. The counter it feeds is incremented past the omission guards, together with the written
@@ -793,7 +858,9 @@ func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time) {
 			// No call is outstanding, or several are and the result could belong to any of them: the
 			// source recorded no id, so the pairing would be an invention.
 			b.lossUnpairedResults++
-			return
+			b.noteSelectionOmission(plan, "the recorded result names no call this conversion wrote, "+
+				"so no function_call_output can answer it")
+			return false
 		}
 		callID = pending
 		resultIDInferred = true
@@ -803,7 +870,9 @@ func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time) {
 		// function_call_output without its call is not a pair, and inventing the call would fabricate
 		// a tool invocation.
 		b.lossUnpairedResults++
-		return
+		b.noteSelectionOmission(plan, "the recorded result names a call this conversion did not "+
+			"write, so no function_call_output can answer it")
+		return false
 	}
 	// The recorded result answers its call here, whatever its output turns out to be below: a call whose
 	// result arrived leaves the outstanding set, so a later id-less result cannot be attributed to it.
@@ -816,6 +885,8 @@ func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time) {
 			// empty string would read as "the tool returned nothing" rather than "the source recorded no
 			// output text".
 			b.lossEmptyResults++
+			b.noteSelectionOmission(plan, "the recorded result holds no output text, and an empty "+
+				"function_call_output would read as an empty tool output")
 		} else {
 			// The read holds text, but every byte of it is whitespace. The inherited Codex reader trims a
 			// function_call_output's text and reads an output that is only whitespace as no result at all
@@ -825,8 +896,10 @@ func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time) {
 			// evidence it holds. The omission is counted under its own category rather than as a result
 			// that recorded no text.
 			b.lossWhitespaceResults++
+			b.noteSelectionOmission(plan, "the recorded result's output is whitespace only, which the "+
+				"target's own reader reads as no result at all")
 		}
-		return
+		return false
 	}
 	// The carried-with-caveat categories are counted here, past every omission guard: a result this
 	// conversion does not write carries no output, and counting it as carried (with the caveat that its
@@ -872,7 +945,20 @@ func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time) {
 		},
 	})
 	b.carried.ToolResults++
-	b.items = append(b.items, TargetItem{Kind: ItemToolResult, CallID: callID, Text: text})
+	b.items = append(b.items, TargetItem{
+		Kind: ItemToolResult, CallID: callID, Text: text,
+		SourceOrdinal: b.recordOrdinal, SourcePosition: b.recordPosition,
+	})
+	return true
+}
+
+// noteSelectionOmission records why a selected conversion's required result produced no target record.
+// The reason is read by the selected walk, which answers it as a whole-selection refusal before
+// installation; the unflagged writer passes nil and the counter above remains its whole answer.
+func (b *codexRolloutBuilder) noteSelectionOmission(plan *selectionRecordPlan, reason string) {
+	if plan != nil && b.selectionOmission == "" {
+		b.selectionOmission = reason
+	}
 }
 
 // codexUnestablishedOutcome is this route's own answer for a record whose dialogue was not established

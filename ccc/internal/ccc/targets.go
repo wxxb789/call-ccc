@@ -53,6 +53,8 @@ type convertedTarget struct {
 	Carried Carried
 	Losses  []Loss
 	Raw     any
+	// Dispositions is a selected conversion's per-record plan table; nil for an unflagged conversion.
+	Dispositions []SelectionDisposition
 }
 
 // targetFactsInput is what a target's own harness is asked with. It is answered after the source read,
@@ -193,7 +195,12 @@ type targetRoute struct {
 	// answer is detached from the binding's own state, so no raw, mutable conversation and no backing
 	// state reaches a writer -- and the binding is the seam the selection increments lower from.
 	Convert func(bound boundSource, in targetConvertInput) (convertedTarget, error)
-	Install func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error)
+	// ConvertSelected is this route's lowering of a closed selection (0009d). It is nil on every route
+	// whose pair does not accept the selection flags yet; the Codex route lowers the closed records and
+	// units directly, so the selection's own product -- not a second document walk -- is what the writer
+	// receives.
+	ConvertSelected func(selection closedSelection, in targetConvertInput) (convertedTarget, error)
+	Install         func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error)
 	// StructureRoot is the directory inside a data directory that holds the target's sessions.
 	StructureRoot func(home string) string
 	ReadBack      func(ctx context.Context, root string, session convertedTarget, cfg config.Config) (StructureVerification, error)
@@ -254,7 +261,8 @@ func codexRoute() targetRoute {
 			return []string{"a dry run does not start the target harness, so the conversion records no " +
 				"model provider; a run that installs asks the harness for its own answer"}
 		},
-		Convert: convertToCodexTarget,
+		Convert:         convertToCodexTarget,
+		ConvertSelected: convertSelectedToCodexTarget,
 		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallCodexRollout(session.Raw.(CodexRollout), in.Home)
 		},
