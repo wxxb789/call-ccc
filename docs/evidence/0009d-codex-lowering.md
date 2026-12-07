@@ -210,15 +210,17 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
-  PASS     selftest    Ran 497 tests in 51.659s (rc=0)
+  PASS     selftest    Ran 497 tests in 47.878s (rc=0)
   PASS     parity      …[this record's elision] files seen by git: 5800 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 | symlinks hashed by their link target: 4 | carried link(s) matched in this platform's own spelling: 3 | owner-executable bits not verified for 5576 file(s): this platform has no POSIX mode bits | declared stored bytes verified: …
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified
   PASS     secrets     no leaks found in 227 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
-The run quoted is the one on this increment's review-fix tree (this record's own gate block was the only
-edit after it; no code or test changed). The run on the first shipping commit
+The run quoted is the local one on the review-fix tree; the final two review-fix commits
+(`58bb43e7a6a8765b4d2efdd0e2553ae4a3c6e280` and `f813a9ef297f3a729c0346bac31dfe5615b3e0af`) are covered by
+CI's `gate (ubuntu-latest)` / `gate (windows-latest)` on the same `scripts/gate.py` (both PASS), and this
+record's own gate block is the only edit after the final one. The run on the first shipping commit
 (`453d846a41d29b318da96360770712962f5984c0`) passed with the same verdict before the review fixes. `portability` is the gate's optional
 network step: its cached upstream checkout is at `f5020ef6…`, not the pinned `83195c8a…`, and the step
 refuses to delete a directory it did not create; an earlier attempt on this host also hit the platform's
