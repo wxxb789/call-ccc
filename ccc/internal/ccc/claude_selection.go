@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// convertSelectedToClaudeTarget is the Claude Code route's selection entry: the closed selection is the
-// whole input, and the writer lowers its records and units rather than walking a second copy of the
-// document.
 func convertSelectedToClaudeTarget(selection closedSelection, in targetConvertInput) (convertedTarget, error) {
 	transcript, err := ConvertSelectedToClaudeTranscript(selection, ClaudeTargetOptions{
 		CLIVersion:   in.CLIVersion,
@@ -31,16 +28,10 @@ func convertSelectedToClaudeTarget(selection closedSelection, in targetConvertIn
 	}, nil
 }
 
-// ConvertSelectedToClaudeTranscript turns a closed selection into a Claude Code transcript: the closure's
-// own records in the read's order, the results its units closed, and the per-record table the conversion
-// reports. It writes no file; installation is the caller's step.
-//
-// The read's whole record stream is walked -- the records the selection omits register their place and
-// write nothing -- so each delivered entry hangs off the entry of the record the source named as its
-// parent, resolved through the records this conversion did write. A record the read established off the
-// source's own line is omitted and counted rather than chained onto the place its raw relation resolves to:
-// that place may be a compaction boundary's synthesized summary record, and writing the abandoned branch
-// under it would present the branch as post-compaction history.
+// ConvertSelectedToClaudeTranscript turns a closed selection into a Claude Code transcript. It writes no
+// file; installation is the caller's step. Omitted records keep their place for their children, and a
+// record the read establishes off the source's line is omitted and counted rather than chained under a
+// compaction boundary's synthesized summary.
 func ConvertSelectedToClaudeTranscript(
 	selection closedSelection, opts ClaudeTargetOptions,
 ) (ClaudeTranscript, error) {
@@ -62,10 +53,6 @@ func ConvertSelectedToClaudeTranscript(
 	return transcript, nil
 }
 
-// writeClosedSelection lowers each record the closure delivered and answers the refusal where the target
-// cannot hold a required occurrence truthfully. The read's own document is walked in full -- the omitted
-// records are the places their children and relatives resolve against -- while only the closure's records
-// produce entries.
 func (b *claudeTranscriptBuilder) writeClosedSelection(
 	selection closedSelection,
 ) ([]SelectionDisposition, error) {
@@ -91,15 +78,11 @@ func (b *claudeTranscriptBuilder) writeClosedSelection(
 			offLine[handle] = true
 		}
 	}
-	// The selection may omit the beginning of the read; a relation the first written entry then names to
-	// a record the read holds but the write did not reach is the source's own order cut at its start.
-	// The first delivered record the read places off-line is omitted here too, so it is also a prefix the
-	// written stream starts after: its child's relation is not an invented one.
+	// A first record omitted by plan or by off-line membership is the stream's prefix: its child's
+	// relation is the source's own cut, not an invented parent.
 	b.tree.truncatedPrefix = len(handles) > 0 &&
 		(decisions[handles[0]].planned == planOmit || offLine[handles[0]])
 
-	// Every carried result is one of the closure's units. The walk needs the record that holds it and the
-	// result's own index on that record, because the writer reaches a result only through its carrier.
 	carrier := make(map[resultHandle]struct {
 		record recordHandle
 		index  int
@@ -129,10 +112,7 @@ func (b *claudeTranscriptBuilder) writeClosedSelection(
 		}
 		plannedResults[place.record][place.index] = true
 	}
-	// A closed unit whose two sides fall on opposite sides of the read's own line cannot cross: the
-	// on-line side cannot be written without its recorded counterpart, and writing the off-line side
-	// would revive the branch the source's conversation left. Refuse the whole selection by name rather
-	// than publish half a pair or a branch.
+	// One side on the line, the other off: either writes half a pair or revives the abandoned branch.
 	for _, unit := range selection.units {
 		place, known := carrier[unit.result]
 		if !known {
@@ -178,8 +158,6 @@ func (b *claudeTranscriptBuilder) writeClosedSelection(
 		}
 		record, carried := delivered[handle]
 		if !carried {
-			// An omitted record writes nothing, and its place in the source's tree is what a delivered
-			// child resolves against.
 			b.tree.startRecord(bound.message.SourceUUID, bound.message.SourceParentUUID)
 			b.tree.endRecord()
 			row.Disposition = "omitted"
@@ -188,10 +166,8 @@ func (b *claudeTranscriptBuilder) writeClosedSelection(
 		}
 		row.PulledBy = record.pulledBy
 		if offLine[handle] {
-			// The read established this record off its own selected line. The route's answer is the
-			// omission the source-direction increment names: the record keeps no entry and no parent
-			// edge, so a branch that forked inside the window cannot be re-parented onto a synthesized
-			// boundary node.
+			// Keep its place for children, write nothing: no branch may be re-parented onto a
+			// synthesized boundary node.
 			b.tree.startRecord(bound.message.SourceUUID, bound.message.SourceParentUUID)
 			b.tree.endRecord()
 			b.lossInactiveBranch++
@@ -286,7 +262,6 @@ func (b *claudeTranscriptBuilder) writeClosedSelection(
 	return rows, nil
 }
 
-// lineSide spells one membership answer for a refusal's sentence.
 func lineSide(off bool) string {
 	if off {
 		return "off"

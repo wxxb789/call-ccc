@@ -480,10 +480,8 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 		})
 		for callIndex := range records[index].message.ToolCalls {
 			callPlan := planned
-			if unit := invocationUnit(records[index], callIndex); unit.Call != callIndex {
-				// A later row of one invocation the reader projected into several is not emitted as its
-				// own call: the unit's head crosses as the invocation, and this row is accounted by the
-				// writer's coalescing.
+			if invocationUnit(records[index], callIndex).Call != callIndex {
+				// A projection's later row is not its own call; the unit's head crosses.
 				callPlan = planOmit
 			}
 			product.decisions = append(product.decisions, selectionDecision{

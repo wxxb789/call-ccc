@@ -11,8 +11,7 @@ import (
 // from the parser's own name for it.
 const claudeCodeProvider = string(parser.AgentClaude)
 
-// codexProvider is the provider label of the Codex rollout, the second source whose record semantics a
-// route increment characterizes (goal 0021). It is taken from the same registry for the same reason.
+// codexProvider is the Codex rollout's label from the same registry.
 const codexProvider = string(parser.AgentCodex)
 
 // transcriptRead is the provenance a document states when a carried reader produced it from the source's
@@ -78,27 +77,15 @@ type callOccurrence struct {
 	Call   int
 }
 
-// resultFacts is what the read established about one recorded result occurrence.
-//
-// The Call/Linked pair is the seam's sourceResultPairs relation under this tree's shape (the superseded
-// attempt named it so): the pairing is resolved here, over the whole read, before any selection reduces
-// the document, and every consumer -- the closure's units, its undischarged count and the writers --
-// reads this one answer instead of re-pairing the reduced stream.
+// resultFacts is what the read established about one result occurrence.
 type resultFacts struct {
-	// Call is the call occurrence the read pairs the result with, and Linked says the read established
-	// that answer. For a Claude Code transcript the id must be non-empty, spelled exactly as the call
-	// records it, and exactly one call occurrence in the read must carry it. For a Codex rollout the read
-	// folds an output onto the call's own record, so a call on that record carrying the id answers first
-	// (its invocation unit where the reader projected one multi-file apply_patch into one row per file);
-	// only a result recorded elsewhere falls back to an id exactly one call unit carries. An id the read
-	// answered none for, one several units share and one no unit names leave it unestablished -- the read
-	// states no other link, and none is inferred.
+	// Call is the call occurrence the read pairs the result with, and Linked says it established that
+	// answer. The id is matched exactly; a Codex output folded onto its call's record links there, and
+	// anything the read does not state stays unestablished.
 	Call   callOccurrence
 	Linked bool
-	// Status is the word the result's own status field states where the read held this result
-	// occurrence, and Stated says it states one. A result value the read never held -- a replacement, a
-	// field edited after the read -- states nothing, and an unrecorded status is not outcome evidence:
-	// it is never read as completion.
+	// Status is the word the result's own status field states; Stated says it states one. An unrecorded
+	// status is never read as completion.
 	Status string
 	Stated bool
 }
@@ -121,10 +108,8 @@ type boundRecord struct {
 	message Message
 	facts   recordFacts
 	results []resultHandle
-	// callUnits names, for every recorded call in the record's own ToolCalls order, the call occurrence
-	// that stands for its invocation: the call itself, or -- on the Codex dialect -- the first row of the
-	// group the reader projected one multi-file call into. It is nil where the read is not characterized
-	// and on a dialect with no projection, and every consumer then reads each row as its own unit.
+	// callUnits names the invocation unit each recorded call stands for (the Codex read's projection
+	// group); nil when the read states none.
 	callUnits []callOccurrence
 }
 
@@ -275,9 +260,7 @@ func keepAll(conversation Conversation) sourceBinding {
 	return binding
 }
 
-// recordCallUnit answers the invocation unit one record holds under a call id: the first recorded call
-// carrying it, which the writer also treats as the call the projection group is. It answers false where
-// this record records no call with that id.
+// recordCallUnit answers the invocation unit one record holds under a call id.
 func recordCallUnit(message Message, units []callOccurrence, id string) (callOccurrence, bool) {
 	for index, call := range message.ToolCalls {
 		if call.ToolUseID != id {
@@ -291,10 +274,7 @@ func recordCallUnit(message Message, units []callOccurrence, id string) (callOcc
 	return callOccurrence{}, false
 }
 
-// characterizedRead reports whether one document is a read this build's binding establishes facts for:
-// a source the route increments characterize (the Claude Code transcript from goal 0009b, the Codex
-// rollout from goal 0021), read from its own transcript rather than from an archive projection. Both the
-// keep-all pass and the selection acceptance ask this one question, so the two cannot drift.
+// characterizedRead reports whether this build establishes facts for the document's own read.
 func characterizedRead(conversation Conversation) bool {
 	if conversation.Fidelity.ReadFrom != transcriptRead {
 		return false

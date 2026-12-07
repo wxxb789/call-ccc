@@ -134,9 +134,7 @@ type ClaudeTranscript struct {
 	Items      []TargetItem `json:"-"`
 	Carried    Carried      `json:"carried"`
 	Losses     []Loss       `json:"losses"`
-	// Dispositions is the per-record plan a selected conversion followed, one row for every record the
-	// read surfaced. It is nil for the unflagged writer, whose line lowering reports its omissions
-	// through the loss list instead.
+	// Dispositions is the selected conversion's per-record plan; nil for the unflagged writer.
 	Dispositions []SelectionDisposition `json:"-"`
 }
 
@@ -185,8 +183,7 @@ func ConvertToClaudeTranscript(conv Conversation, opts ClaudeTargetOptions) (Cla
 	return builder.transcript(identity)
 }
 
-// claudeTranscriptIdentity is the fresh identity and the target facts one conversion writes with, shared
-// by the unflagged and the selected entries so the two cannot drift on them.
+// claudeTranscriptIdentity is the fresh identity and target facts shared by both entries.
 type claudeTranscriptIdentity struct {
 	sessionID  string
 	cliVersion string
@@ -195,9 +192,8 @@ type claudeTranscriptIdentity struct {
 	startedAt  time.Time
 }
 
-// newClaudeTranscriptBuilder answers the builder one conversion walks, with its encoder ready: the fresh
-// identity, the source's own tree and the target facts. The source's recorded working directory is
-// required here, before anything is written.
+// newClaudeTranscriptBuilder answers the builder both conversions walk; a source without a recorded
+// working directory is refused here, before anything is written.
 func newClaudeTranscriptBuilder(
 	conv Conversation, opts ClaudeTargetOptions,
 ) (*claudeTranscriptBuilder, claudeTranscriptIdentity, error) {
@@ -256,7 +252,6 @@ func newClaudeTranscriptBuilder(
 	}, nil
 }
 
-// transcript answers the converted document once the builder has walked its records.
 func (b *claudeTranscriptBuilder) transcript(identity claudeTranscriptIdentity) (ClaudeTranscript, error) {
 	if b.uuidErr != nil {
 		return ClaudeTranscript{}, b.uuidErr
@@ -374,15 +369,11 @@ type claudeTranscriptBuilder struct {
 	ledger
 
 	sawBoundary bool
-	// selected marks the route's own lowering of a closed selection: the unflagged walk keeps its bytes
-	// and report, and the selected walk writes only the closure's results and may omit a source record
-	// the read established off its line.
-	selected bool
-	// lossInactiveBranch counts source records the selection delivered but the read established off the
-	// source's own line: they are omitted and counted rather than chained onto a synthesized boundary.
+	selected    bool
+	// lossInactiveBranch counts delivered records the read established off its line.
 	lossInactiveBranch int
-	// selectionDroppedText says a delivered record's own text had no truthful record here. The selected
-	// walk refuses the whole selection rather than report the record carried when its words vanished.
+	// selectionDroppedText refuses a selection whose record's own text vanished rather than report it
+	// carried.
 	selectionDroppedText bool
 	// tree maps the source's own record relations onto the transcript's records. The loader walks a
 	// record's ancestors from the file's last record (measured: it warns "none carry parentUuid links;
@@ -416,9 +407,8 @@ func (b *claudeTranscriptBuilder) writeConversation(conv Conversation) {
 	}
 }
 
-// writeMessage lowers one record. plan is the selected conversion's own answer about which of the
-// record's results the closure carries; nil is the unflagged writer, whose record rules and loss
-// accounting are unchanged.
+// writeMessage lowers one record; plan is the selected closure's planned results, nil on the unflagged
+// walk.
 func (b *claudeTranscriptBuilder) writeMessage(message Message, plan *selectionRecordPlan) {
 	b.tree.startRecord(message.SourceUUID, message.SourceParentUUID)
 	defer b.tree.endRecord()
