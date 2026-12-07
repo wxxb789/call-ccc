@@ -40,6 +40,7 @@ way ``scripts/tests/test_pi_native_check.py`` drives its script.
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -47,9 +48,12 @@ import json
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 
@@ -1297,6 +1301,277 @@ class VerdictCases(unittest.TestCase):
             printed = output.getvalue()
             self.assertIn("RESULT: INCOMPLETE", printed)
             self.assertIn("not on PATH", printed)
+
+
+def selection_document(state: str = "verified", **plan_overrides) -> dict:
+    """One selected conversion's report, with the plan block's members overridable per case."""
+    plan = {"records": 2, "planned_emit": 1, "planned_omit": 1, "emitted": 1, "omitted": 1}
+    plan.update(plan_overrides)
+    return {
+        "conversion": {
+            "state": "converted",
+            "selection": {
+                "spec": "0-1",
+                "ordinal_space": {"records": 2},
+                "included": {"count": 1},
+                "excluded": {"count": 1},
+                "necessities_added": {"count": 0},
+            },
+            "record_dispositions": [
+                {"position": 0, "planned": "emit", "disposition": "emitted", "items": 1},
+                {"position": 1, "planned": "omit", "disposition": "omitted", "items": 0},
+            ],
+        },
+        "verification": {"structure": {"state": state, "selection": plan}},
+    }
+
+
+class SelectedArmReportChecks(unittest.TestCase):
+    """The selected arm's report checks: the selection it says it performed, one disposition row per
+    record in the read's order, and the plan check the offline read-back performed against the file.
+
+    The cases drive the shipped function in-process, one layer per defect, so a check that stopped
+    reading the report -- or read another field than the one it names -- turns its own case red.
+    """
+
+    def run_checks(self, document: dict):
+        before = len(NATIVE_CHECK.RESULTS)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                NATIVE_CHECK._check_selection(argparse.Namespace(selection="0-1"), document)
+            return {name: state for name, state, _ in NATIVE_CHECK.RESULTS[before:]}
+        finally:
+            del NATIVE_CHECK.RESULTS[before:]
+
+    def test_a_matching_report_passes_every_check(self) -> None:
+        states = self.run_checks(selection_document())
+        self.assertTrue(states)
+        self.assertEqual({state for state in states.values()}, {"PASS"}, states)
+
+    def test_a_mismatched_plan_check_turns_its_own_case_red(self) -> None:
+        states = self.run_checks(selection_document(emitted=0))
+        self.assertEqual(states.get("the offline read-back verified the selected artifact against its plan"),
+                         "FAIL", states)
+
+    def test_a_missing_selection_block_is_named(self) -> None:
+        document = selection_document()
+        del document["conversion"]["selection"]
+        states = self.run_checks(document)
+        self.assertEqual(states.get("the conversion reports the selection it performed"), "FAIL", states)
+
+    def test_a_planned_emit_row_with_no_item_turns_its_case_red(self) -> None:
+        document = selection_document()
+        document["conversion"]["record_dispositions"][0]["items"] = 0
+        states = self.run_checks(document)
+        self.assertEqual(
+            states.get("every planned-emit record was emitted with at least one target item"), "FAIL", states)
+
+    def test_a_disposition_table_that_loses_a_record_turns_its_case_red(self) -> None:
+        document = selection_document()
+        document["conversion"]["record_dispositions"].pop()
+        states = self.run_checks(document)
+        self.assertEqual(
+            states.get("the disposition table accounts for every record the read surfaced"), "FAIL", states)
+
+    def test_a_failed_round_trip_turns_the_plan_check_its_own_case_red(self) -> None:
+        states = self.run_checks(selection_document(state="not-verified"))
+        self.assertEqual(
+            states.get("the offline read-back verified the selected artifact against its plan"),
+            "FAIL", states)
+
+
+class SelectedArmNativeViewChecks(unittest.TestCase):
+    """The selected arm's native expectation is the harness's own ``get_messages`` answer.
+
+    The unflagged arm compares the loader's roles with a walk this script re-derives from the file; the
+    selected arm must not, because the goal's native claim is about the harness's own view. The case
+    stubs the loader's answer, asserts the markers against it in both directions, and asserts that the
+    mirror comparison is not recorded at all -- a selected run that still compared roles would fail this
+    last assertion rather than pass by reading the file.
+    """
+
+    SESSION = "01a1e228-bb01-7f31-9a0d-5c9e6f2d7b10"
+
+    def setUp(self) -> None:
+        self.home = Path(tempfile.mkdtemp(prefix="ccc-selected-omp-home-"))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.workspace = Path("workspace")
+        self.messages_mode = "ok"
+        self.state_message_count = 2
+        self.installed = (self.home / NATIVE_CHECK.OMP_SESSIONS_SUBDIR
+                          / NATIVE_CHECK.omp_project_dir(str(self.workspace))
+                          / f"2026-01-01T00-00-00-000Z_{self.SESSION}.jsonl")
+        self.installed.parent.mkdir(parents=True)
+        self.installed.write_bytes((
+            title_slot_line(json.dumps({"type": "title", "v": 1, "title": "",
+                                        "updatedAt": "2026-01-01T00:00:00.000Z", "pad": ""}))
+            + entry(type="session", version=3, id=self.SESSION)
+            + entry(type="model_change", id="bind0001", parentId=None,
+                    model="home-proxy/home-model", resolvedModelIsFallback=False)
+            + entry(type="message", id="msg00001", parentId="bind0001",
+                    message={"role": "assistant", "content": [{"type": "text",
+                                                              "text": "the kept answer"}],
+                             "model": "home-model", "provider": "home-proxy"})
+        ).encode("utf-8"))
+
+    def ask_loader(self, omp, loader_home, session_dir, cwd, session_id, timeout=90):
+        copy = loader_home / NATIVE_CHECK.OMP_SESSIONS_SUBDIR / self.installed.parent.name / self.installed.name
+        if session_id != self.SESSION:
+            return subprocess.CompletedProcess(
+                args=[], returncode=1, stdout="",
+                stderr=f"Error: Session \"{session_id}\" not found.")
+        state = json.dumps({"type": "response", "command": "get_state", "success": True,
+                            "data": {"sessionId": self.SESSION, "messageCount": self.state_message_count,
+                                     "sessionFile": str(copy)}})
+        messages = json.dumps({"type": "response", "command": "get_messages", "success": True,
+                               "data": {"messages": [
+                                   {"role": "user", "content": "the kept prompt"},
+                                   {"role": "assistant", "content": [
+                                       {"type": "text", "text": "the kept answer"}]},
+                               ]}})
+        if self.messages_mode == "empty":
+            messages = json.dumps({"type": "response", "command": "get_messages", "success": True,
+                                   "data": {"messages": []}})
+        elif self.messages_mode == "failed":
+            messages = json.dumps({"type": "response", "command": "get_messages", "success": False})
+        elif self.messages_mode == "null":
+            messages = json.dumps({"type": "response", "command": "get_messages", "success": True,
+                                   "data": {"messages": None}})
+        return subprocess.CompletedProcess(args=[], returncode=0,
+                                           stdout=state + "\n" + messages + "\n", stderr="")
+
+    def run_loader(self, **kwargs):
+        before = len(NATIVE_CHECK.RESULTS)
+        try:
+            with mock.patch.object(NATIVE_CHECK, "ask_omp_loader", self.ask_loader), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                NATIVE_CHECK._check_omp_loader("omp", self.home, self.workspace, self.installed,
+                                               self.SESSION, ["assistant"], named_home=True,
+                                               selection=True, **kwargs)
+            return {name: state for name, state, _ in NATIVE_CHECK.RESULTS[before:]}
+        finally:
+            del NATIVE_CHECK.RESULTS[before:]
+
+    def test_the_markers_are_asserted_against_the_loaders_own_answer(self) -> None:
+        states = self.run_loader(markers=("the kept prompt", "the kept answer"),
+                                 excluded=("the excluded answer",))
+        for marker in ("the kept prompt", "the kept answer"):
+            self.assertEqual(
+                states.get(f"the loader's own view holds the selected history: {marker!r}"), "PASS", states)
+        self.assertEqual(
+            states.get("the loader's own view omits the excluded history: 'the excluded answer'"),
+            "PASS", states)
+        self.assertNotIn("the loader's own message list is the file's model-visible history", states,
+                         "the selected arm compared the loader with a mirror of the file")
+
+    def test_an_excluded_marker_the_loader_shows_turns_its_case_red(self) -> None:
+        states = self.run_loader(markers=("the kept prompt",), excluded=("the kept answer",))
+        self.assertEqual(
+            states.get("the loader's own view omits the excluded history: 'the kept answer'"), "FAIL", states)
+
+    def test_an_expected_marker_the_loader_does_not_show_turns_its_case_red(self) -> None:
+        states = self.run_loader(markers=("a text the loader never built",))
+        self.assertEqual(
+            states.get("the loader's own view holds the selected history: 'a text the loader never built'"),
+            "FAIL", states)
+
+    def test_an_empty_get_messages_answer_turns_its_own_case_red(self) -> None:
+        self.messages_mode = "empty"
+        states = self.run_loader(excluded=("the kept answer",))
+        self.assertEqual(
+            states.get("the loader's own view holds the selected history (get_messages answered)"),
+            "FAIL", states)
+        self.assertNotIn("the loader's own view omits the excluded history: 'the kept answer'", states)
+
+    def test_a_failed_get_messages_answer_turns_its_own_case_red(self) -> None:
+        self.messages_mode = "failed"
+        states = self.run_loader(markers=("the kept prompt",), excluded=("the kept answer",))
+        self.assertEqual(
+            states.get("the loader's own view holds the selected history (get_messages answered)"),
+            "FAIL", states)
+        self.assertNotIn("the loader's own view omits the excluded history: 'the kept answer'", states)
+        self.assertNotIn("the loader's own view holds the selected history: 'the kept prompt'", states)
+
+    def test_a_null_message_list_is_a_named_failure_not_a_crash(self) -> None:
+        self.messages_mode = "null"
+        states = self.run_loader(excluded=("the kept answer",))
+        self.assertEqual(
+            states.get("the loader's own view holds the selected history (get_messages answered)"),
+            "FAIL", states)
+
+    def test_a_get_state_count_that_disagrees_with_get_messages_is_refused(self) -> None:
+        self.state_message_count = 1
+        states = self.run_loader(markers=("the kept prompt",))
+        self.assertEqual(states.get("the harness's own loader answers about the installed session"),
+                         "FAIL", states)
+
+
+class AssistantProviderChecks(unittest.TestCase):
+    """The selected arm's target-projection provider claims, read against the binding record alone."""
+
+    def session(self, entries: list[dict]) -> Path:
+        directory = Path(tempfile.mkdtemp(prefix="ccc-selected-provider-"))
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        path = directory / "session.jsonl"
+        path.write_bytes("".join(json.dumps(entry) + "\n" for entry in entries).encode("utf-8"))
+        return path
+
+    def binding(self, provider: str = "home-proxy", model: str = "home-model") -> dict:
+        return {"type": "model_change", "id": "bind0001", "parentId": None,
+                "model": f"{provider}/{model}", "resolvedModelIsFallback": False}
+
+    def assistant(self, provider: str, model: str = "home-model") -> dict:
+        return {"type": "message", "id": "msg00001", "parentId": "bind0001",
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "kept"}],
+                            "model": model, "provider": provider}}
+
+    def run_checks(self, installed: Path):
+        before = len(NATIVE_CHECK.RESULTS)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                NATIVE_CHECK.check_assistant_providers(installed, "claude")
+            return {name: state for name, state, _ in NATIVE_CHECK.RESULTS[before:]}
+        finally:
+            del NATIVE_CHECK.RESULTS[before:]
+
+    def test_the_binding_provider_passes_both_claims(self) -> None:
+        states = self.run_checks(self.session([self.binding(), self.assistant("home-proxy")]))
+        self.assertEqual(set(states.values()), {"PASS"}, states)
+        self.assertEqual(len(states), 2)
+
+    def test_a_stamped_provider_without_a_binding_is_refused(self) -> None:
+        states = self.run_checks(self.session([self.assistant("wrong-provider")]))
+        self.assertEqual(
+            states.get("every assistant record's provider is the target home's own answer"), "FAIL", states)
+
+    def test_the_sources_label_as_a_provider_is_refused(self) -> None:
+        states = self.run_checks(self.session([self.binding(), self.assistant("claude")]))
+        self.assertEqual(
+            states.get("no assistant record carries the source's harness label as its provider"),
+            "FAIL", states)
+
+    def test_no_assistant_record_fails_both_claims_rather_than_passing_vacuously(self) -> None:
+        states = self.run_checks(self.session([self.binding()]))
+        for name in ("every assistant record's provider is the target home's own answer",
+                     "no assistant record carries the source's harness label as its provider"):
+            self.assertEqual(states.get(name), "FAIL", states)
+
+
+class SelectionArgumentChecks(unittest.TestCase):
+    """The selected arm's own argument surface, answered before any source is read or harness is run."""
+
+    def run_main(self, argv: list[str]) -> int:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return NATIVE_CHECK.main(argv)
+
+    def test_the_selected_arm_is_refused_for_the_other_direction(self) -> None:
+        self.assertEqual(self.run_main(["--direction", "omp-to-claude", "--selection", "0-3"]), 2)
+
+    def test_markers_without_a_selection_are_refused(self) -> None:
+        self.assertEqual(self.run_main(["--marker", "a text"]), 2)
+
+    def test_a_non_default_specification_without_markers_is_refused(self) -> None:
+        self.assertEqual(self.run_main(["--selection", "0-1"]), 2)
 
 
 if __name__ == "__main__":

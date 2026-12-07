@@ -436,14 +436,13 @@ func (t *sourceTree) parentFor(parent string) *string {
 	if id, ok := t.writtenAncestor(parent); ok {
 		return &id
 	}
-	if _, held := t.sourceRecordParents[parent]; held && t.priorEntry() == nil && t.truncatedPrefix {
-		// The named record is one of the read's own that this conversion did not write, and no entry
-		// stands before this one: the retained stream starts here, which is the source's own order
-		// truncated at its start rather than a parent this conversion invented. Only a selected
-		// conversion whose first record the selection omits sets truncatedPrefix; the unflagged writer
-		// walks its whole read from the first record, so the same relation there is one it could not
-		// place and is counted (a read that records a cycle at its start is the pinned case).
-		return nil
+	if _, held := t.sourceRecordParents[parent]; held && t.lastEntryID == nil && t.truncatedPrefix {
+		// No source entry was written before this one, so the retained stream starts here: the source's
+		// own order truncated at its start, not a parent this conversion invented. `lastEntryID` is what
+		// "written" means; a family's preamble is a place, not a source record. Only a selected
+		// conversion whose first record the selection omits sets truncatedPrefix, so the unflagged
+		// writer still counts the same relation (a read that records a cycle at its start is pinned).
+		return t.priorEntry()
 	}
 	t.unresolved++
 	return t.priorEntry()

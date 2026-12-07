@@ -95,15 +95,15 @@ continuation options:
   --to NAME          target harness to write (codex, claude, pi, omp, opencode)
   --json             write the result as one JSON object on stdout (diagnostics stay on stderr)
   --dry-run          convert and verify without writing anything into the target's data directory
-  --select SPEC      carry only the records an ordinal specification names (claude:… --to codex and
-                     claude:… --to pi: the two routes with a selection lowering, from goals 0009d and
-                     0018). SPEC names
+  --select SPEC      carry only the records an ordinal specification names (claude:… --to codex,
+                     claude:… --to pi and claude:… --to omp: the three routes with a selection lowering,
+                     from goals 0009d, 0018 and 0019). SPEC names
                      the ordinal values the read supplied, as regions like 0-5,9,12-. A recorded tool
                      call and the result that answers it cross together; the report states the space,
                      every carried and excluded record and each record's disposition. A record the
                      route cannot carry truthfully refuses the whole selection before installation.
                      The flag is refused by name on every other pair: those routes arrive with goals
-                     0019-0021.
+                     0020-0021.
   --strict-selection the strict arm of --select: a specification that splits a recorded call from its
                      recorded result is refused by name instead of the counterpart being carried. It
                      needs --select and is refused on the same pairs as --select.
@@ -456,8 +456,9 @@ const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to 
 	"                         [--target-home DIR] [--target-binary PATH] [--data-dir DIR]\n" +
 	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n" +
 	"                         (--select and --strict-selection are performed on the pairs with a lowering,\n" +
-	"                         claude:… --to codex (goal 0009d) and claude:… --to pi (goal 0018), and are\n" +
-	"                         refused by name on every other pair, whose routes arrive with goals 0019-0021;\n" +
+	"                         claude:… --to codex (goal 0009d), claude:… --to pi (goal 0018) and\n" +
+	"                         claude:… --to omp (goal 0019), and are refused by name on every other pair,\n" +
+	"                         whose routes arrive with goals 0020-0021;\n" +
 	"                         --strict-selection needs\n" +
 	"                         --select)\n"
 
@@ -466,7 +467,7 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	asJSON := flags.Bool("json", false, "write the result as JSON")
 	dryRun := flags.Bool("dry-run", false, "convert without installing")
 	target := flags.String("to", "", "target harness to write")
-	selectFlag := flags.String("select", "", "ordinal regions a selection will name (claude → codex/pi)")
+	selectFlag := flags.String("select", "", "ordinal regions a selection will name (claude → codex/pi/omp)")
 	strictSelection := flags.Bool("strict-selection", false, "the strict arm of a selection")
 	targetHome := flags.String("target-home", "", "the target harness's data directory")
 	targetBinary := flags.String("target-binary", "", "the target harness's executable")

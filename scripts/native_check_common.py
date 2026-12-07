@@ -502,6 +502,60 @@ def session_tree(home, subdir: str, project_dir: str) -> str:
     return separator.join([home_text.rstrip("/\\"), subdir, project_dir])
 
 
+def check_selection_report(selection_spec: str, document: dict) -> None:
+    """Check the report of a selected conversion: the selection's own classes, one disposition row per
+    source record in the read's order, and the plan check the offline structural read-back performed
+    against the installed file.
+
+    The checks read the report rather than the artifact's bytes: what the conversion says it carried is
+    compared with the selection it says it performed, and the native half (the loader's own answer) is
+    asserted separately in the route's loader check, so neither verdict can stand for the other. The
+    report's schema is the route-independent one the core writes, which is why the Pi and OMP selected
+    arms read it through this function rather than each keeping a copy.
+    """
+    conversion = document.get("conversion") or {}
+    selection = conversion.get("selection")
+    if not selection:
+        record("the conversion reports the selection it performed", False,
+               "the JSON document holds no selection block")
+        return
+    record("the conversion reports the selection it performed",
+           selection.get("spec") == selection_spec,
+           f"state={conversion.get('state')}, spec={selection.get('spec')!r}")
+    included = selection.get("included") or {}
+    excluded = selection.get("excluded") or {}
+    record("the selection names the records it carried and the ones it left behind",
+           included.get("count", 0) > 0,
+           f"included={included.get('count')}, excluded={excluded.get('count')}, "
+           f"necessities={(selection.get('necessities_added') or {}).get('count')}")
+
+    rows = conversion.get("record_dispositions") or []
+    space = (selection.get("ordinal_space") or {}).get("records", 0)
+    record("the disposition table accounts for every record the read surfaced",
+           len(rows) == space and space > 0, f"{len(rows)} row(s) for the report's {space} record(s)")
+    in_order = all(row.get("position") == index for index, row in enumerate(rows))
+    record("the disposition rows name the read's own order", in_order,
+           "positions " + ",".join(str(row.get("position")) for row in rows[:8]) if rows else "no rows")
+    emitted = [row for row in rows if row.get("planned") == "emit"]
+    omitted = [row for row in rows if row.get("planned") == "omit"]
+    record("every planned-emit record was emitted with at least one target item",
+           all(row.get("disposition") == "emitted" and row.get("items", 0) > 0 for row in emitted)
+           and bool(emitted),
+           f"{len(emitted)} planned-emit row(s)")
+    record("every planned-omit record produced no target item",
+           all(row.get("disposition") == "omitted" and row.get("items", 0) == 0 for row in omitted),
+           f"{len(omitted)} planned-omit row(s)")
+
+    structure = (document.get("verification") or {}).get("structure") or {}
+    plan = structure.get("selection")
+    ok = (structure.get("state") == "verified" and plan is not None and plan.get("records") == len(rows)
+          and plan.get("emitted") == plan.get("planned_emit")
+          and plan.get("omitted") == plan.get("planned_omit")
+          and not plan.get("mismatched"))
+    record("the offline read-back verified the selected artifact against its plan",
+           ok, f"state={structure.get('state')}, plan={bounded(json.dumps(plan), 200)}")
+
+
 def report(args: argparse.Namespace, scratch: Path, document: dict, extra: dict | None = None) -> None:
     """The end of a run's report, shared by the native checks: say what became of the scratch tree and,
     when it was asked for, print the machine-readable summary.

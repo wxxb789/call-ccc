@@ -28,8 +28,8 @@ The normal feedback window is approximately 12 hours of agent work. If a goal pr
 | [0015](0015-github-copilot-cli-continuation.md) | Native two-way GitHub Copilot CLI continuation | 0002 | **Deferred 2026-11-21 (owner):** the runtime needs a GitHub Copilot entitlement the owner will bring on another machine, and he does not want Copilot installed on this host; the goal text and its `Done when` are unchanged |
 | [0016](0016-vscode-copilot-source-continuation.md) | Continue VS Code Copilot history in another harness | 0002 | **Deferred 2026-11-21 (owner):** no VS Code environment on this host; source-only scope unchanged |
 | [0017](0017-visual-studio-copilot-source-continuation.md) | Continue available Visual Studio Copilot trace history elsewhere | 0002 | **Deferred 2026-11-21 (owner):** Visual Studio is Windows-only and absent from this host; the conditional scope is unchanged |
-| [0018](0018-pi-selection-seam.md) | Fan the selection seam out to Pi | 0009d | **Implemented on `feat/0018-pi-selection-seam`; awaiting operator acceptance** |
-| [0019](0019-omp-selection-seam.md) | Fan the selection seam out to Oh My Pi | 0009d | Ready 2026-11-20 |
+| [0018](archive/0018-pi-selection-seam.md) | Fan the selection seam out to Pi | 0009d | Accepted: merged onto `main` as `6371db25`; archived |
+| [0019](0019-omp-selection-seam.md) | Fan the selection seam out to Oh My Pi | 0009d | **Implemented on `wxxb789/call-ccc-0019`; awaiting operator acceptance** |
 | [0020](0020-opencode-selection-seam.md) | Fan the selection seam out to OpenCode | 0009d | Ready 2026-11-20 |
 | [0021](0021-codex-source-selection-seam.md) | Fan the selection seam out to the Codex source direction | 0009d | Ready 2026-11-20 |
 

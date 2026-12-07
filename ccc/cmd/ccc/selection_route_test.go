@@ -87,8 +87,9 @@ func acceptedSources(t *testing.T) []string {
 
 // TestSelectionFlagsAreRefusedOutsideTheSelectionPairsBeforeTheSourceIsOpened pins the pair gate: both
 // flags, each on its own, are refused by name on every accepted source crossed with every target except
-// the pairs this build performs a selection on (Claude Code → Codex, goal 0009d, and Claude Code → Pi,
-// goal 0018), with the usage exit code, no read of the source and no file under the target home.
+// the pairs this build performs a selection on (Claude Code → Codex, goal 0009d; Claude Code → Pi, goal
+// 0018; Claude Code → OMP, goal 0019), with the usage exit code, no read of the source and no file under
+// the target home.
 func TestSelectionFlagsAreRefusedOutsideTheSelectionPairsBeforeTheSourceIsOpened(t *testing.T) {
 	continueEnvironment(t)
 	reads := selectionTestReader(t)
@@ -147,7 +148,7 @@ func TestSelectionFlagsAreRefusedOutsideTheSelectionPairsBeforeTheSourceIsOpened
 // pair would otherwise be skipped by its own answer and the matrix would pass about the wrong pairs.
 func selectionPair(source, target string) bool {
 	switch target {
-	case ccc.TargetCodex, ccc.TargetPi:
+	case ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP:
 		return source == "claude"
 	}
 	return false
@@ -169,7 +170,7 @@ func TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened(t *t
 		{name: "strict-without-select", args: []string{"--strict-selection"}, want: []string{"--strict-selection", "--select"}},
 	}
 	for _, arm := range arms {
-		for _, target := range []string{ccc.TargetCodex, ccc.TargetPi} {
+		for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP} {
 			t.Run(arm.name+"-"+target, func(t *testing.T) {
 				targetHome := t.TempDir()
 				args := append([]string{"continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", target,
@@ -195,13 +196,13 @@ func TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened(t *t
 	}
 }
 
-// TestAValidSelectionOnEitherPairReachesTheRead is the control: the same command line with a valid
+// TestAValidSelectionOnEveryPairReachesTheRead is the control: the same command line with a valid
 // specification passes the pair gate on each selection pair, loads no refusal, and asks the reader for
 // the session.
-func TestAValidSelectionOnEitherPairReachesTheRead(t *testing.T) {
+func TestAValidSelectionOnEveryPairReachesTheRead(t *testing.T) {
 	continueEnvironment(t)
 	reads := selectionTestReader(t)
-	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi} {
+	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP} {
 		t.Run(target, func(t *testing.T) {
 			reads.calls = 0
 			code, _, stderr := runCLI(t, "continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", target,
@@ -265,7 +266,7 @@ func TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad(t *testing.T) {
 }
 
 // TestSelectionIsStatedOnBothHelpSurfaces pins both help surfaces to the shipped acceptance surface: the
-// flags, both pairs that perform a selection, the refusal on every other pair and where those routes
+// flags, every pair that performs a selection, the refusal on every other pair and where those routes
 // arrive.
 func TestSelectionIsStatedOnBothHelpSurfaces(t *testing.T) {
 	for _, surface := range []struct {
@@ -285,7 +286,8 @@ func TestSelectionIsStatedOnBothHelpSurfaces(t *testing.T) {
 				"--strict-selection",
 				"claude:… --to codex",
 				"claude:… --to pi",
-				"0019-0021",
+				"claude:… --to omp",
+				"0020-0021",
 				"refused by name",
 			} {
 				if !strings.Contains(stdout, want) {
@@ -302,11 +304,11 @@ func TestSelectionIsStatedOnBothHelpSurfaces(t *testing.T) {
 // the human block prints the same selection and its required records.
 func TestContinueReportsTheSelectionOnBothSurfaces(t *testing.T) {
 	continueEnvironment(t)
-	// The Codex home is the environment's; the Pi home resolves through its own variable, and a
-	// derived home that does not exist is refused on a host whose user has never run Pi.
+	// The Codex home is the environment's; the Pi and OMP homes resolve through their own variable, and
+	// a derived home that does not exist is refused on a host whose user has never run either.
 	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
 	session := "9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10"
-	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi} {
+	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP} {
 		t.Run(target, func(t *testing.T) {
 			code, stdout, stderr := runCLI(t, "continue", "claude:"+session, "--to", target, "--select", "0-3",
 				"--dry-run", "--json", "--verify", "none", "--target-binary", missingTargetBinary)

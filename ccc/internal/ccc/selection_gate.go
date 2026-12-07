@@ -8,10 +8,10 @@ import (
 
 // ErrSelectionUnsupported reports a selection request this build does not perform on the invocation's
 // pair or read. Selection is performed on the routes the route table gives a lowering: the reference
-// pair (Claude Code → Codex) from goal 0009d and its Pi fan-out from goal 0018. The remaining target
-// routes arrive with goals 0019–0021, and a read that is not the characterized Claude Code transcript
-// (an archive projection, another provider) is not selected either, because the closure's own answers
-// only exist for that read.
+// pair (Claude Code → Codex) from goal 0009d and its Pi and OMP fan-outs from goals 0018/0019. The
+// remaining target routes arrive with goals 0020–0021, and a read that is not the characterized Claude
+// Code transcript (an archive projection, another provider) is not selected either, because the
+// closure's own answers only exist for that read.
 var ErrSelectionUnsupported = errors.New("selection is not performed on this pair by this build")
 
 // ErrSelectionSourceUnsupported reports a selection request over a read the closure does not establish:
@@ -32,11 +32,12 @@ func IsSelectionRefusal(err error) bool {
 
 // CheckSelectionRequest answers the selection request's own refusal for one invocation, before anything
 // is read: the pair, the flags' own combination and the specification's grammar are all answers about the
-// invocation, so a bad request costs no read. Selection is accepted only on the reference pair, and only
-// with --select present; a strict flag without a specification names nothing to select. The grammar is
-// read here as well as by the selector so a malformed specification is answered before a source read and
-// before a verification-option error can mask it (Q-0009b-06). The CLI asks this before it loads a
-// configuration and the core asks it again before it resolves a home or opens anything.
+// invocation, so a bad request costs no read. Selection is accepted only on the pairs the route table
+// gives a lowering, and only with --select present; a strict flag without a specification names nothing
+// to select. The grammar is read here as well as by the selector so a malformed specification is answered
+// before a source read and before a verification-option error can mask it (Q-0009b-06). The CLI asks
+// this before it loads a configuration and the core asks it again before it resolves a home or opens
+// anything.
 func CheckSelectionRequest(opts ContinueOptions) error {
 	if !selectionRequested(opts) {
 		return nil
@@ -49,8 +50,8 @@ func CheckSelectionRequest(opts ContinueOptions) error {
 	if !selectionPair(route, opts.Ref) {
 		return fmt.Errorf("%w: %s is refused on this pair (this run reads %q and writes %q). Selection "+
 			"is performed on the pairs with a lowering (%s); the remaining target routes arrive with "+
-			"goals 0019–0021", ErrSelectionUnsupported, supplied, opts.Ref.Provider,
-			route.Name, strings.Join(selectionPairNames(), " and "))
+			"goals 0020–0021", ErrSelectionUnsupported, supplied, opts.Ref.Provider,
+			route.Name, selectionPairSentence(selectionPairNames()))
 	}
 	if opts.Selection == nil {
 		return fmt.Errorf("%w: %s is refused without a specification: --strict-selection is the strict "+
@@ -98,6 +99,20 @@ func selectionPairNames() []string {
 		pairs = append(pairs, fmt.Sprintf("%s:… --to %s", route.SelectionSource, route.Name))
 	}
 	return pairs
+}
+
+// selectionPairSentence spells the accepted pairs as one English list ("a, b and c"): the refusal is a
+// diagnostic a caller reads, and a bare "and" between three or more pairs reads as a grammar slip rather
+// than a list of routes.
+func selectionPairSentence(pairs []string) string {
+	switch len(pairs) {
+	case 0:
+		return "none"
+	case 1:
+		return pairs[0]
+	default:
+		return strings.Join(pairs[:len(pairs)-1], ", ") + " and " + pairs[len(pairs)-1]
+	}
 }
 
 // selectionRequested answers whether the invocation asked for a selection at all: the presence of either

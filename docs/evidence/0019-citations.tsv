@@ -1,0 +1,35 @@
+# 0019 — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# The OMP native-load arm is the harness's own answer, which needs the OMP binary: its run is recorded
+#   verbatim in docs/evidence/0019-omp-selection-seam.md and scripts/omp-native-check.py --selection is the
+#   re-runnable arm. It cannot be a row here because it is not a gate-runnable Go test.
+# That arm's report reading, its marker assertions against the loader's get_messages answer and its
+#   target-projection provider check are Python cases under scripts/tests/ (selftest); the four-column
+#   form holds Go tests only.
+# The strict arm's refusal for a split pair is the selector's own rule (0009c's citations, unchanged) and
+#   is reached here only through the same route-independent call the D3 row exercises.
+# The default path's byte identity is the shared keep-all receipt (0009b's probe, re-derived by the gate);
+#   its row below names the same gate-runnable test the Pi increment cites, because the OMP writer is the
+#   same family cell with a shape and the receipt covers every route.
+#
+rule_id	test	package	artifact
+D1-lowering	TestOMPSelectedConversionCarriesTheClosedRecordsIntoOMPSOwnShape	./internal/ccc	D1/D2/D4 — the OMP writer lowers the closure's records through OMP's own family shape (title slot, target model binding), the excluded text is absent, every record has a disposition row, and the installed file verifies with the plan check
+D1-omit	TestOMPSelectedConversionWritesOnlyTheClosureResults	./internal/ccc	D1/D2 — the plan's omit half: a result the read links to no call is counted by the selection and never written into a selected OMP session
+D1-refusal	TestOMPSelectedConversionRefusesARecordWithNoPlanCheckedEvidence	./internal/ccc	D1 — a delivered record whose lowering places no plan-checked evidence refuses the whole selection by name, naming OMP as the route; an all-empty selection refuses rather than install an empty OMP session
+D1-split-unit	TestOMPSelectedConversionRefusesASplitUnitOnACompactionBoundary	./internal/ccc	D1 — a closed call/result unit with one side on a compaction boundary refuses before anything is written, in both directions, and the refusal names the route
+D2-report	TestContinueReportsTheSelectionOnBothSurfaces	./cmd/ccc	D2 — the CLI's JSON document carries the selection classes and a disposition row for every record on all three selection pairs, the structure block carries the plan check, and the human block prints the selection and its required records
+D2-plan-check	TestOMPSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree	./internal/ccc	D2 — the OMP structural read-back derives the plan check from the installed file: a mutated disposition row and an item at an omitted position each turn it red, while a matching artifact verifies
+D3-counterpart	TestOMPSelectedConversionCarriesTheCounterpartOfASplitPair	./internal/ccc	D3 — a specification naming a call's record carries the result record as a disclosed necessity and writes both, while the strict arm refuses the same selection by name
+D4-default-path	TestKeepAllConversionsMatchTheBeforeArmReceipts	./internal/ccc	D4 — every route's unflagged conversion of every probe document canonicalises to the receipts recorded before the seam existed, so the OMP route's default bytes did not move
+D5-bad-request	TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened	./cmd/ccc	D5 — on all three selection pairs an empty specification, a malformed one and a strict flag without --select are refused with the usage exit code, no read and nothing written
+D6-identity	TestOMPSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome	./internal/ccc	D6(a)(b)(c) — with the carried plan the archive's summary of an omitted progress event is not published as the call's completed outcome and the call stays counted outstanding; the same reduced document through the unflagged writer writes that summary, so the case fails without the seam
+D6-boundary	TestOMPSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFor	./internal/ccc	D6(d) — a compaction boundary record that accounts for a call and its result publishes the boundary alone and counts both by the writer's own category, named again in the record's disposition row; the unflagged writer over the same reduced document counts nothing
+D6-ancestry	TestOMPSelectedConversionKeepsAnOmittedRecordsPlaceInTheTree	./internal/ccc	D6(e) — the child of a record the selection omits hangs off the place the unflagged writer gives that record rather than the entry before it on the reduced stream, and the loader's walk still reaches OMP's model binding
+D6-prefix	TestOMPSelectedConversionStartsTheRetainedStreamAtTheBinding	./internal/ccc	D6(e) — a selection that omits the read's first record starts the retained stream at the resolved place (OMP's own model_change entry) without charging the relation as invented, and the Pi route charges the same zero for the same document
+D6-leaf	TestOMPSelectedConversionTakesTheLeafFromTheSeamNotTheLineWalk	./internal/ccc	D6(f) — the entry written last is checked against the read's own membership answer rather than the unflagged line walk (whose different answer over the same read is asserted beside it), and a read establishing the record off its line refuses the selection
+D6-reachability	TestOMPSelectedConversionRefusesARecordTheTargetTreeCannotPlace	./internal/ccc	D6 — a delivered record whose read stated no source line, and whose final entry the loader's walk from the last entry cannot reach, refuses the whole selection before installation
+OMP-model-provider	TestOMPSelectedConversionStatesTheTargetsOwnModelAndProviderOnEveryAssistantRecord	./internal/ccc	OMP's format requirement — every assistant record, a source answer's entry and the synthetic carried-call entry alike, states the target home's own provider and a non-empty model (the source's where recorded, the target's configured id otherwise); the Pi-shape and no-answer control arms prove the values cannot come from imported labels

@@ -152,9 +152,9 @@ Every target writer reads message text through `dialogueOf`.
   ordering is refused (`ErrUnrepresentableOrder`). Each occurrence carries one typed triple
   (established / required / planned).
 - **Codex lowering & acceptance (`0009d`)**: the flags are performed on the reference pair (Claude Code
-  → Codex; and, from `0018`, on Claude Code → Pi below) and only over the characterized transcript
-  read; an archive projection or any other provider is refused by name, because the closure's facts
-  exist only for that read. The Codex
+  → Codex; and, from `0018`/`0019`, on Claude Code → Pi and Claude Code → OMP below) and only over the
+  characterized transcript read; an archive projection or any other provider is refused by name, because
+  the closure's facts exist only for that read. The Codex
   route's `ConvertSelected` lowers the closure's `closedRecord`s and `closedUnit`s directly (never a
   second selector pass or conversion): only carried records are written, a record's **established**
   off-line membership is refused while unestablished membership is not reconstructed from the unflagged
@@ -187,8 +187,23 @@ Every target writer reads message text through `dialogueOf`.
   `Entry.Parent`, with no stated source line for its place, refuses the same way (`ErrUnrepresentableLeaf`)
   — a linear-parse read may be a projection whose ancestry places the record on a branch the reduced
   stream does not hold.
+- **OMP lowering (`0019`)**: the flags are performed on Claude Code → OMP beside the reference and Pi
+  routes and only over the same characterized transcript read. `ConvertSelectedToOMPSession` is the same
+  family walk `0018` established — the read's whole record stream is walked, only the closure's records
+  produce entries, the source's own relations place them, and a delivered record that places no evidence,
+  loses a recorded call or splits a boundary unit refuses the whole selection by name, naming OMP as the
+  route that refused. What is OMP's own is not shared with Pi and is not weakened either way: the file
+  opens with its title slot, a session-level `model_change` binding carries the target home's own
+  `<provider>/<model>` answer and stands on the walk the loader makes from the file's leaf, and every
+  assistant record — a source answer's entry and the entry the writer synthesizes for carried calls alike
+  — states the target home's own provider and a non-empty model (the source's model where the record
+  recorded one, the target home's configured id where it recorded none). The source's harness label
+  (`claude`) is never written as an endpoint. The structural read-back derives the same plan check
+  (`structure.selection`) from the installed file, and the native arm asserts the selected history
+  against OMP's own `get_messages` answer and the target-projection provider on every assistant record.
 - **Scope**: goal 0009's reference route is Claude Code → Codex, and goal 0018 carries the same flags to
-  Claude Code → Pi; OMP, OpenCode, and Codex-as-source are separate later increments (`0019`–`0021`).
+  Claude Code → Pi; goal 0019 carries them to Claude Code → OMP. OpenCode and Codex-as-source are
+  separate later increments (`0020`–`0021`).
 
 ## Contractive Review Bound
 

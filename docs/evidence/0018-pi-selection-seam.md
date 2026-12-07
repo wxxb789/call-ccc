@@ -1,7 +1,7 @@
 # Evidence — 0018 — Fan the selection seam out to Pi
 
 Branch `feat/0018-pi-selection-seam` at base `0075078` (0009f's squash merge). Contract:
-[`docs/goals/0018-pi-selection-seam.md`](../goals/0018-pi-selection-seam.md); plan:
+[`docs/goals/archive/0018-pi-selection-seam.md`](../goals/archive/0018-pi-selection-seam.md); plan:
 [`docs/plans/0018-pi-selection-seam.md`](../plans/0018-pi-selection-seam.md) (its "where the implementation
 departed" section names the choices the accepted plan left open); citations:
 [`0018-citations.tsv`](0018-citations.tsv).

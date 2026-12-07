@@ -178,8 +178,8 @@ type targetRoute struct {
 	// SelectionSource is the source-provider label this route performs the selection flags over, or empty
 	// when this route has no lowering for a closed selection. It is the route table's own answer to
 	// "which reads this target selects from": goal 0009d lowered the reference pair (Claude Code →
-	// Codex) and goal 0018 fanned the seam out to Pi, so both name the characterized Claude Code
-	// transcript and every other pair is refused by name.
+	// Codex) and goals 0018/0019 fanned the seam out to Pi and OMP, so all three name the characterized
+	// Claude Code transcript and every other pair is refused by name.
 	SelectionSource string
 
 	ResolveHome func(explicit string) (string, bool, error)
@@ -196,10 +196,10 @@ type targetRoute struct {
 	// answer is detached from the binding's own state, so no raw, mutable conversation and no backing
 	// state reaches a writer -- and the binding is the seam the selection increments lower from.
 	Convert func(bound boundSource, in targetConvertInput) (convertedTarget, error)
-	// ConvertSelected is this route's lowering of a closed selection (0009d, and 0018's Pi route). It is
-	// nil on every route that does not accept the selection flags yet; a route that sets it lowers the
-	// closed records and units directly, so the selection's own product -- not a second document walk --
-	// is what the writer receives.
+	// ConvertSelected is this route's lowering of a closed selection (0009d's reference route, 0018's Pi
+	// route and 0019's OMP route). It is nil on every route that does not accept the selection flags
+	// yet; a route that sets it lowers the closed records and units directly, so the selection's own
+	// product -- not a second document walk -- is what the writer receives.
 	ConvertSelected func(selection closedSelection, in targetConvertInput) (convertedTarget, error)
 	Install         func(ctx context.Context, session convertedTarget, in targetInstallInput) (string, string, error)
 	// StructureRoot is the directory inside a data directory that holds the target's sessions.
@@ -619,9 +619,14 @@ func ompRoute() targetRoute {
 		BinaryDefault: OMPBinaryDefault,
 		PinVersion:    OMPFormatVersion,
 		FormatLimits:  ompFormatLimits(),
-		ResolveHome:   ResolveOMPHome,
-		Probe:         ProbeOMPBinary,
-		Facts:         ompFacts,
+		// Goal 0019 carries the same seam to this route: the characterized Claude Code transcript's read
+		// is what a closed selection is established over, and the OMP writer lowers its records and units
+		// through OMP's own family shape -- its title slot, its session model binding and the target
+		// home's provider/model answers -- rather than through Pi's, whose resume contract differs.
+		SelectionSource: claudeCodeProvider,
+		ResolveHome:     ResolveOMPHome,
+		Probe:           ProbeOMPBinary,
+		Facts:           ompFacts,
 		// A dry run never starts the harness, and this format needs its answer: the session's own model
 		// binding and the endpoint label on every assistant record are what the harness restores a session
 		// from and what its request builder reads. A run that installs asks, and records its own answer.
@@ -635,7 +640,8 @@ func ompRoute() targetRoute {
 				"asks the harness and records its own answer, which is what this format needs for its " +
 				"loader to open the session again"}
 		},
-		Convert: convertToOMPTarget,
+		Convert:         convertToOMPTarget,
+		ConvertSelected: convertSelectedToOMPTarget,
 		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallOMPSession(session.Raw.(PiSession), in.Home)
 		},

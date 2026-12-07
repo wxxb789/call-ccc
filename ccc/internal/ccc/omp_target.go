@@ -136,8 +136,8 @@ func piTitleSlotLine(timestamp string) []byte {
 	return []byte(line + "\n")
 }
 
-// convertToOMPTarget is this route's conversion entry; the selection increment (0019) lowers from the
-// binding it is handed.
+// convertToOMPTarget is this route's unflagged conversion entry; its selected sibling
+// (convertSelectedToOMPTarget) lowers the closure from the binding it is handed.
 func convertToOMPTarget(bound boundSource, in targetConvertInput) (convertedTarget, error) {
 	conv := bound.snapshot()
 	session, err := ConvertToOMPSession(conv, OMPTargetOptions{
@@ -173,12 +173,53 @@ func convertToOMPTarget(bound boundSource, in targetConvertInput) (convertedTarg
 // one could never be found while a report called it installed. A document that records none is refused
 // here (ErrNoTargetCwd), before anything is written.
 func ConvertToOMPSession(conv Conversation, opts OMPTargetOptions) (PiSession, error) {
-	return convertToPiFamilySession(conv, PiTargetOptions{
+	return convertToPiFamilySession(conv, ompTargetAsPi(opts), ompFamilyConversion(opts))
+}
+
+// ompTargetAsPi is the family writer's own option set, filled from OMP's: the identity, version and
+// instant rules are the family's, and OMP's own members are the shape's (ompFamilyConversion).
+func ompTargetAsPi(opts OMPTargetOptions) PiTargetOptions {
+	return PiTargetOptions{
 		SessionID:    opts.SessionID,
 		CLIVersion:   opts.CLIVersion,
 		Now:          opts.Now,
 		MaxToolNames: opts.MaxToolNames,
-	}, ompFamilyConversion(opts))
+	}
+}
+
+// convertSelectedToOMPTarget is this route's selection entry: OMP's family shape fills the provider and
+// model its request builder requires from the target home's own answer, never a source-side label.
+func convertSelectedToOMPTarget(selection closedSelection, in targetConvertInput) (convertedTarget, error) {
+	session, err := ConvertSelectedToOMPSession(selection, OMPTargetOptions{
+		CLIVersion:     in.CLIVersion,
+		Now:            in.Now,
+		MaxToolNames:   in.MaxToolNames,
+		Provider:       in.Provider,
+		Model:          in.Model,
+		ProviderDetail: in.ProviderDetail,
+	})
+	if err != nil {
+		return convertedTarget{}, err
+	}
+	return convertedTarget{
+		ID:           session.SessionID,
+		FileName:     session.FileName,
+		Directory:    session.Directory,
+		Cwd:          session.Cwd,
+		StartedAt:    session.StartedAt,
+		Data:         session.Data,
+		Carried:      session.Carried,
+		Losses:       session.Losses,
+		Raw:          session,
+		Dispositions: session.Dispositions,
+	}, nil
+}
+
+// ConvertSelectedToOMPSession turns a closed selection into an OMP session through the same identity,
+// clock, tree and record walk the unflagged conversion writes, with OMP's own title slot, session model
+// binding and provider/model answers. It writes no file; installation is the caller's step.
+func ConvertSelectedToOMPSession(selection closedSelection, opts OMPTargetOptions) (PiSession, error) {
+	return convertSelectedToFamilySession(selection, ompTargetAsPi(opts), ompFamilyConversion(opts))
 }
 
 // ompFamilyConversion is OMP's own half of a family conversion: the pin, the spelling its installer
@@ -193,6 +234,7 @@ func ompFamilyConversion(opts OMPTargetOptions) piFamilyConversion {
 	return piFamilyConversion{
 		PinVersion: OMPFormatVersion,
 		ProjectDir: OMPProjectDir,
+		RouteName:  "OMP",
 		Shape: piFamilyShape{
 			Name:                   piFamilyOMP,
 			titleSlot:              true,
