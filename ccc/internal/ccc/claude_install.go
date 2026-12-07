@@ -58,13 +58,18 @@ func InstallClaudeTranscript(transcript ClaudeTranscript, home string) (string, 
 func VerifyClaudeTranscriptStructure(
 	ctx context.Context, projectsDir string, transcript ClaudeTranscript, cfg config.Config,
 ) (StructureVerification, error) {
-	return verifyStructure(ctx, projectsDir, parser.AgentClaude, structureMethodClaude,
+	verification, err := verifyStructure(ctx, projectsDir, parser.AgentClaude, structureMethodClaude,
 		"Claude", structureReaderClaude,
 		filepath.Join(projectsDir, filepath.FromSlash(transcript.Directory), transcript.FileName),
 		os.ReadFile,
 		func(readBack Conversation, installed []byte) roundTripComparison {
 			return compareClaudeRoundTrip(transcript, readBack, installed)
 		}, cfg)
+	if err != nil {
+		return verification, err
+	}
+	applySelectionPlanCheck(&verification, transcript.Items, transcript.Dispositions)
+	return verification, nil
 }
 
 // compareClaudeRoundTrip names every way the file's read-back differs from the target document, through

@@ -214,6 +214,16 @@ func recordCarriesNothing(message Message, linkedResult bool) bool {
 	return dialogueOf(message).Text == ""
 }
 
+// invocationUnit answers the call occurrence one recorded call row stands for: the row itself, or the
+// first row of the group the reader projected one invocation into (a Codex multi-file apply_patch). The
+// writer coalesces the same group, so a projection is never counted as a second call.
+func invocationUnit(record boundRecord, call int) callOccurrence {
+	if call >= 0 && call < len(record.callUnits) && record.callUnits[call].Record.occurrence != nil {
+		return record.callUnits[call]
+	}
+	return callOccurrence{Record: record.id, Call: call}
+}
+
 // selectFrom applies one selection specification to a read conversation: it runs the keep-all pass over
 // the document, resolves the specification against the ordinal values the read supplied, and answers the
 // closed selection and its report, or a refusal. It is pure -- no I/O, no clock, no globals -- and
@@ -434,6 +444,11 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 		}
 		for callIndex := range records[index].message.ToolCalls {
 			call := callOccurrence{Record: records[index].id, Call: callIndex}
+			if unit := invocationUnit(records[index], callIndex); unit.Call != callIndex {
+				// A later row of one invocation the reader projected into several (a multi-file
+				// apply_patch), not a second call.
+				continue
+			}
 			if !answered[call] {
 				undischargedCount++
 				undischargedOrdinals = append(undischargedOrdinals, ordinals[index])
@@ -464,9 +479,16 @@ func selectFrom(conversation Conversation, spec string, strict bool) (closedSele
 			established: recordEstablished, required: requirement, planned: planned,
 		})
 		for callIndex := range records[index].message.ToolCalls {
+			callPlan := planned
+			if unit := invocationUnit(records[index], callIndex); unit.Call != callIndex {
+				// A later row of one invocation the reader projected into several is not emitted as its
+				// own call: the unit's head crosses as the invocation, and this row is accounted by the
+				// writer's coalescing.
+				callPlan = planOmit
+			}
 			product.decisions = append(product.decisions, selectionDecision{
 				kind: occurrenceCall, record: records[index].id, call: callIndex, ordinal: ordinals[index],
-				established: recordEstablished, required: requirement, planned: planned,
+				established: recordEstablished, required: requirement, planned: callPlan,
 			})
 		}
 		for _, handle := range records[index].results {

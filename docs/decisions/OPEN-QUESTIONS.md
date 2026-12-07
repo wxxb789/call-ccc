@@ -3591,3 +3591,74 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   0008 record states the boundary never claims a member of a store.
 - **Settled by:** `scripts/opencode-native-check.py`'s exported-records comparison (recorded verbatim in
   `docs/evidence/0020-opencode-selection-seam.md`) and the 0008 evidence's measured export rule.
+
+## Q-0021-01 — The Codex source direction's off-line case is a declared synthetic shape
+
+- **Status:** resolved (default taken by the 0021 implement stage, 2026-12-08)
+- **Question:** Goal 0021's D6 requires a delivered record the read establishes off the source's own line
+  to be omitted and counted, never re-parented onto a synthesized boundary node. The carried Codex reader
+  surfaces no per-record identity, no parent relation and no branch verdict (`Conversation.Branch` is set
+  only by the Claude reader's linearity verdict), so a production Codex read can never state the negative
+  membership answer the rule asks for. Is the rule proved by a synthetic shape, by an inference added to
+  the binding, or not at all?
+- **Options:** (a) infer membership from the Codex fork fields (`CodexFork.ParentTurns`, turn contexts) or
+  from record order; (b) leave the rule unexercised because no real Codex read states it; (c) drive the
+  lowering with a declared synthetic `Conversation` shape that carries recorded identities and a resolved
+  branch, and supply the one negative answer through a wrapper over the real closure's binding, as 0018's
+  synthetic boundary shape and 0020's stub-driven membership refusal do.
+- **Default taken:** (c). (a) is per-dialect inference at the read boundary: the reader does not state
+  which surfaced record stands off the fork's line (the replayed prefix is suppressed before it is
+  surfaced), so an inference would decide a fact the source did not record — the abstraction-boundary
+  failure `0009b` names. (b) would leave the lowering's contract untested where the goal asks for it. The
+  shape and the wrapper are named in the plan, the runtime invariants and
+  `docs/evidence/0021-codex-source-selection-seam.md`; the records, the window and the target are the
+  same in both arms, and only the carried membership answer moves.
+- **Reversal:** a carried Codex read that exposes the fork's replay boundary and the membership of each
+  surfaced record (or an authoritative source-side answer) replaces the wrapper with the binding's own
+  answer; the synthetic shape then becomes a read the fixture can hold.
+- **Settled by:** `TestClaudeSelectedConversionOmitsAnOffPathBranchRatherThanReparentItOntoTheBoundary`
+  (both arms) and the plan's departure note.
+
+## Q-0021-02 — A closed unit recorded on a Claude Code compaction boundary refuses
+
+- **Status:** resolved (default taken by the 0021 implement stage, 2026-12-08)
+- **Question:** D6(d) asks the seam to carry the calls and results a compaction boundary accounts for.
+  0018 and 0020 count them under a writer category because their formats have an entry that can hold the
+  count; the Claude Code transcript's compaction pair is a system marker plus a summary record and has no
+  tool part or message for a call or result. What does this route do with a closed unit recorded on a
+  boundary?
+- **Options:** (a) write the boundary and silently leave the unit out; (b) write the unit as an ordinary
+  record after the boundary; (c) refuse the whole selection by name; (d) add a counted ledger category
+  the artifact cannot show.
+- **Default taken:** (c). (a) loses evidence the closure required and (d) names a count the target file
+  has no record of; both are the "planned evidence or a refusal" rule inverted. (b) states work the
+  session did after compaction, a turn the source never recorded. The carried Codex read records no call
+  or result on a `compacted` record (`replacement_history` is skipped), so no real source shape reaches
+  it; the shape is synthetic and the refusal names the recorded invocation the boundary cannot hold.
+- **Reversal:** a target format with a boundary record that can carry tool evidence, or a source whose
+  boundary records state one, gains a counted ledger category at that route (as 0018/0020 did); until
+  then the refusal is the truthful answer.
+- **Settled by:** `TestClaudeSelectedConversionRefusesAClosedUnitOnACompactionBoundary`.
+
+## Q-0021-03 — The Codex source's invocation unit is the reader's projection group
+
+- **Status:** resolved (default taken by the 0021 implement stage, 2026-12-08)
+- **Question:** The carried Codex reader folds a `function_call_output` onto the record that carries the
+  call, and projects one multi-file `apply_patch` into one call row per file it names on that record. The
+  0009b binding linked a result only where exactly one call occurrence in the read carried its id, so the
+  projection group left the output unpaired and the closure counted one invocation twice. Which
+  occurrence is the unit, and where is that decided?
+- **Options:** (a) pair by "nearest prior call with the id", re-derived over the reduced document; (b)
+  keep the unique-id rule and let the writer infer the pair; (c) characterize the Codex dialect at the
+  read boundary: a record's rows sharing a non-empty id are one invocation (the first row is its unit),
+  the record's folded output links there, and only a result recorded elsewhere falls back to an id exactly
+  one unit carries; the Claude transcript's rule is unchanged and no other provider is grouped.
+- **Default taken:** (c). (a) is the exact failure `sourceResultPairs` exists to prevent: a window can
+  leave the read's call record out, and re-reading the pairing over the window would choose a nearer
+  occurrence the read did not name. (b) publishes a call the report calls unpaired. (c) mirrors the
+  writer's existing `distinctCalls` rule and the reader's own recorded projection; it is scoped to the
+  Codex dialect, so a Claude read keeps its established rule.
+- **Reversal:** a reader that marks a projected row as one invocation (or a per-occurrence pairing answer
+  from the read) replaces the grouping; the closure's unit and the writer's coalescing then read that
+  answer directly.
+- **Settled by:** `TestClaudeSelectedConversionPairsTheCodexProjectionGroupAsTheReadDid`.

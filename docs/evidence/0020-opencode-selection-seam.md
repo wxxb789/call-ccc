@@ -1,7 +1,7 @@
 # Evidence — 0020 — Fan the selection seam out to OpenCode
 
 Branch `wxxb789/call-ccc-0020` at base `0fd4a16` (0019's squash merge). Contract:
-[`docs/goals/0020-opencode-selection-seam.md`](../goals/0020-opencode-selection-seam.md); plan:
+[`docs/goals/archive/0020-opencode-selection-seam.md`](../goals/archive/0020-opencode-selection-seam.md); plan:
 [`docs/plans/0020-opencode-selection-seam.md`](../plans/0020-opencode-selection-seam.md) (its "where the
 implementation departed" section names the choices the accepted plan left open); citations:
 [`0020-citations.tsv`](0020-citations.tsv).

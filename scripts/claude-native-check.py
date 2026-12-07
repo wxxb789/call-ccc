@@ -35,9 +35,18 @@ reported losses, CLI shape); this script is the re-derivable native evidence, th
 `scripts/upstream-compare.py` is for the carried tree's behaviour and `scripts/codex-native-check.py` is
 for the other route.
 
+With ``--selection SPEC`` the source-direction arm (goal 0021) converts with ``--select SPEC`` instead:
+the report's selection block, its per-record disposition table and the plan check the offline structural
+read-back performed are checked, and the marker expectations are asserted against the installed
+transcript's own records. ``--marker`` names history the selection must carry; ``--excluded-marker``
+names history it must leave behind, and the copied source is proved to hold each excluded marker so the
+claim cannot pass vacuously.
+
     python3 scripts/claude-native-check.py
     python3 scripts/claude-native-check.py --claude /path/to/claude \\
         --resume-prompt "Summarise in one sentence what this conversation records about retry attempts."
+    python3 scripts/claude-native-check.py --selection 0-2 \\
+        --marker "Where is the retry cap configured?" --excluded-marker "And the attempt limit?"
     python3 scripts/claude-native-check.py --json          # machine-readable summary on stdout
 
 `--resume-prompt` needs a harness that can actually answer on this host (its model access comes from the
@@ -76,10 +85,12 @@ from native_check_common import (  # noqa: E402  (path set up above)
     SHELL_SYNTAX_CHARACTERS,
     TURN_OUTPUT_MARKER,
     bounded_block,
+    check_selection_report,
     jsonl_parse_error,
     record,
     rewrite_source_cwd,
     run,
+    session_records,
     sha256,
     shell_words,
     tree_digest,
@@ -98,6 +109,22 @@ GO_TAGS = "fts5"
 #: `bin/ccc-native-check`: the two harnesses are run side by side, and one overwriting the other's binary
 #: mid-run would make a failure unreadable.
 BINARY = Path("bin", "ccc-native-check-claude")
+
+#: The selection the source-direction arm converts when ``--selection`` is given without markers, and
+#: the markers it asserts: records 0-2 are the fixture's opening prompt, the shell call with its folded
+#: output, and the first answer. The compaction boundary and the exchange after it stay behind, so the
+#: default arm proves their text absent and the copied source's own records to hold it.
+DEFAULT_SELECTION = "0-2"
+DEFAULT_SELECTED_MARKERS = (
+    "Where is the retry cap configured?",
+    "It is set in internal/retry/config.go.",
+    "internal/retry/config.go:41: maxBackoffSeconds = 30",
+)
+DEFAULT_EXCLUDED_MARKERS = (
+    "And the attempt limit?",
+    "Four attempts, in internal/retry/policy.go.",
+    "Compacted: the retry cap question was answered",
+)
 
 #: Where inside the scratch directory the scratch Codex source root and the working directory the
 #: fixture's recorded `cwd` is rewritten to live. Named here so the offline cases in
@@ -279,6 +306,42 @@ def turn_answer(stdout: str, stderr: str) -> str:
     return (stdout or "").strip() or (stderr or "").strip()
 
 
+def value_strings(value) -> list[str]:
+    """Every string a decoded JSON value holds, in the value's own order: the history a record states,
+    rather than a serialized copy a marker could match through escaping."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for key in value for text in value_strings(value[key])]
+    if isinstance(value, list):
+        return [text for entry in value for text in value_strings(entry)]
+    return []
+
+
+def history_strings(path: Path) -> list[str]:
+    """Every string one JSONL file's records hold, decoded from the file's own lines."""
+    return [text for entry in session_records(path.read_text(encoding="utf-8"))
+            for text in value_strings(entry)]
+
+
+def check_selected_markers(
+    markers: list[str], excluded: list[str], installed: Path, source: Path,
+) -> None:
+    """The selection's two halves, asserted against the installed transcript's own records: every marker
+    the selection must carry is in the target's history, every excluded marker is absent from it, and
+    every excluded marker is in the copied source so an absence that was never there cannot pass."""
+    history = history_strings(installed)
+    for marker in markers:
+        record(f"the installed transcript's own records hold the selected history: {marker!r}",
+               any(marker in value for value in history))
+    source_values = history_strings(source)
+    for marker in excluded:
+        record(f"the installed transcript's own records omit the excluded history: {marker!r}",
+               not any(marker in value for value in history))
+        record(f"the excluded marker is in the source the selection leaves behind: {marker!r}",
+               any(marker in value for value in source_values))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
@@ -291,11 +354,32 @@ def main(argv: list[str] | None = None) -> int:
                         help="run one real turn in the installed session with this prompt")
     parser.add_argument("--expect",
                         help="require the resume turn's answer to contain this text")
+    parser.add_argument("--selection", default=None,
+                        help="convert with --select SPEC and assert the report's selection block, the "
+                             "disposition table, the plan check and the marker expectations against the "
+                             "installed transcript's own records (goal 0021)")
+    parser.add_argument("--marker", action="append", default=[],
+                        help="history the selected conversion must carry (repeatable; with --selection)")
+    parser.add_argument("--excluded-marker", action="append", default=[],
+                        help="history the selected conversion must omit, and the source copy must hold "
+                             "(repeatable; with --selection)")
     parser.add_argument("--keep", action="store_true",
                         help="keep the scratch directory and say where it is")
     parser.add_argument("--json", action="store_true",
                         help="also print a machine-readable summary")
     args = parser.parse_args(argv)
+    if args.selection is None and (args.marker or args.excluded_marker):
+        print("--marker/--excluded-marker describe a selection and need --selection SPEC",
+              file=sys.stderr)
+        return 2
+    if args.selection is not None and not args.marker and not args.excluded_marker:
+        if args.selection != DEFAULT_SELECTION:
+            print(f"--selection {args.selection!r} without markers: this harness knows the fixture's "
+                  f"history only for its default selection {DEFAULT_SELECTION!r}; name --marker and/or "
+                  f"--excluded-marker for another spec", file=sys.stderr)
+            return 2
+        args.marker = list(DEFAULT_SELECTED_MARKERS)
+        args.excluded_marker = list(DEFAULT_EXCLUDED_MARKERS)
 
     repo = args.repo.resolve()
     fixture_root = repo / FIXTURE_ROOT
@@ -370,11 +454,19 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         record("ccc builds with the flags upstream ships", True)
 
-        env = {"CODEX_SESSIONS_DIR": str(codex_root)}
-        convert = run([
+        # The archive is isolated to this run's scratch tree: inspecting the installed session must not
+        # open a host archive whose data version a build here cannot read, and a conversion must never be
+        # decided by one either. The Codex check seeds the same variable for the same reason.
+        archive_dir = scratch / "archive"
+        archive_dir.mkdir(exist_ok=True)
+        env = {"CODEX_SESSIONS_DIR": str(codex_root), "AGENTSVIEW_DATA_DIR": str(archive_dir)}
+        convert_command = [
             str(repo / BINARY), "continue", f"{SOURCE_PROVIDER}:{args.session}", "--to", TARGET_PROVIDER,
             "--target-home", str(home), "--target-binary", claude, "--json",
-        ], cwd=repo, env=env)
+        ]
+        if args.selection is not None:
+            convert_command += ["--select", args.selection]
+        convert = run(convert_command, cwd=repo, env=env)
         document: dict = {}
         if convert.returncode != 0:
             # The CLI writes its JSON document before it decides its exit code, so a failed verification
@@ -440,6 +532,9 @@ def main(argv: list[str] | None = None) -> int:
         record("the structural read-back of the installed file is verified",
                verification["structure"]["state"] == "verified",
                f"{verification['structure']['state']} — {verification['structure']['method']}")
+        if args.selection is not None:
+            check_selection_report(args.selection, document)
+            check_selected_markers(args.marker, args.excluded_marker, installed, destination)
 
         # (c) The installed file is read back by this script's own invocation of the inherited reader,
         # not by the conversion's own structure block: `ccc inspect` is a second process reading the same
@@ -448,7 +543,7 @@ def main(argv: list[str] | None = None) -> int:
         # tool-result record among its user messages), so the comparison is over the counts that name
         # evidence; the reader's own message counts are printed beside them.
         readback = run([str(repo / BINARY), "inspect", f"{TARGET_PROVIDER}:{session_id}", "--json"],
-                       cwd=repo, env={CLAUDE_HOME_ENV: str(home)})
+                       cwd=repo, env={CLAUDE_HOME_ENV: str(home), "AGENTSVIEW_DATA_DIR": str(archive_dir)})
         try:
             reader = json.loads(readback.stdout).get("source", {}).get("counts", {})
         except json.JSONDecodeError:

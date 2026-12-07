@@ -134,6 +134,10 @@ type ClaudeTranscript struct {
 	Items      []TargetItem `json:"-"`
 	Carried    Carried      `json:"carried"`
 	Losses     []Loss       `json:"losses"`
+	// Dispositions is the per-record plan a selected conversion followed, one row for every record the
+	// read surfaced. It is nil for the unflagged writer, whose line lowering reports its omissions
+	// through the loss list instead.
+	Dispositions []SelectionDisposition `json:"-"`
 }
 
 // convertToClaudeTarget is this route's conversion entry; the selection increments (0009c/0009d) lower
@@ -170,13 +174,40 @@ func convertToClaudeTarget(bound boundSource, in targetConvertInput) (convertedT
 // resumed while a report called it installed. A document that records none is refused here, before
 // anything is written.
 func ConvertToClaudeTranscript(conv Conversation, opts ClaudeTargetOptions) (ClaudeTranscript, error) {
+	builder, identity, err := newClaudeTranscriptBuilder(conv, opts)
+	if err != nil {
+		return ClaudeTranscript{}, err
+	}
+	builder.writeConversation(conv)
+	if err := selectedLeafRefusal(conv.Messages, builder.tree.lastOrigin.sourceID, conv.Source.Provider); err != nil {
+		return ClaudeTranscript{}, err
+	}
+	return builder.transcript(identity)
+}
+
+// claudeTranscriptIdentity is the fresh identity and the target facts one conversion writes with, shared
+// by the unflagged and the selected entries so the two cannot drift on them.
+type claudeTranscriptIdentity struct {
+	sessionID  string
+	cliVersion string
+	cwd        string
+	project    string
+	startedAt  time.Time
+}
+
+// newClaudeTranscriptBuilder answers the builder one conversion walks, with its encoder ready: the fresh
+// identity, the source's own tree and the target facts. The source's recorded working directory is
+// required here, before anything is written.
+func newClaudeTranscriptBuilder(
+	conv Conversation, opts ClaudeTargetOptions,
+) (*claudeTranscriptBuilder, claudeTranscriptIdentity, error) {
 	// The recorded directory travels as it was recorded: trimming answers only whether one was recorded
 	// at all. A directory name may legitimately end in whitespace, and every use this value has -- the
 	// project directory the target's own discovery spells (ClaudeProjectDir), the recorded `cwd`, the
 	// printed `cd`, and the directory the native verification runs from -- has to agree with the source.
 	cwd := conv.Source.Cwd
 	if strings.TrimSpace(cwd) == "" {
-		return ClaudeTranscript{}, ErrNoTargetCwd
+		return nil, claudeTranscriptIdentity{}, ErrNoTargetCwd
 	}
 	now := opts.Now
 	if now.IsZero() {
@@ -190,7 +221,7 @@ func ConvertToClaudeTranscript(conv Conversation, opts ClaudeTargetOptions) (Cla
 	if sessionID == "" {
 		generated, err := newUUIDV4()
 		if err != nil {
-			return ClaudeTranscript{}, fmt.Errorf("generating a target session id: %w", err)
+			return nil, claudeTranscriptIdentity{}, fmt.Errorf("generating a target session id: %w", err)
 		}
 		sessionID = generated
 	}
@@ -219,28 +250,31 @@ func ConvertToClaudeTranscript(conv Conversation, opts ClaudeTargetOptions) (Cla
 	}
 	builder.encoder = json.NewEncoder(&builder.buffer)
 	builder.encoder.SetEscapeHTML(false)
-	builder.writeConversation(conv)
-	if builder.uuidErr != nil {
-		return ClaudeTranscript{}, builder.uuidErr
+	return builder, claudeTranscriptIdentity{
+		sessionID: sessionID, cliVersion: cliVersion, cwd: cwd,
+		project: ClaudeProjectDir(cwd), startedAt: startedAt,
+	}, nil
+}
+
+// transcript answers the converted document once the builder has walked its records.
+func (b *claudeTranscriptBuilder) transcript(identity claudeTranscriptIdentity) (ClaudeTranscript, error) {
+	if b.uuidErr != nil {
+		return ClaudeTranscript{}, b.uuidErr
 	}
-	if err := selectedLeafRefusal(conv.Messages, builder.tree.lastOrigin.sourceID, conv.Source.Provider); err != nil {
-		return ClaudeTranscript{}, err
-	}
-	carried := builder.carried
-	carried.Bytes = builder.buffer.Len()
-	project := ClaudeProjectDir(cwd)
+	carried := b.carried
+	carried.Bytes = b.buffer.Len()
 	return ClaudeTranscript{
-		SessionID:  sessionID,
-		CLIVersion: cliVersion,
-		FileName:   sessionID + ".jsonl",
-		Project:    project,
-		Directory:  project,
-		Cwd:        cwd,
-		StartedAt:  startedAt,
-		Data:       bytes.Clone(builder.buffer.Bytes()),
-		Items:      builder.items,
+		SessionID:  identity.sessionID,
+		CLIVersion: identity.cliVersion,
+		FileName:   identity.sessionID + ".jsonl",
+		Project:    identity.project,
+		Directory:  identity.project,
+		Cwd:        identity.cwd,
+		StartedAt:  identity.startedAt,
+		Data:       bytes.Clone(b.buffer.Bytes()),
+		Items:      b.items,
 		Carried:    carried,
-		Losses:     builder.losses(),
+		Losses:     b.losses(),
 	}, nil
 }
 
@@ -340,6 +374,16 @@ type claudeTranscriptBuilder struct {
 	ledger
 
 	sawBoundary bool
+	// selected marks the route's own lowering of a closed selection: the unflagged walk keeps its bytes
+	// and report, and the selected walk writes only the closure's results and may omit a source record
+	// the read established off its line.
+	selected bool
+	// lossInactiveBranch counts source records the selection delivered but the read established off the
+	// source's own line: they are omitted and counted rather than chained onto a synthesized boundary.
+	lossInactiveBranch int
+	// selectionDroppedText says a delivered record's own text had no truthful record here. The selected
+	// walk refuses the whole selection rather than report the record carried when its words vanished.
+	selectionDroppedText bool
 	// tree maps the source's own record relations onto the transcript's records. The loader walks a
 	// record's ancestors from the file's last record (measured: it warns "none carry parentUuid links;
 	// only N reached the resumed conversation" for a file whose records are not linked), so every record
@@ -368,11 +412,14 @@ func (b *claudeTranscriptBuilder) write(record claudeRecord) {
 func (b *claudeTranscriptBuilder) writeConversation(conv Conversation) {
 	for index, message := range conv.Messages {
 		b.messageIndex = index
-		b.writeMessage(message)
+		b.writeMessage(message, nil)
 	}
 }
 
-func (b *claudeTranscriptBuilder) writeMessage(message Message) {
+// writeMessage lowers one record. plan is the selected conversion's own answer about which of the
+// record's results the closure carries; nil is the unflagged writer, whose record rules and loss
+// accounting are unchanged.
+func (b *claudeTranscriptBuilder) writeMessage(message Message, plan *selectionRecordPlan) {
 	b.tree.startRecord(message.SourceUUID, message.SourceParentUUID)
 	defer b.tree.endRecord()
 	if message.IsSidechain {
@@ -430,7 +477,10 @@ func (b *claudeTranscriptBuilder) writeMessage(message Message) {
 		// and the target's system records are its own; the record's tool evidence is still real evidence,
 		// so the text alone is suppressed and the calls and results travel as they would anywhere else.
 		b.lossSystemRecords++
-		b.writeToolEvidence(message)
+		if plan != nil && (message.Content != "" || dialogueOf(message).Text != "") {
+			b.selectionDroppedText = true
+		}
+		b.writeToolEvidence(message, plan)
 		return
 	}
 	dialogue := dialogueOf(message)
@@ -468,6 +518,9 @@ func (b *claudeTranscriptBuilder) writeMessage(message Message) {
 		default:
 			b.lossUnclassifiedRoles++
 		}
+		if plan != nil && (message.Content != "" || dialogueOf(message).Text != "") {
+			b.selectionDroppedText = true
+		}
 		if len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 {
 			return
 		}
@@ -479,6 +532,9 @@ func (b *claudeTranscriptBuilder) writeMessage(message Message) {
 		// words is the error this rule exists to prevent, and deleting the rendering by inference is
 		// the guess it refuses -- and the record is counted. Its tool evidence still travels below.
 		b.lossUnresolvedDialogue++
+		if plan != nil {
+			b.selectionDroppedText = true
+		}
 	} else {
 		if dialogueLossOf(dialogue) == dialogueLossUnprojected {
 			// Content, not a projection, is what travels: the report says so per record
@@ -492,6 +548,9 @@ func (b *claudeTranscriptBuilder) writeMessage(message Message) {
 			// left with no text and no tool result, so a written record would be in the file and absent
 			// from every read of it. The text is not written; the record's tool evidence still is.
 			b.lossWhitespaceDialogue++
+			if plan != nil {
+				b.selectionDroppedText = true
+			}
 		case text != "" && role == parser.RoleUser:
 			b.userRecord(text, message.Timestamp)
 		case text != "":
@@ -512,12 +571,15 @@ func (b *claudeTranscriptBuilder) writeMessage(message Message) {
 				b.lossEmptyUserMessages++
 			} else {
 				b.lossNonDialogueText++
+				if plan != nil {
+					b.selectionDroppedText = true
+				}
 			}
 			return
 		}
 	}
 
-	b.writeToolEvidence(message)
+	b.writeToolEvidence(message, plan)
 }
 
 // assistantRecord writes one assistant message's dialogue as a record of its own, carrying the message
@@ -597,7 +659,7 @@ func (b *claudeTranscriptBuilder) userRecord(text string, at time.Time) {
 // An archive read can also hold a call's only outcome in the summary column beside it (ToolCall's
 // ResultContent) with no result event of its own; that summary is written for such a call, under the
 // same rule the Codex writer follows (callHasRecordedResult).
-func (b *claudeTranscriptBuilder) writeToolEvidence(message Message) {
+func (b *claudeTranscriptBuilder) writeToolEvidence(message Message, plan *selectionRecordPlan) {
 	calls := b.distinctCalls(message)
 	pending := make([]claudeContentBlock, 0, len(message.ToolResults)+len(calls))
 	// carrier is the source record a record hanging off these outcomes would read as its parent
@@ -616,31 +678,41 @@ func (b *claudeTranscriptBuilder) writeToolEvidence(message Message) {
 		// into one message.
 		b.toolCall(entry.index, entry.call, message.Timestamp)
 	}
-	for _, result := range message.ToolResults {
+	for index, result := range message.ToolResults {
+		if plan != nil && !plan.results[index] {
+			// A selected conversion writes only the results its closure closed with a call. A result the
+			// read links to no call is the selection's own explicit omission (0009c's
+			// unpaired_tool_results), not a loss this writer invents a pairing for.
+			continue
+		}
 		block, ok := b.toolResult(result, message.Timestamp)
 		if ok {
 			pending = append(pending, block)
 		}
 	}
-	// An archive read carries a call's outcome both as the result events the archive kept on the call and
-	// as the summary it holds in ResultContent. That summary is derived from those same events by the
-	// inherited write path (internal/db stores it only when it is not the sole content-bearing event's
-	// text, and restores it from that event when the column was cleared), so beside them it is a view of
-	// the recorded evidence rather than another outcome recorded there -- writing it too would present a
-	// normalized display aggregate as a separately recorded tool output. A summary whose call carries no
-	// result at all is the only evidence the read holds of that outcome, and it is written.
-	for _, entry := range calls {
-		call := entry.call
-		result, ok := derivedResultSummary(call, call.ToolUseID)
-		if !ok {
-			continue
-		}
-		if callHasRecordedResult(message.ToolResults, call.ToolUseID) {
-			continue
-		}
-		block, ok := b.toolResult(result, message.Timestamp)
-		if ok {
-			pending = append(pending, block)
+	if plan == nil {
+		// An archive read carries a call's outcome both as the result events the archive kept on the call
+		// and as the summary it holds in ResultContent. That summary is derived from those same events by
+		// the inherited write path (internal/db stores it only when it is not the sole content-bearing
+		// event's text, and restores it from that event when the column was cleared), so beside them it is
+		// a view of the recorded evidence rather than another outcome recorded there -- writing it too
+		// would present a normalized display aggregate as a separately recorded tool output. A summary
+		// whose call carries no result at all is the only evidence the read holds of that outcome, and it
+		// is written. A selected conversion publishes no such summary: where the selection omitted the
+		// event, the summary would state a completion the source had not recorded.
+		for _, entry := range calls {
+			call := entry.call
+			result, ok := derivedResultSummary(call, call.ToolUseID)
+			if !ok {
+				continue
+			}
+			if callHasRecordedResult(message.ToolResults, call.ToolUseID) {
+				continue
+			}
+			block, ok := b.toolResult(result, message.Timestamp)
+			if ok {
+				pending = append(pending, block)
+			}
 		}
 	}
 	// A record's results travel together on one user record, the shape the harness writes for the
@@ -988,7 +1060,7 @@ func (b *claudeTranscriptBuilder) losses() []Loss {
 	// (dialogueLossRows), with this route's own answer for an unestablished record.
 	losses = append(losses, dialogueLossRows(b.lossUnresolvedDialogue, b.lossUnprojectedDialogue,
 		claudeUnestablishedOutcome)...)
-	return append(losses, []Loss{
+	losses = append(losses, []Loss{
 		{
 			Category:    "whitespace_only_dialogue",
 			Disposition: DispositionOmitted,
@@ -1177,6 +1249,34 @@ func (b *claudeTranscriptBuilder) losses() []Loss {
 			Detail:      needsRetryDetail,
 		},
 	}...)
+	return append(losses, b.selectionLosses()...)
+}
+
+// selectionLosses answers the categories only a selected conversion can produce, so an unflagged
+// conversion's report is the one it always was. A record the read established off the source's own line
+// has no place on the walk this conversion publishes: the selection delivered it, the read says the
+// source's conversation left it, and a target that is a tree would hold it as off-path history the
+// source's own loader never resumes from. The source-direction increment omits it and counts it, and the
+// record's disposition row names this category, so the omission is visible rather than silent.
+func (b *claudeTranscriptBuilder) selectionLosses() []Loss {
+	if !b.selected {
+		return nil
+	}
+	return []Loss{
+		{
+			Category:    "inactive_branch_records",
+			Disposition: DispositionOmitted,
+			Count:       b.lossInactiveBranch,
+			Detail: "the read established these delivered records off the source's own selected line: " +
+				"they stand on a branch the source's conversation left. Writing them into this target " +
+				"would chain them onto the entry the source's relation resolves to -- where that entry " +
+				"is a compaction boundary's synthesized summary record, the abandoned branch would be " +
+				"re-parented onto the boundary and read as post-compaction history. The selected " +
+				"conversion omits them instead, counts them here and names this category in each " +
+				"record's disposition row; the branch is still in the source session, whose own " +
+				"conversation can be converted on demand",
+		},
+	}
 }
 
 // claudeFormatLimits is what this pair of formats cannot express at all, as opposed to what one run

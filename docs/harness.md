@@ -118,9 +118,13 @@ secret corpora). Reports the exact scope and file count.
 - `scripts/{codex,claude,pi,omp,opencode}-native-check.py`, `scripts/codex-selected-native-check.py`
   (goal 0009d's selected Codex arm), `scripts/pi-native-check.py --selection` (goal 0018's selected Pi
   arm), `scripts/omp-native-check.py --selection` (goal 0019's selected OMP arm) and
-  `scripts/opencode-native-check.py --selection` (goal 0020's selected OpenCode arm), whose marker
-  expectations are read from each harness's own loader answer (`get_messages`, or OpenCode's `session
-  export`) through `scripts/native_check_common.py` — target-side native verification harnesses
+  `scripts/opencode-native-check.py --selection` (goal 0020's selected OpenCode arm), and
+  `scripts/claude-native-check.py --selection` (goal 0021's selected Claude Code arm, whose markers are
+  read from the installed transcript's own decoded records and whose conversion and `ccc inspect` read
+  isolate `AGENTSVIEW_DATA_DIR` to the run's scratch tree). The Pi/OMP/OpenCode selected arms read
+  their marker expectations from the harness's own loader answer (`get_messages`, or OpenCode's
+  `session export`) through `scripts/native_check_common.py`, and every selected arm reads the report
+  through the shared `check_selection_report`. These are target-side native verification harnesses
   (**deliberately not gate steps**; need target binaries and optional model access). Missing harnesses
   exit `2` (`INCOMPLETE`). See
   [`docs/evidence/harness-history.md`](evidence/harness-history.md#detailed-native-check-implementation-notes)

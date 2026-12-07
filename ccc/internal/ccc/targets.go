@@ -178,8 +178,9 @@ type targetRoute struct {
 	// SelectionSource is the source-provider label this route performs the selection flags over, or empty
 	// when this route has no lowering for a closed selection. It is the route table's own answer to
 	// "which reads this target selects from": goal 0009d lowered the reference pair (Claude Code →
-	// Codex) and goals 0018/0019/0020 fanned the seam out to Pi, OMP and OpenCode, so all four name the
-	// characterized Claude Code transcript and every other pair is refused by name.
+	// Codex) and goals 0018/0019/0020 fanned the seam out to Pi, OMP and OpenCode, so those four name the
+	// characterized Claude Code transcript; goal 0021 carries it to the source direction (Codex →
+	// Claude Code), and every other pair is refused by name.
 	SelectionSource string
 
 	ResolveHome func(explicit string) (string, bool, error)
@@ -356,10 +357,14 @@ func claudeRoute() targetRoute {
 		ResolveHome:   ResolveClaudeHome,
 		Probe:         ProbeClaudeBinary,
 		Facts:         claudeFacts,
+		// Goal 0021 carries the seam to the source-direction route: the read is the Codex rollout and
+		// the target is this transcript, the pair goal 0003 established.
+		SelectionSource: codexProvider,
 		// The Claude transcript records no provider, so there is nothing a dry run left unfilled: a
 		// resumed turn uses whatever configuration the caller runs it with.
-		DryRunWarnings: func(targetFacts, harnessProbe) []string { return nil },
-		Convert:        convertToClaudeTarget,
+		DryRunWarnings:  func(targetFacts, harnessProbe) []string { return nil },
+		Convert:         convertToClaudeTarget,
+		ConvertSelected: convertSelectedToClaudeTarget,
 		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
 			return InstallClaudeTranscript(session.Raw.(ClaudeTranscript), in.Home)
 		},

@@ -1,6 +1,6 @@
 # Plan — 0020 — Fan the selection seam out to OpenCode
 
-Contract: [`docs/goals/0020-opencode-selection-seam.md`](../goals/0020-opencode-selection-seam.md).
+Contract: [`docs/goals/archive/0020-opencode-selection-seam.md`](../goals/archive/0020-opencode-selection-seam.md).
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 The fan-out this one follows: [`docs/plans/0019-omp-selection-seam.md`](0019-omp-selection-seam.md).
 Reference-route implementation: [`docs/plans/0009d-codex-lowering.md`](0009d-codex-lowering.md).

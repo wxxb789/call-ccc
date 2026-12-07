@@ -1,0 +1,39 @@
+# 0021 — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# The Claude Code native-load arm is the harness's own answer, which needs the Claude Code binary: its run
+#   is recorded verbatim in docs/evidence/0021-codex-source-selection-seam.md and
+#   scripts/claude-native-check.py --selection is the re-runnable arm. It cannot be a row here because it
+#   is not a gate-runnable Go test.
+# That arm's report reading, its marker assertions against the installed transcript's own decoded
+#   records, its excluded-marker presence in the copied source and its usage refusals are Python cases
+#   under scripts/tests/ (selftest); the four-column form holds Go tests only.
+# The strict arm's refusal for a split pair is the selector's own rule (0009c's citations, unchanged) and
+#   is reached here only through the same route-independent call the D3 row exercises.
+# The default path's byte identity is the shared keep-all receipt (0009b's probe, re-derived by the gate);
+#   its row below names the same gate-runnable test the Pi, OMP and OpenCode increments cite, because the
+#   receipt covers every route. The native check's archive isolation is a script change whose offline
+#   cases live under scripts/tests/; the selected arm's own native run is the evidence.
+# The synthetic off-line shape and the boundary-unit refusal are declared in
+#   docs/decisions/OPEN-QUESTIONS.md Q-0021-01/02; they are contract shapes, not source-read claims.
+#
+rule_id	test	package	artifact
+D1-lowering	TestClaudeSelectedConversionCarriesTheClosedRecordsAndExcludesTheRest	./internal/ccc	D1/D2/D4 — the Claude Code writer lowers a Codex rollout's closed records into the transcript, the excluded text is absent, every surfaced record has a disposition row, and the installed file verifies with the plan check
+D1-refusal	TestClaudeSelectedConversionRefusesARecordWhoseTextCannotBeCarried	./internal/ccc	D1 — a delivered record whose own text has no truthful Claude Code record refuses the whole selection by name, naming the target and the record, rather than writing its tool evidence while its words vanish
+D1-boundary-unit	TestClaudeSelectedConversionRefusesAClosedUnitOnACompactionBoundary	./internal/ccc	D1/D6(d) — a closed call/result unit recorded on a compaction boundary refuses by name: the transcript's boundary pair carries the summary and no tool evidence, so the unit has no truthful place rather than a counted ledger
+D2-report	TestContinueReportsTheSelectionOnBothSurfaces	./cmd/ccc	D2 — the CLI's JSON document carries the selection classes and a disposition row for every record on every selection pair (including codex:… --to claude), the structure block carries the plan check, and the human block prints the selection and its required records
+D2-plan-check	TestClaudeSelectedPlanCheckTurnsRedWhenTheDispositionsAndTheFileDisagree	./internal/ccc	D2 — the Claude Code structural read-back derives the plan check from the installed transcript: a mutated disposition row and an item attributed to an uncarried record each turn the verdict red and name the record, while the unchanged artifact verifies
+D3-counterpart	TestClaudeSelectedConversionPairsAResultWhoseAncestryTheWindowLeftOut	./internal/ccc	D3/D6(a)(e) — a window naming a result whose recorded ancestry steps through an excluded record carries the read's call as a disclosed necessity, and the result's entry hangs off the call's entry rather than the entry before it on the reduced stream
+D4-default-path	TestKeepAllConversionsMatchTheBeforeArmReceipts	./internal/ccc	D4 — every route's unflagged conversion of every probe document canonicalises to the receipts recorded before the seam existed, so the Claude Code route's default bytes did not move
+D5-bad-request	TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened	./cmd/ccc	D5 — on every selection pair, an empty specification, a malformed one and a strict flag without --select are refused with the usage exit code, no read and nothing written
+D6-source-read	TestCharacterizedReadAcceptsTheCodexRollout	./internal/ccc	D6 — the Codex rollout's own transcript read is characterized (goal 0021), while an archive projection of it and every other provider stay unestablished for the closure and the pair gate
+D6-pairing-group	TestClaudeSelectedConversionPairsTheCodexProjectionGroupAsTheReadDid	./internal/ccc	D6(a)(b)(c) — the reader's per-file apply_patch projection is one invocation: the record's folded output links to that unit, the selected conversion writes one call and its output and counts the coalesced projection, while a read whose facts are not carried reports the output unpaired and two undischarged rows
+D6-pairing-ancestry	TestClaudeSelectedConversionPairsAResultWhoseAncestryTheWindowLeftOut	./internal/ccc	D6(a)(c)(e) — the read's pairing is resolved before the reduction: a window that excludes the result's ancestry still pairs the result with the call the read named, and the arm without the carried pairing has no unit, so the result vanishes and the conversion refuses
+D6-inactive-branch	TestClaudeSelectedConversionOmitsAnOffPathBranchRatherThanReparentItOntoTheBoundary	./internal/ccc	D6(f) — a delivered record the read establishes off its own line is omitted and counted (inactive_branch_records), its row is planned omit, and without the carried answer the same record is written with its parent as the compaction boundary's synthesized summary entry — the branch revived as post-compaction history
+D6-inactive-plan	TestClaudeSelectedConversionOmitsAnOffPathBranchRatherThanReparentItOntoTheBoundary	./internal/ccc	D6(c)(f) — the omitted record still has a disposition row in the read's own order, planned omit with the writer's own lost category, so the artifact's plan check and the selection's accounting agree about the omission
+D7-pair-table	TestTheRouteTablePinsTheSelectionPairs	./internal/ccc	D7 — the route table designates the five selection pairs: the Codex/Pi/OMP/OpenCode targets name the Claude Code transcript and the Claude target names the Codex rollout; a route carries a lowering exactly when it names a source
+D7-pair-request	TestSelectionFlagsAreRefusedOutsideTheSelectionPairsBeforeTheSourceIsOpened	./cmd/ccc	D7 — both flags are refused by name on every accepted source crossed with every target except the five lowering pairs, with the usage exit code, no read and no file written
+D7-pair-accept	TestTheEngineAcceptsAValidSelectionOnEverySelectionPair	./internal/ccc	D7 — a well-formed selection on every pair the route table gives a lowering passes the pair gate and reaches the read, so the refusal matrix cannot pass by refusing the flags everywhere
