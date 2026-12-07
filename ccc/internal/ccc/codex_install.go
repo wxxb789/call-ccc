@@ -277,11 +277,13 @@ func compareRoundTrip(
 	roundTrip.differences = append(roundTrip.differences, dialogue.differences...)
 	roundTrip.notReadBackVerbatim = dialogue.notReadBackVerbatim
 	roundTrip.differences = append(roundTrip.differences,
-		compareSequences(categoryToolCall, compareAsMultiset, intended.calls, read.calls)...)
+		compareSequences(categoryToolCall, compareAsMultiset, intended.calls, read.calls, false)...)
 	roundTrip.differences = append(roundTrip.differences,
-		compareSequences(categoryToolResult, compareAsMultiset, intended.results, read.results)...)
+		compareSequences(categoryToolResult, compareAsMultiset, intended.results, read.results,
+			reader.resultStatus)...)
 	roundTrip.differences = append(roundTrip.differences,
-		compareSequences(categoryCompactionBoundary, compareInOrder, intended.boundaries, read.boundaries)...)
+		compareSequences(categoryCompactionBoundary, compareInOrder, intended.boundaries, read.boundaries,
+			false)...)
 	return roundTrip
 }
 
@@ -850,24 +852,30 @@ const (
 )
 
 // compareSequences names the items one side holds and the other does not, in the order the comparison
-// asks for.
-func compareSequences(category string, order sequenceComparison, intended, read []string) []string {
+// asks for. resultStatus is the result category's own: a selected route's reader states the outcome, so
+// its keys carry the word and the difference report names it beside the text's digest.
+func compareSequences(category string, order sequenceComparison, intended, read []string,
+	resultStatus bool) []string {
 	if len(intended) > 0 && order == compareAsMultiset {
 		intended = sortedCopy(intended)
 		read = sortedCopy(read)
+	}
+	describe := func(item string) string { return describeItem(category, item) }
+	if category == categoryToolResult {
+		describe = func(item string) string { return describeResult(item, resultStatus) }
 	}
 	var differences []string
 	for index := 0; index < len(intended) || index < len(read); index++ {
 		switch {
 		case index >= len(read):
 			differences = append(differences, fmt.Sprintf("%s %d is in the target document but not in the file: %s",
-				category, index+1, describeItem(category, intended[index])))
+				category, index+1, describe(intended[index])))
 		case index >= len(intended):
 			differences = append(differences, fmt.Sprintf("%s %d is in the file but was not written: %s",
-				category, index+1, describeItem(category, read[index])))
+				category, index+1, describe(read[index])))
 		case intended[index] != read[index]:
 			differences = append(differences, fmt.Sprintf("%s %d differs (written %s, read back %s)",
-				category, index+1, describeItem(category, intended[index]), describeItem(category, read[index])))
+				category, index+1, describe(intended[index]), describe(read[index])))
 		}
 	}
 	return differences
@@ -884,6 +892,7 @@ func sortedCopy(values []string) []string {
 // tool outputs -- so the report holds what identifies an item (its kind, the call it belongs to and the
 // tool it names) and, for the text itself, its size and digest: two texts are told apart, and a caller
 // can match a digest against the text outside this program without the report ever holding the words.
+// A tool result is described by describeResult, which needs the route's own status mode.
 func describeItem(category, item string) string {
 	identity, rest, _ := strings.Cut(item, "\x00")
 	switch category {
@@ -892,18 +901,27 @@ func describeItem(category, item string) string {
 	case categoryToolCall:
 		tool, arguments, _ := strings.Cut(rest, "\x00")
 		return fmt.Sprintf("call %s to %s (%s)", identity, tool, describeText(arguments))
-	case categoryToolResult:
-		// A selected route's reader states the part's outcome, so its key holds the text and then the
-		// word: the digest is taken over the text alone -- a caller matches it against the text outside
-		// this program -- and the word that differed is named beside it.
-		text, outcome, stated := strings.Cut(rest, "\x00")
-		if stated {
-			return fmt.Sprintf("call %s's result (%s, outcome %q)", identity, describeText(text), outcome)
-		}
-		return fmt.Sprintf("call %s's result (%s)", identity, describeText(rest))
 	default:
 		return fmt.Sprintf("summary (%s)", describeText(item))
 	}
+}
+
+// describeResult names one compared tool result. A selected route's reader states the part's outcome, so
+// its key appends the word after the text; the split is at the key's own last separator, because the text
+// before it is the source's bytes and may itself hold one -- so the digest is taken over the text whole,
+// which a caller outside this program can match against the text, and the word is named beside it. An
+// unflagged key carries no word and is described whole.
+func describeResult(item string, resultStatus bool) string {
+	identity, rest, _ := strings.Cut(item, "\x00")
+	if !resultStatus {
+		return fmt.Sprintf("call %s's result (%s)", identity, describeText(rest))
+	}
+	index := strings.LastIndex(rest, "\x00")
+	if index < 0 {
+		return fmt.Sprintf("call %s's result (%s)", identity, describeText(rest))
+	}
+	return fmt.Sprintf("call %s's result (%s, outcome %q)", identity, describeText(rest[:index]),
+		rest[index+1:])
 }
 
 // describeText says what can be said about one piece of compared text without quoting any of it: its

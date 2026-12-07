@@ -297,9 +297,9 @@ func (c *openCodeConverter) planSelectedEvidence(
 		callOrdinal := decisions[callRecord.id].ordinal
 		if callRecord.message.IsCompactBoundary != resultRecord.message.IsCompactBoundary {
 			return nil, refuse(fmt.Sprintf("the record's closed call/result unit has one side on a "+
-				"compaction boundary (call ordinal %d, result ordinal %d), which this format's "+
+				"compaction boundary (call ordinal %d of %q, result ordinal %d), which this format's "+
 				"compaction message cannot carry: writing the other side alone would split a recorded "+
-				"pair", callOrdinal, decisions[resultRecord.id].ordinal))
+				"pair", callOrdinal, callName, decisions[resultRecord.id].ordinal))
 		}
 		if callRecord.message.IsCompactBoundary {
 			// Both sides sit on a boundary, and the boundary message carries the summary and no tool part:
