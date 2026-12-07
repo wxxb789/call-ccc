@@ -37,7 +37,9 @@ internal/ccc/       continuation core: conversation document, readers, archive a
                     codex_install.go, codex_verify.go, claude_target.go, claude_install.go,
                     claude_verify.go, pi_target.go, pi_install.go, pi_verify.go, omp_target.go,
                     omp_install.go, omp_verify.go, opencode_target.go, opencode_install.go,
-                    opencode_verify.go, continue.go),
+                    opencode_verify.go, continue.go), the selected lowerings
+                    (codex_selection.go, pi_selection.go, omp_selection.go,
+                    opencode_selection.go, claude_selection.go),
                     and the install/verify/probe machinery the routes share (route_shared.go)
 internal/ccc/parity the canonical dump and the oracle a pristine checkout runs too
 internal/ccc/opencodefixture  the store a test builds when it needs one the inherited OpenCode reader
@@ -62,7 +64,8 @@ docs/upstream.md    the carried AgentsView pin, its declared deviations and the 
 docs/decisions/     append-only record of decisions taken and defaults chosen
 scripts/            harness entry points (gate, knobs, carry importer, parity, comparison,
                     codex-native-check, codex-selected-native-check (0009d's selected arm),
-                    claude-native-check, pi-native-check (whose --selection arm is 0018's),
+                    claude-native-check (whose --selection arm is 0021's), pi-native-check
+                    (whose --selection arm is 0018's),
                     omp-native-check (whose --selection arm is 0019's) and opencode-native-check
                     (whose two directions are 0007's claude-to-opencode and 0008's opencode-to-codex,
                     and whose --selection arm is 0020's): the native verifications, deliberately not
@@ -133,7 +136,11 @@ obligation ships no citations file, rather than an empty one.
   *and* the harness's own view of the turn): where the target format is itself a tree, it is written as
   the *source's* own tree — each entry hangs off the entry of the record the source named as its parent —
   so the target's loader walks the source's active path instead of one this build invented, and a branch
-  the conversation left stays in the file off that walk; where the target is one line of records with no
+  the conversation left stays in the file off that walk; on goal 0021's selected source direction the
+  Claude Code writer instead omits a delivered record the read establishes off the source's own line and
+  counts it (`inactive_branch_records`), because writing it would chain it to the place its raw relation
+  resolves to — where that place is a compaction boundary's synthesized summary record, the abandoned
+  branch would read as post-compaction history; where the target is one line of records with no
   parent relation (a Codex rollout), the source's own line is written and the records the source placed
   off it are omitted and counted (`inactive_branch_records`), because a record written there becomes
   model-visible history, and the walk's own accounting — the places it chose that the read did not answer

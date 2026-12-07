@@ -457,15 +457,17 @@ func convertSelected(route targetRoute, selection closedSelection, in targetConv
 }
 
 // selectRequested answers the closed selection one invocation asked for, over the read's own document.
-// The closure's facts exist only for the characterized Claude Code transcript, so any other read is
-// refused by name here rather than selected under facts the binding never established.
+// The closure's facts exist only for the characterized source reads (the Claude Code transcript and the
+// Codex rollout), so any other read is refused by name here rather than selected under facts the binding
+// never established.
 func selectRequested(conversation Conversation, opts ContinueOptions) (*closedSelection, *SelectionReport, error) {
 	if !selectionRequested(opts) {
 		return nil, nil, nil
 	}
 	if !characterizedRead(conversation) {
-		return nil, nil, fmt.Errorf("%w: the selection closure is established for the Claude Code "+
-			"transcript read, and this run read %q from %q", ErrSelectionSourceUnsupported,
+		return nil, nil, fmt.Errorf("%w: the selection closure is established for the characterized source "+
+			"reads (the Claude Code transcript and the Codex rollout), and this run read %q from %q",
+			ErrSelectionSourceUnsupported,
 			conversation.Fidelity.ReadFrom, conversation.Source.Provider)
 	}
 	strict := opts.StrictSelection != nil && *opts.StrictSelection

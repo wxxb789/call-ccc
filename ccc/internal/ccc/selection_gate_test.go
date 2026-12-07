@@ -20,9 +20,9 @@ func (r *countingCoreReads) Read(context.Context, Ref) (Conversation, error) {
 
 // TestTheEngineRefusesSelectionOutsideTheSelectionPairsBeforeAnythingIsRead pins the pair gate: a
 // selection request on any pair the route table gives no lowering is answered by name before any read,
-// names both the flags supplied and the routes where the capability is still to arrive, and names no
-// read. The accepted pairs are read from the same route table the gate reads, so neither a route gaining
-// a lowering nor one losing it can leave this case passing about the wrong pairs.
+// names both the flags supplied and the pairs that do perform one, and names no read. The accepted pairs
+// are read from the same route table the gate reads, so neither a route gaining a lowering nor one
+// losing it can leave this case passing about the wrong pairs.
 func TestTheEngineRefusesSelectionOutsideTheSelectionPairsBeforeAnythingIsRead(t *testing.T) {
 	spec, strict, empty, strictFalse := "0-", true, "", false
 	arms := []struct {
@@ -35,8 +35,13 @@ func TestTheEngineRefusesSelectionOutsideTheSelectionPairsBeforeAnythingIsRead(t
 		{name: "strict-selection", opts: ContinueOptions{StrictSelection: &strict}, flag: "--strict-selection"},
 		{name: "strict-selection-false", opts: ContinueOptions{StrictSelection: &strictFalse}, flag: "--strict-selection"},
 	}
-	refs := []Ref{{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID}, {Provider: "pi", ID: piFixtureRef.ID}}
-	spelledPairs := "claude:… --to codex, claude:… --to pi, claude:… --to omp and claude:… --to opencode"
+	refs := []Ref{
+		{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
+		{Provider: codexProvider, ID: codexFixtureRef.ID},
+		{Provider: "pi", ID: piFixtureRef.ID},
+	}
+	spelledPairs := "claude:… --to codex, codex:… --to claude, claude:… --to pi, claude:… --to omp " +
+		"and claude:… --to opencode"
 	for _, arm := range arms {
 		for _, ref := range refs {
 			for _, target := range Targets() {
@@ -67,10 +72,9 @@ func TestTheEngineRefusesSelectionOutsideTheSelectionPairsBeforeAnythingIsRead(t
 					if !strings.Contains(err.Error(), ref.Provider) || !strings.Contains(err.Error(), target) {
 						t.Errorf("the refusal for %s→%s does not name the pair: %q", ref.Provider, target, err)
 					}
-					if !strings.Contains(err.Error(), "pairs with a lowering") ||
-						!strings.Contains(err.Error(), "0021") {
-						t.Errorf("the refusal for %s→%s does not name the pairs with a lowering and where "+
-							"the other routes arrive: %q", ref.Provider, target, err)
+					if !strings.Contains(err.Error(), "pairs with a lowering") {
+						t.Errorf("the refusal for %s→%s does not name the pairs with a lowering: %q",
+							ref.Provider, target, err)
 					}
 					if !strings.Contains(err.Error(), spelledPairs) {
 						t.Errorf("the refusal for %s→%s spells the pairs %q, want %q", ref.Provider, target, err, spelledPairs)
@@ -172,7 +176,7 @@ func TestTheEngineAcceptsAValidSelectionOnEverySelectionPair(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			reads := &countingCoreReads{}
 			_, err := Continue(context.Background(), ContinueOptions{
-				Ref:          Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
+				Ref:          Ref{Provider: route.SelectionSource, ID: claudeFixtureRef.ID},
 				Target:       target,
 				Selection:    &spec,
 				Reader:       reads,
@@ -243,8 +247,9 @@ func TestSelectionRefusalsPrecedeVerificationOptionErrors(t *testing.T) {
 
 // TestTheRouteTablePinsTheSelectionPairs designates the selection pairs once, where the acceptances and
 // refusals read them: the Codex route (goal 0009d) and the Pi, OMP and OpenCode routes (goals
-// 0018/0019/0020) carry the Claude source label, every other route carries none, and a route carries a
-// selection lowering exactly when it names that source.
+// 0018/0019/0020) carry the Claude source label, the Claude route carries the Codex label (goal 0021),
+// every other route carries none, and a route carries a selection lowering exactly when it names a
+// source.
 func TestTheRouteTablePinsTheSelectionPairs(t *testing.T) {
 	for _, target := range Targets() {
 		route, err := targetRouteFor(target)
@@ -252,8 +257,11 @@ func TestTheRouteTablePinsTheSelectionPairs(t *testing.T) {
 			t.Fatalf("resolving the %s route: %v", target, err)
 		}
 		want := ""
-		if target == TargetCodex || target == TargetPi || target == TargetOMP || target == TargetOpenCode {
+		switch target {
+		case TargetCodex, TargetPi, TargetOMP, TargetOpenCode:
 			want = claudeCodeProvider
+		case TargetClaude:
+			want = codexProvider
 		}
 		if route.SelectionSource != want {
 			t.Errorf("the %s route's selection source = %q, want %q", target, route.SelectionSource, want)

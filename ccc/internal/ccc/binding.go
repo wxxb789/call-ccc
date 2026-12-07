@@ -11,8 +11,11 @@ import (
 // from the parser's own name for it.
 const claudeCodeProvider = string(parser.AgentClaude)
 
+// codexProvider is the Codex rollout's label from the same registry.
+const codexProvider = string(parser.AgentCodex)
+
 // transcriptRead is the provenance a document states when a carried reader produced it from the source's
-// own bytes (conversation.go's Fidelity.ReadFrom): the one read this increment characterizes. An archive
+// own bytes (conversation.go's Fidelity.ReadFrom): the provenance every characterized read states. An archive
 // read is the inherited projection of stored rows, not that read, and a document stating none is not
 // shown to be one, so neither establishes any fact here.
 const transcriptRead = "source"
@@ -74,19 +77,15 @@ type callOccurrence struct {
 	Call   int
 }
 
-// resultFacts is what the read established about one recorded result occurrence.
+// resultFacts is what the read established about one result occurrence.
 type resultFacts struct {
-	// Call is the call occurrence the result's own recorded id names, and Linked says the read
-	// established that answer: the id is non-empty, spelled exactly as the call records it, and exactly
-	// one call occurrence in the read carries it. An id the read answered none for, one several calls
-	// share and one no carried call names leave it unestablished -- the read states no other link, and
-	// none is inferred.
+	// Call is the call occurrence the read pairs the result with, and Linked says it established that
+	// answer. The id is matched exactly; a Codex output folded onto its call's record links there, and
+	// anything the read does not state stays unestablished.
 	Call   callOccurrence
 	Linked bool
-	// Status is the word the result's own status field states where the read held this result
-	// occurrence, and Stated says it states one. A result value the read never held -- a replacement, a
-	// field edited after the read -- states nothing, and an unrecorded status is not outcome evidence:
-	// it is never read as completion.
+	// Status is the word the result's own status field states; Stated says it states one. An unrecorded
+	// status is never read as completion.
 	Status string
 	Stated bool
 }
@@ -109,6 +108,9 @@ type boundRecord struct {
 	message Message
 	facts   recordFacts
 	results []resultHandle
+	// callUnits names the invocation unit each recorded call stands for (the Codex read's projection
+	// group); nil when the read states none.
+	callUnits []callOccurrence
 }
 
 // boundResult is one result occurrence of the bound snapshot: the token keepAll minted for it, kept so
@@ -123,10 +125,10 @@ type boundResult struct {
 // of the records the read surfaced -- and the frozen document those records are, which is the whole input
 // of every production conversion (convertWithBinding hands route.Convert this binding and nothing else).
 // Every query takes a handle this snapshot minted; nothing maps a Message or ToolResult value, or a
-// digest of one, to facts. It answers facts only for the one source this increment characterizes and only
-// where the read states the fact; everything else is unestablished, permanently, and no per-dialect
-// inference may be added here (docs/goals/archive/0009b-source-binding.md, the root AGENTS.md's
-// established-only rule).
+// digest of one, to facts. It answers facts only for the sources the route increments characterize (the
+// Claude Code transcript and, from goal 0021, the Codex rollout) and only where the read states the fact;
+// everything else is unestablished, permanently, and no per-dialect inference may be added here
+// (docs/goals/archive/0009b-source-binding.md, the root AGENTS.md's established-only rule).
 type sourceBinding struct {
 	characterized bool
 	// document is the read's conversation as the read returned it, with every message frozen: what
@@ -181,6 +183,8 @@ func keepAll(conversation Conversation) sourceBinding {
 	if !binding.characterized {
 		return binding
 	}
+	codex := strings.EqualFold(strings.TrimSpace(binding.document.Source.Provider), codexProvider)
+	claudeDialect := !codex
 	named := make(map[string]int, len(binding.document.Messages))
 	for _, message := range binding.document.Messages {
 		if message.SourceUUID != "" {
@@ -193,26 +197,60 @@ func keepAll(conversation Conversation) sourceBinding {
 	places := make(map[string]callOccurrence)
 	for index := range binding.records {
 		record := binding.records[index]
+		units := make([]callOccurrence, len(record.message.ToolCalls))
+		firstOnRecord := make(map[string]int, len(record.message.ToolCalls))
 		for callIndex, call := range record.message.ToolCalls {
-			if call.ToolUseID == "" {
+			self := callOccurrence{Record: record.id, Call: callIndex}
+			units[callIndex] = self
+			// The id is compared exactly as the read spells it: a Claude transcript's pairing is its own
+			// recorded answer, and no trim may make two spellings one call.
+			id := call.ToolUseID
+			if id == "" {
 				continue
 			}
-			callCounts[call.ToolUseID]++
-			places[call.ToolUseID] = callOccurrence{Record: record.id, Call: callIndex}
+			if codex {
+				if at, seen := firstOnRecord[id]; seen {
+					units[callIndex] = units[at]
+					continue
+				}
+				firstOnRecord[id] = callIndex
+			}
+			callCounts[id]++
+			if _, seen := places[id]; !seen {
+				places[id] = self
+			}
+		}
+		if codex {
+			binding.records[index].callUnits = units
 		}
 	}
 	for index := range binding.records {
 		message := binding.records[index].message
-		if identity, attribute := attributedIdentity(message); attribute && named[identity] == 1 {
-			binding.records[index].facts.Identity, binding.records[index].facts.Attributed = identity, true
-		}
-		if binding.records[index].facts.Attributed && membershipEstablished && !claudeDeferredAttachment(message) {
-			binding.records[index].facts.OnLine, binding.records[index].facts.OnLineKnown = true, true
+		if claudeDialect {
+			if identity, attribute := attributedIdentity(message); attribute && named[identity] == 1 {
+				binding.records[index].facts.Identity, binding.records[index].facts.Attributed = identity, true
+			}
+			if binding.records[index].facts.Attributed && membershipEstablished && !claudeDeferredAttachment(message) {
+				binding.records[index].facts.OnLine, binding.records[index].facts.OnLineKnown = true, true
+			}
 		}
 		for resultIndex, result := range message.ToolResults {
 			answer := resultFacts{Status: result.Status, Stated: result.Status != ""}
-			if callCounts[result.ToolUseID] == 1 {
-				if place, placeable := places[result.ToolUseID]; placeable {
+			id := result.ToolUseID
+			switch {
+			case id == "":
+			case codex:
+				// The read folds an output onto the call's own record; where that record carries the id,
+				// that invocation is the pair the read recorded, whatever another record also carries.
+				if place, local := recordCallUnit(message, binding.records[index].callUnits, id); local {
+					answer.Call, answer.Linked = place, true
+				} else if callCounts[id] == 1 {
+					if place, placeable := places[id]; placeable {
+						answer.Call, answer.Linked = place, true
+					}
+				}
+			case callCounts[id] == 1:
+				if place, placeable := places[id]; placeable {
 					answer.Call, answer.Linked = place, true
 				}
 			}
@@ -222,12 +260,30 @@ func keepAll(conversation Conversation) sourceBinding {
 	return binding
 }
 
-// characterizedRead reports whether one document is the read this build's binding establishes facts
-// for: the characterized source, read from its own transcript rather than from an archive projection.
-// Both the keep-all pass and the selection acceptance ask this one question, so the two cannot drift.
+// recordCallUnit answers the invocation unit one record holds under a call id.
+func recordCallUnit(message Message, units []callOccurrence, id string) (callOccurrence, bool) {
+	for index, call := range message.ToolCalls {
+		if call.ToolUseID != id {
+			continue
+		}
+		if index < len(units) {
+			return units[index], true
+		}
+		return callOccurrence{}, false
+	}
+	return callOccurrence{}, false
+}
+
+// characterizedRead reports whether this build establishes facts for the document's own read.
 func characterizedRead(conversation Conversation) bool {
-	return conversation.Fidelity.ReadFrom == transcriptRead &&
-		strings.EqualFold(strings.TrimSpace(conversation.Source.Provider), claudeCodeProvider)
+	if conversation.Fidelity.ReadFrom != transcriptRead {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(conversation.Source.Provider)) {
+	case claudeCodeProvider, codexProvider:
+		return true
+	}
+	return false
 }
 
 // attributedIdentity answers the occurrence identity one record names, and whether the read attributes
@@ -316,6 +372,7 @@ func (b sourceBinding) record(id recordHandle) (boundRecord, bool) {
 	}
 	record.message = frozenRecord(record.message)
 	record.results = append([]resultHandle(nil), record.results...)
+	record.callUnits = append([]callOccurrence(nil), record.callUnits...)
 	return record, true
 }
 

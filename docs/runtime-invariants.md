@@ -19,6 +19,12 @@ and the active goal remain the higher-order contract.
   and the excluded marker is not; it reuses the unflagged harness's app-server client, configuration
   seeding and fixture-copy rule rather than growing a second one. Missing harnesses exit `2`
   (`RESULT: INCOMPLETE` on Pi/OMP/OpenCode; stderr reason on Codex/Claude).
+- `scripts/claude-native-check.py --selection SPEC` is goal 0021's selected arm beside the unflagged
+  Claude check: it converts the committed Codex rollout with `--select`, checks the report through the
+  shared report reader, asserts the markers against the installed transcript's own decoded records and
+  proves each excluded marker present in the copied source. The check's conversion and its `ccc inspect`
+  read run against an archive isolated to the run's scratch directory (`AGENTSVIEW_DATA_DIR`), so a host
+  archive of another data version cannot decide the verdict.
 - Pi and OMP checks drive their harness RPC loader against a **throw-away copy** of the converted
   bytes (a load appends records to the opened session) and read `get_state`/`get_messages` beside an
   unknown-id control arm. The OMP check's scratch data directory carries a run-local placeholder
@@ -134,15 +140,19 @@ Every target writer reads message text through `dialogueOf`.
 
 ## Selection, Closure & Source Binding (0009 Series)
 
-- **Read → binding seam (`0009b`)**: for the characterized Claude Code surfaced document (and only
-  when that provenance is stated), freezes the snapshot and mints **unforgeable handles** per
+- **Read → binding seam (`0009b`; the Codex rollout from `0021`)**: for the characterized Claude Code
+  surfaced document (and, from goal 0021, the Codex rollout's own transcript read) when that provenance
+  is stated, freezes the snapshot and mints **unforgeable handles** per
   surfaced record and result. Production writers consume only the binding; every accessor returns
   detached values. Any fact the read does not establish is permanently `unknown`/`unestablished`—no
   downstream layer may upgrade it or infer origin from ID shape/suffix. Non-surfaced records
   (superseded retry siblings, merged chunks, trimmed prefixes, pre-projection collisions) are a
   declared limit (`docs/goals/archive/0009b-source-binding.md`). Uncharacterized providers remain
   `unestablished` until their own route increments (`0019`–`0021`); adding per-dialect inference in
-  the binding is an abstraction-boundary failure.
+  the binding is an abstraction-boundary failure. The Codex characterization links a record's folded
+  output to the invocation unit that record holds (one non-empty id's per-file `apply_patch` rows are
+  one unit; a repeated id across records stays ambiguous), and establishes no identity or branch
+  membership, because the carried Codex reader states neither.
 - **Unflagged writer lowering**: the legacy line-walk used by unflagged writers remains separate
   writer lowering for D1 baseline compatibility; the binding must not read it and no structure may
   conflate lowering with established source truth.
@@ -223,9 +233,29 @@ Every target writer reads message text through `dialogueOf`.
   text's digest when they differ. The route's source-kind immutability is asserted on `session export`
   records, never the database file's bytes (its WAL handling moves them); the native arm asserts the
   selected history and `time.completed` against `opencode session export --standalone`'s own answer.
+- **Codex source direction (`0021`)**: the flags are performed on Codex → Claude Code, the source
+  direction of the reference pair. `ConvertSelectedToClaudeTranscript` walks the read's whole record
+  stream — the records the selection omits register their place and write nothing — so each delivered
+  entry hangs off the entry of the record the source named as its parent, and only the closure's results
+  are written (the archive's derived summary never is). A delivered record the read establishes off the
+  source's own line is omitted and counted (`inactive_branch_records`), its row planned `omit` and its
+  lost category named; writing it would chain it to the place its raw relation resolves to, and where
+  that place is a compaction boundary's synthesized summary record the abandoned branch would read as
+  post-compaction history. A closed unit recorded on a boundary refuses, because the transcript's
+  boundary pair carries the summary and no tool evidence. A delivered record whose own text has no
+  truthful record (system/other-role, unestablished, non-dialogue, whitespace-only) refuses the whole
+  selection by name; every written item carries its source position and the structural read-back derives
+  `structure.selection` from the installed transcript. The source's pairing is carried by the binding:
+  a record's folded `function_call_output` links to the invocation unit that record holds (the
+  per-file `apply_patch` rows are one unit), and a result recorded elsewhere falls back to an id exactly
+  one unit carries. An event the read surfaces without a call id (for example a `subagent_notification`)
+  is a declared ID-less limit: it crosses as its own record with no occurrence to link, and the closure
+  never invents one. The native arm (`scripts/claude-native-check.py --selection`) asserts the selected
+  history against the installed transcript's own decoded records; the off-line shape is synthetic and
+  declared (`Q-0021-01`), because the carried Codex reader states no branch membership.
 - **Scope**: goal 0009's reference route is Claude Code → Codex, and goal 0018 carries the same flags to
   Claude Code → Pi; goal 0019 carries them to Claude Code → OMP; goal 0020 carries them to Claude Code →
-  OpenCode. Codex-as-source is the separate later increment (`0021`).
+  OpenCode; goal 0021 carries them to the source direction, Codex → Claude Code.
 
 ## Contractive Review Bound
 

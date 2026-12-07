@@ -373,7 +373,8 @@ class NativeCheckDriver(unittest.TestCase):
 
     def drive(self, mutate_during_resume: bool, posix_mode_bits: bool | None = None,
               installed_extra_line: str | None = None, exec_terminator: bool = True,
-              posix_shell: str | None = SHELL_SEAM_ANSWER) -> tuple[int, dict[str, tuple[str, str]], str, str | None]:
+              posix_shell: str | None = SHELL_SEAM_ANSWER,
+              selection: str | None = None) -> tuple[int, dict[str, tuple[str, str]], str, str | None]:
         """One run of the shipped ``main`` against stubs; answers its exit code, its recorded checks, its
         printed output and the shell the stub turn was asked to run through (``None`` when no turn ran).
 
@@ -406,7 +407,9 @@ class NativeCheckDriver(unittest.TestCase):
         fixture.parent.mkdir(parents=True)
         fixture.write_text(json.dumps({"type": "session_meta",
                                        "payload": {"id": NATIVE_CHECK.SOURCE_SESSION,
-                                                   "cwd": "/home/user/code/example-api"}}) + "\n")
+                                                   "cwd": "/home/user/code/example-api"}}) + "\n"
+                            + json.dumps({"type": "response_item",
+                                          "payload": {"content": [{"text": "the left prompt"}]}}) + "\n")
         home = scratch / "claude-home"
         home.mkdir()
         # The two tools the harness resolves: names it only compares and runs through the stubs below, so
@@ -426,13 +429,20 @@ class NativeCheckDriver(unittest.TestCase):
         pre_existing.write_text(json.dumps({"type": "user", "uuid": PRE_EXISTING_NAME[:-6]}) + "\n")
 
         state: dict[str, Path] = {}
+        recorded_envs: list[dict[str, str]] = []
 
         def fake_run(cmd, cwd=None, env=None, timeout=600):
             command = [str(part) for part in cmd]
             if command[0] == go:
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             if command[0] == str(repo / NATIVE_CHECK.BINARY):
+                if command[1] in ("continue", "inspect"):
+                    recorded_envs.append(dict(env or {}))
                 if command[1] == "continue":
+                    if selection is not None:
+                        if "--select" not in command or command[command.index("--select") + 1] != selection:
+                            raise AssertionError(
+                                f"the selected arm did not convert with --select {selection!r}: {command}")
                     # The shipped ``main`` spawns its own scratch root and names it in the conversion's
                     # environment; the project directory a session is filed under is that root's
                     # workspace directory's spelling, which is the rule this case reproduces rather than
@@ -445,7 +455,8 @@ class NativeCheckDriver(unittest.TestCase):
                         f"{thread_id}.jsonl")
                     installed.parent.mkdir(parents=True, exist_ok=True)
                     installed.write_text(
-                        json.dumps({"type": "user", "sessionId": thread_id}) + "\n"
+                        json.dumps({"type": "user", "sessionId": thread_id,
+                                    "message": {"role": "user", "content": "the carried prompt"}}) + "\n"
                         + (installed_extra_line or ""))
                     os.chmod(installed, 0o600)
                     state["installed"] = installed
@@ -498,6 +509,23 @@ class NativeCheckDriver(unittest.TestCase):
                             "resume": {"state": "not-requested"},
                         },
                     }
+                    if selection is not None:
+                        document["conversion"]["selection"] = {
+                            "spec": selection, "strict": False,
+                            "ordinal_space": {"records": 2},
+                            "included": {"count": 1}, "excluded": {"count": 1},
+                            "necessities_added": {"count": 0},
+                        }
+                        document["conversion"]["record_dispositions"] = [
+                            {"position": 0, "ordinal": 0, "requirement": "selected",
+                             "planned": "emit", "disposition": "emitted", "items": 1},
+                            {"position": 1, "ordinal": 1, "requirement": "not-required",
+                             "planned": "omit", "disposition": "omitted", "items": 0},
+                        ]
+                        document["verification"]["structure"]["selection"] = {
+                            "records": 2, "planned_emit": 1, "planned_omit": 1,
+                            "emitted": 1, "omitted": 1,
+                        }
                     return subprocess.CompletedProcess(cmd, 0, json.dumps(document), "")
                 if command[1] == "inspect":
                     counts = {"messages": 7, "user_messages": 3, "assistant_messages": 4,
@@ -537,11 +565,15 @@ class NativeCheckDriver(unittest.TestCase):
                 mock.patch.object(NATIVE_CHECK, "posix_shell", lambda: posix_shell), \
                 mock.patch("shutil.which", fake_which), \
                 contextlib.redirect_stdout(printed):
-            code = NATIVE_CHECK.main(["--repo", str(repo), "--claude", "claude",
-                                      "--claude-home", str(home),
-                                      "--resume-prompt", "Summarise this conversation."])
+            args = ["--repo", str(repo), "--claude", "claude", "--claude-home", str(home),
+                    "--resume-prompt", "Summarise this conversation."]
+            if selection is not None:
+                args += ["--selection", selection, "--marker", "the carried prompt",
+                         "--excluded-marker", "the left prompt"]
+            code = NATIVE_CHECK.main(args)
         results = {name: (state_, detail) for name, state_, detail in NATIVE_CHECK.RESULTS[before:]}
         del NATIVE_CHECK.RESULTS[before:]
+        self.last_envs = recorded_envs
         return code, results, printed.getvalue(), state.get("shell")
 
 
@@ -769,6 +801,37 @@ NATIVE_CHECK_NAMES = (
 )
 
 
+class SelectionArmDriver(NativeCheckDriver):
+    """The selected arm's wiring, driven through ``main`` with the same stubs as the unflagged run.
+
+    The native half is the selected conversion's own report and the installed transcript's records; this
+    case pins the offline half the shipped ``main`` owns: ``--selection`` adds ``--select`` to the
+    conversion, the shared report reader and the marker checks run, and both the conversion and the
+    ``ccc inspect`` read carry ``AGENTSVIEW_DATA_DIR`` into the run's scratch archive so a host archive
+    cannot decide the verdict.
+    """
+
+    def test_the_selected_arm_passes_select_and_isolates_the_archive(self) -> None:
+        code, results, _, _ = self.drive(mutate_during_resume=False, selection="0-2")
+        self.assertEqual(code, 0, f"the selected arm exited {code}: {results}")
+        for name in (
+            "the conversion reports the selection it performed",
+            "the offline read-back verified the selected artifact against its plan",
+            "the installed transcript's own records hold the selected history: 'the carried prompt'",
+            "the installed transcript's own records omit the excluded history: 'the left prompt'",
+            "the excluded marker is in the source the selection leaves behind: 'the left prompt'",
+        ):
+            state, detail = results.get(name, ("missing", ""))
+            self.assertEqual(state, "PASS", f"{name}: {state} — {detail}; all results: {results}")
+        self.assertEqual(len(self.last_envs), 2,
+                         f"the run did not record the conversion and inspect environments: {self.last_envs}")
+        for env in self.last_envs:
+            archive = env.get("AGENTSVIEW_DATA_DIR", "")
+            self.assertTrue(archive, f"a subprocess ran without AGENTSVIEW_DATA_DIR: {env}")
+            self.assertEqual(Path(archive).name, "archive",
+                             f"the archive directory is not the run's scratch archive: {env}")
+
+
 class ReportedCheckSurface(NativeCheckDriver):
     """The checks the shipped harness reports are exactly ``NATIVE_CHECK_NAMES``.
 
@@ -787,6 +850,85 @@ class ReportedCheckSurface(NativeCheckDriver):
                          f"the harness's reported checks moved; the evidence record's §3(d) names this "
                          f"surface and has to be read again: {list(results)}")
         self.assertEqual(code, 0, f"exit {code} for the intact run whose surface this pins: {results}")
+
+
+class SelectionMarkerCheck(unittest.TestCase):
+    """The source-direction arm's marker rule, driven in-process with no harness.
+
+    The rule is the selected conversion's own claim: history the selection carries is in the installed
+    transcript's records, and history it leaves behind is absent from that file while present in the
+    copied source. The cases drive the shipped reader with files this case writes, so a marker that was
+    never in the source cannot make the exclusion claim pass, and an excluded marker the target really
+    holds is a failure rather than silence.
+    """
+
+    def setUp(self) -> None:
+        self.scratch = Path(tempfile.mkdtemp(prefix="ccc-claude-selection-cases-"))
+        self.addCleanup(shutil.rmtree, self.scratch, True)
+
+    def write_jsonl(self, name: str, records: list[dict]) -> Path:
+        path = self.scratch / name
+        path.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+        return path
+
+    def test_value_strings_reads_nested_history_only(self) -> None:
+        value = {"message": {"role": "assistant", "content": [
+            {"type": "text", "text": "the answer"},
+            {"type": "tool_result", "content": "the output"},
+        ]}, "count": 2}
+        self.assertEqual(NATIVE_CHECK.value_strings(value),
+                         ["assistant", "text", "the answer", "tool_result", "the output"])
+
+    def drive(self, installed: list[dict], source: list[dict], markers: list[str],
+              excluded: list[str]) -> dict[str, bool]:
+        results: dict[str, bool] = {}
+
+        def record(name: str, ok: bool, detail: str = "", skipped: bool = False) -> None:
+            results[name] = bool(ok)
+
+        with mock.patch.object(NATIVE_CHECK, "record", side_effect=record):
+            NATIVE_CHECK.check_selected_markers(
+                markers, excluded,
+                self.write_jsonl("installed.jsonl", installed),
+                self.write_jsonl("source.jsonl", source))
+        return results
+
+    def test_carried_and_excluded_markers_are_asserted_against_the_files(self) -> None:
+        results = self.drive(
+            installed=[{"message": {"content": "the carried prompt"}}],
+            source=[{"payload": {"content": [{"text": "the carried prompt"}, {"text": "the left prompt"}]}}],
+            markers=["the carried prompt"], excluded=["the left prompt"])
+        self.assertTrue(all(results.values()), f"an honest selection failed a marker: {results}")
+        self.assertIn("the installed transcript's own records hold the selected history: "
+                      "'the carried prompt'", results)
+
+    def test_an_excluded_marker_the_target_holds_is_a_failure(self) -> None:
+        results = self.drive(
+            installed=[{"message": {"content": "the left prompt"}}],
+            source=[{"payload": {"content": "the left prompt"}}],
+            markers=[], excluded=["the left prompt"])
+        self.assertFalse(results["the installed transcript's own records omit the excluded history: "
+                                "'the left prompt'"])
+
+    def test_an_excluded_marker_absent_from_the_source_is_a_failure(self) -> None:
+        results = self.drive(
+            installed=[{"message": {"content": "the carried prompt"}}],
+            source=[{"payload": {"content": "the carried prompt"}}],
+            markers=[], excluded=["the left prompt"])
+        self.assertFalse(results["the excluded marker is in the source the selection leaves behind: "
+                                "'the left prompt'"])
+
+    def test_markers_without_a_selection_are_a_usage_refusal(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = NATIVE_CHECK.main(["--marker", "the carried prompt"])
+        self.assertEqual(code, 2)
+        self.assertIn("--selection", stderr.getvalue())
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = NATIVE_CHECK.main(["--selection", "1-9"])
+        self.assertEqual(code, 2)
+        self.assertIn("--marker", stderr.getvalue())
 
 
 if __name__ == "__main__":

@@ -150,6 +150,8 @@ func selectionPair(source, target string) bool {
 	switch target {
 	case ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP, ccc.TargetOpenCode:
 		return source == "claude"
+	case ccc.TargetClaude:
+		return source == "codex"
 	}
 	return false
 }
@@ -170,10 +172,10 @@ func TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened(t *t
 		{name: "strict-without-select", args: []string{"--strict-selection"}, want: []string{"--strict-selection", "--select"}},
 	}
 	for _, arm := range arms {
-		for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP, ccc.TargetOpenCode} {
-			t.Run(arm.name+"-"+target, func(t *testing.T) {
+		for _, pair := range selectionPairCases() {
+			t.Run(arm.name+"-"+pair.target, func(t *testing.T) {
 				targetHome := t.TempDir()
-				args := append([]string{"continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", target,
+				args := append([]string{"continue", pair.source + ":selection-refusal-test", "--to", pair.target,
 					"--target-home", targetHome, "--target-binary", missingTargetBinary}, arm.args...)
 				reads.calls = 0
 				code, stdout, stderr := runCLI(t, args...)
@@ -202,10 +204,10 @@ func TestTheSelectionPairsRefuseABadSelectionRequestBeforeTheSourceIsOpened(t *t
 func TestAValidSelectionOnEveryPairReachesTheRead(t *testing.T) {
 	continueEnvironment(t)
 	reads := selectionTestReader(t)
-	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP, ccc.TargetOpenCode} {
-		t.Run(target, func(t *testing.T) {
+	for _, pair := range selectionPairCases() {
+		t.Run(pair.target, func(t *testing.T) {
 			reads.calls = 0
-			code, _, stderr := runCLI(t, "continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", target,
+			code, _, stderr := runCLI(t, "continue", pair.source+":selection-refusal-test", "--to", pair.target,
 				"--select", "0-", "--target-home", t.TempDir(), "--target-binary", missingTargetBinary)
 			if code == exitUsage {
 				t.Errorf("a valid selection was answered with the usage exit code: %q", stderr)
@@ -217,6 +219,18 @@ func TestAValidSelectionOnEveryPairReachesTheRead(t *testing.T) {
 				t.Errorf("the accepted selection read the source %d time(s), want 1", reads.calls)
 			}
 		})
+	}
+}
+
+// selectionPairCases names the shipped selection pairs once for the CLI matrices, with the source each
+// route performs its selection over.
+func selectionPairCases() []struct{ source, target string } {
+	return []struct{ source, target string }{
+		{"claude", ccc.TargetCodex},
+		{"claude", ccc.TargetPi},
+		{"claude", ccc.TargetOMP},
+		{"claude", ccc.TargetOpenCode},
+		{"codex", ccc.TargetClaude},
 	}
 }
 
@@ -266,8 +280,7 @@ func TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad(t *testing.T) {
 }
 
 // TestSelectionIsStatedOnBothHelpSurfaces pins both help surfaces to the shipped acceptance surface: the
-// flags, every pair that performs a selection, the refusal on every other pair and where those routes
-// arrive.
+// flags, every pair that performs a selection, and the refusal on every other pair.
 func TestSelectionIsStatedOnBothHelpSurfaces(t *testing.T) {
 	for _, surface := range []struct {
 		name string
@@ -288,7 +301,7 @@ func TestSelectionIsStatedOnBothHelpSurfaces(t *testing.T) {
 				"claude:… --to pi",
 				"claude:… --to omp",
 				"claude:… --to opencode",
-				"0021",
+				"codex:… --to claude",
 				"refused by name",
 			} {
 				if !strings.Contains(stdout, want) {
@@ -308,6 +321,7 @@ func TestContinueReportsTheSelectionOnBothSurfaces(t *testing.T) {
 	// The Codex home is the environment's; the Pi and OMP homes resolve through their own variable, and
 	// a derived home that does not exist is refused on a host whose user has never run either.
 	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	session := "9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10"
 	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP, ccc.TargetOpenCode} {
 		t.Run(target, func(t *testing.T) {
@@ -330,12 +344,32 @@ func TestContinueReportsTheSelectionOnBothSurfaces(t *testing.T) {
 			if code != exitOK {
 				t.Fatalf("exit %d, want %d (stderr %q)", code, exitOK, stderr)
 			}
-			assertSelectionReport(t, stdout, target, args, spec)
+			wantEmitted := map[int]bool{0: true, 1: true, 2: true, 3: true}
+			if target == ccc.TargetOpenCode {
+				wantEmitted = map[int]bool{0: true, 1: true, 4: true, 5: true, 6: true, 7: true}
+			}
+			assertSelectionReport(t, stdout, target, args, spec, wantEmitted)
 		})
 	}
+	// The source-direction pair: a Codex rollout is the read, and the Claude Code target applies the same
+	// seam. The spec names the opening prompt, the call with its folded output, and the first answer.
+	t.Run("codex-to-claude", func(t *testing.T) {
+		spec := "0-2"
+		args := []string{"continue", "codex:" + codexFixtureRefRelative, "--to", ccc.TargetClaude,
+			"--select", spec, "--dry-run", "--json", "--verify", "none",
+			"--target-binary", missingTargetBinary}
+		code, stdout, stderr := runCLI(t, args...)
+		if code != exitOK {
+			t.Fatalf("exit %d, want %d (stderr %q)", code, exitOK, stderr)
+		}
+		assertSelectionReport(t, stdout, ccc.TargetClaude, args, spec,
+			map[int]bool{0: true, 1: true, 2: true})
+	})
 }
 
-func assertSelectionReport(t *testing.T, stdout, target string, args []string, spec string) {
+func assertSelectionReport(
+	t *testing.T, stdout, target string, args []string, spec string, wantEmitted map[int]bool,
+) {
 	t.Helper()
 	var document struct {
 		Conversion struct {
@@ -385,10 +419,7 @@ func assertSelectionReport(t *testing.T, stdout, target string, args []string, s
 	if selection.Spec != spec || selection.Strict {
 		t.Errorf("selection = %+v, want spec %s and the default arm", selection, spec)
 	}
-	wantIncluded := 4
-	if spec == "0-1,4-7" {
-		wantIncluded = 6
-	}
+	wantIncluded := len(wantEmitted)
 	if selection.Included.Count != wantIncluded || selection.Excluded.Count == 0 {
 		t.Errorf("included/excluded = %d/%d, want the %d named records and a non-empty tail",
 			selection.Included.Count, selection.Excluded.Count, wantIncluded)
@@ -401,11 +432,7 @@ func assertSelectionReport(t *testing.T, stdout, target string, args []string, s
 		if row.Position != index {
 			t.Errorf("row %d names position %d", index, row.Position)
 		}
-		emitted := index < 4
-		if spec == "0-1,4-7" {
-			emitted = index == 0 || index == 1 || index >= 4
-		}
-		if emitted {
+		if wantEmitted[index] {
 			if row.Disposition != "emitted" || row.Items == 0 {
 				t.Errorf("row %d = %+v, want an emitted record with items", index, row)
 			}

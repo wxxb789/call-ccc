@@ -709,6 +709,13 @@ func TestBindingCarriesLinkedCallOccurrencesAndRecordedStatuses(t *testing.T) {
 	if facts := linkOf(read(unstated)); facts.Stated {
 		t.Errorf("a result with no recorded status states %q, want unestablished", facts.Status)
 	}
+	// The ids are the read's own spelling: a padded call id and an unpadded result id are two values,
+	// and trimming one into the other would manufacture a pairing the transcript did not record.
+	padded := pair()
+	padded[0].ToolCalls[0].ToolUseID = " toolu_x "
+	if facts := linkOf(read(padded)); facts.Linked {
+		t.Errorf("a padded call id linked to %+v, want unestablished (the read's spelling is exact)", facts.Call)
+	}
 	otherDialect := keepAll(Conversation{
 		Source:   SourceIdentity{Provider: "pi"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
@@ -1038,4 +1045,36 @@ func occurrenceOfCall(t *testing.T, binding sourceBinding, id string) callOccurr
 		t.Fatalf("no call carries id %q", id)
 	}
 	return found
+}
+
+// TestBindingHandsOutDetachedCallUnits pins the accessor's detachment for the Codex characterization's
+// own field: a consumer that edits the call-unit slice it was handed cannot move the snapshot's answer.
+func TestBindingHandsOutDetachedCallUnits(t *testing.T) {
+	const callID = "call_detached_units"
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "assistant", Content: "patch", Dialogue: "patch",
+			DialogueProjected: true,
+			ToolCalls: []ToolCall{
+				{ToolUseID: callID, Name: "apply_patch", InputJSON: `{"patch":"a.go b.go"}`},
+				{ToolUseID: callID, Name: "apply_patch", InputJSON: `{"patch":"a.go b.go"}`},
+			},
+			ToolResults: []ToolResult{{ToolUseID: callID, ContentRaw: "done", ContentSize: 4}}},
+	)
+	conversation.Source.Provider = codexProvider
+	conversation.Fidelity = Fidelity{ReadFrom: transcriptRead}
+	binding := keepAll(conversation)
+	held, ok := binding.record(binding.records[0].id)
+	if !ok || len(held.callUnits) != 2 || held.callUnits[0] != held.callUnits[1] {
+		t.Fatalf("the record's call units = %+v (held %v), want the read's two rows on one unit",
+			held.callUnits, ok)
+	}
+	held.callUnits[0] = callOccurrence{Call: 99}
+	held.callUnits[1] = callOccurrence{Call: 98}
+	again, ok := binding.record(binding.records[0].id)
+	if !ok {
+		t.Fatal("the record is no longer held")
+	}
+	if again.callUnits[0].Call != 0 || again.callUnits[1].Call != 0 {
+		t.Errorf("the snapshot's call units moved with the consumer's slice: %+v", again.callUnits)
+	}
 }
