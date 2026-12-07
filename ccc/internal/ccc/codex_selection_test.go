@@ -427,6 +427,36 @@ func TestCodexSelectedItemsMustBelongToTheSelection(t *testing.T) {
 	}); err == nil {
 		t.Errorf("an unpaired result on a carried record was accepted as a unit result")
 	}
+
+	twoCalls := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "assistant",
+				ToolCalls: []ToolCall{
+					{ToolUseID: "call_a", Name: "Read", InputJSON: `{"file":"a"}`},
+					{ToolUseID: "call_b", Name: "Read", InputJSON: `{"file":"b"}`},
+				}},
+			{Ordinal: 1, Role: "user",
+				ToolResults: []ToolResult{
+					{ToolUseID: "call_a", ContentRaw: "a-output", ContentDecoded: true},
+					{ToolUseID: "call_b", ContentRaw: "b-output", ContentDecoded: true},
+				}},
+		},
+	}
+	twoCallSelection, _, err := selectFrom(twoCalls, "0", false)
+	if err != nil {
+		t.Fatalf("selecting the two-call pair: %v", err)
+	}
+	callA := TargetItem{Kind: ItemToolCall, CallID: "call_a", ToolName: "Read",
+		InputJSON: `{"file":"a"}`, SourcePosition: 0}
+	if err := verifyItemsBelongToSelection(twoCallSelection, []TargetItem{callA, callA}); err == nil {
+		t.Errorf("a duplicated call substituted for the second recorded call was accepted")
+	}
+	resultA := TargetItem{Kind: ItemToolResult, CallID: "call_a", Text: "a-output", SourcePosition: 1}
+	if err := verifyItemsBelongToSelection(twoCallSelection, []TargetItem{resultA, resultA}); err == nil {
+		t.Errorf("a duplicated result substituted for the second closed result was accepted")
+	}
 }
 
 // TestTheEngineRefusesASelectionOverAnArchiveRead pins the read-dependent refusal: the closure's facts

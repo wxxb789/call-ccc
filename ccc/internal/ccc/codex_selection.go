@@ -253,12 +253,42 @@ func countPlannedResults(plan map[int]bool) int {
 // an item attributed to an omitted record, a value the source never recorded -- refuses the selection.
 func verifyItemsBelongToSelection(selection closedSelection, items []TargetItem) error {
 	byPosition := make(map[int]closedRecord, len(selection.records))
-	for _, record := range selection.records {
-		byPosition[int(record.id.index)] = record
-	}
 	units := make(map[resultHandle]bool, len(selection.units))
 	for _, unit := range selection.units {
 		units[unit.result] = true
+	}
+	callCounts := make(map[int]map[string]int, len(selection.records))
+	resultCounts := make(map[int]map[string]int, len(selection.records))
+	var dialogueSeen, boundarySeen map[int]bool
+	for _, record := range selection.records {
+		position := int(record.id.index)
+		byPosition[position] = record
+		calls := make(map[string]int, len(record.message.ToolCalls))
+		for _, call := range record.message.ToolCalls {
+			calls[normalizedCallName(call)+"\x00"+normalizedCallInput(call)]++
+		}
+		callCounts[position] = calls
+		bound, held := selection.binding.record(record.id)
+		if !held {
+			return errBindingGap
+		}
+		results := make(map[string]int, len(units))
+		for index, handle := range bound.results {
+			if !units[handle] {
+				continue
+			}
+			text, _ := resultText(bound.message.ToolResults[index])
+			results[strings.TrimSpace(bound.message.ToolResults[index].ToolUseID)+"\x00"+text]++
+		}
+		resultCounts[position] = results
+	}
+	consume := func(counts map[int]map[string]int, position int, key, kind string) error {
+		if counts[position][key] == 0 {
+			return fmt.Errorf("%w: the target document holds a %s item at position %d that the carried "+
+				"record does not hold (or holds fewer times)", ErrUnrepresentableSelection, kind, position)
+		}
+		counts[position][key]--
+		return nil
 	}
 	for _, item := range items {
 		record, carried := byPosition[item.SourcePosition]
@@ -268,44 +298,37 @@ func verifyItemsBelongToSelection(selection closedSelection, items []TargetItem)
 		}
 		switch item.Kind {
 		case ItemUser, ItemAssistant:
+			if dialogueSeen[item.SourcePosition] {
+				return fmt.Errorf("%w: the target document holds more than one dialogue item at record "+
+					"position %d", ErrUnrepresentableSelection, item.SourcePosition)
+			}
+			if dialogueSeen == nil {
+				dialogueSeen = make(map[int]bool)
+			}
+			dialogueSeen[item.SourcePosition] = true
 			if dialogueOf(record.message).Text != item.Text {
 				return fmt.Errorf("%w: the target document holds a %s item at position %d whose text is "+
 					"not the record's dialogue", ErrUnrepresentableSelection, item.Kind, item.SourcePosition)
 			}
 		case ItemToolCall:
-			recorded := make(map[string]int, len(record.message.ToolCalls))
-			for _, call := range record.message.ToolCalls {
-				recorded[normalizedCallName(call)+"\x00"+normalizedCallInput(call)]++
+			if err := consume(callCounts, item.SourcePosition,
+				item.ToolName+"\x00"+item.InputJSON, "tool call"); err != nil {
+				return err
 			}
-			key := item.ToolName + "\x00" + item.InputJSON
-			if recorded[key] == 0 {
-				return fmt.Errorf("%w: the target document holds a tool call item at position %d that the "+
-					"record did not record (or records fewer times)", ErrUnrepresentableSelection,
-					item.SourcePosition)
-			}
-			recorded[key]--
 		case ItemToolResult:
-			bound, held := selection.binding.record(record.id)
-			if !held {
-				return errBindingGap
-			}
-			found := false
-			for index, handle := range bound.results {
-				if !units[handle] {
-					continue
-				}
-				result := bound.message.ToolResults[index]
-				text, _ := resultText(result)
-				if strings.TrimSpace(result.ToolUseID) == item.CallID && text == item.Text {
-					found = true
-					break
-				}
-			}
-			if !found {
-				return fmt.Errorf("%w: the target document holds a tool result item at position %d that is "+
-					"not one of the closure's unit results", ErrUnrepresentableSelection, item.SourcePosition)
+			if err := consume(resultCounts, item.SourcePosition,
+				item.CallID+"\x00"+item.Text, "tool result"); err != nil {
+				return err
 			}
 		case ItemCompactionBoundary:
+			if boundarySeen[item.SourcePosition] {
+				return fmt.Errorf("%w: the target document holds more than one compaction boundary at "+
+					"record position %d", ErrUnrepresentableSelection, item.SourcePosition)
+			}
+			if boundarySeen == nil {
+				boundarySeen = make(map[int]bool)
+			}
+			boundarySeen[item.SourcePosition] = true
 			if !record.message.IsCompactBoundary || record.message.Content != item.Text {
 				return fmt.Errorf("%w: the target document holds a compaction boundary at position %d that "+
 					"the record did not record", ErrUnrepresentableSelection, item.SourcePosition)
