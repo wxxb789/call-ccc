@@ -399,6 +399,11 @@ func TestCodexSelectedItemsMustBelongToTheSelection(t *testing.T) {
 		t.Errorf("an item whose text the carried record does not hold was accepted")
 	}
 	if err := verifyItemsBelongToSelection(selection, []TargetItem{
+		{Kind: ItemAssistant, Text: dialogueOf(conversation.Messages[0]).Text, SourcePosition: 0},
+	}); err == nil {
+		t.Errorf("an assistant item for a user record's dialogue was accepted")
+	}
+	if err := verifyItemsBelongToSelection(selection, []TargetItem{
 		{Kind: ItemToolResult, CallID: "call_1", Text: "an orphan", SourcePosition: 3},
 	}); err == nil {
 		t.Errorf("an unplanned result was accepted")

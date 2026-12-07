@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 // ErrUnrepresentableSelection reports a closed selection the Codex route refuses before installation:
@@ -272,7 +274,7 @@ func verifyItemsBelongToSelection(selection closedSelection, items []TargetItem)
 		if !held {
 			return errBindingGap
 		}
-		results := make(map[string]int, len(units))
+		results := make(map[string]int, len(bound.results))
 		for index, handle := range bound.results {
 			if !units[handle] {
 				continue
@@ -306,6 +308,13 @@ func verifyItemsBelongToSelection(selection closedSelection, items []TargetItem)
 				dialogueSeen = make(map[int]bool)
 			}
 			dialogueSeen[item.SourcePosition] = true
+			role := parser.RoleType(record.message.Role)
+			if (item.Kind == ItemUser) != (role == parser.RoleUser) ||
+				(item.Kind == ItemAssistant) != (role == parser.RoleAssistant) {
+				return fmt.Errorf("%w: the target document holds a %s item at position %d for a record "+
+					"whose role is %q", ErrUnrepresentableSelection, item.Kind, item.SourcePosition,
+					record.message.Role)
+			}
 			if dialogueOf(record.message).Text != item.Text {
 				return fmt.Errorf("%w: the target document holds a %s item at position %d whose text is "+
 					"not the record's dialogue", ErrUnrepresentableSelection, item.Kind, item.SourcePosition)
