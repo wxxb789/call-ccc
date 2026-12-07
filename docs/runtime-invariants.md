@@ -155,7 +155,9 @@ Every target writer reads message text through `dialogueOf`.
   (Claude Code → Codex) and only over the characterized transcript read; an archive projection or any
   other provider is refused by name, because the closure's facts exist only for that read. The Codex
   route's `ConvertSelected` lowers the closure's `closedRecord`s and `closedUnit`s directly (never a
-  second selector pass or conversion): only carried records are written, only a unit's linked result is written, and a
+  second selector pass or conversion): only carried records are written, a record's **established**
+  off-line membership is refused while unestablished membership is not reconstructed from the unflagged
+  line walk, only a unit's linked result is written, and a
   required record that yields no target item, drops its own text, loses a recorded call, or a unit whose
   result has no truthfully writable output refuses the **whole selection** before installation
   (`ErrUnrepresentableSelection`, naming the ordinal and the writer's own loss category). Every written

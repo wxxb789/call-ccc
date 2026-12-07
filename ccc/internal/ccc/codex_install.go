@@ -238,7 +238,6 @@ func selectionMatchesDispositions(rollout CodexRollout) (SelectionStructure, []i
 	return selection, mismatched
 }
 
-// joinPositions spells a bounded list of source record positions for a verification detail.
 func joinPositions(positions []int) string {
 	const limit = 8
 	words := make([]string, 0, limit+1)

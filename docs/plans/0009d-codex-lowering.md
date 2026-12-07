@@ -61,9 +61,11 @@ taken, all inside the contract's clauses.
 - **The closed product is the writer's input.** `ConvertSelectedToCodexRollout` walks the closure's
   `closedRecord`s in the read's order and the `closedUnit`s for result membership; the builder's record
   shapes, turn handling, clock and metadata are the unflagged ones through one shared constructor. The
-  selected walk checks each record's own line membership before writing (a record the writer's line
-  leaves inactive is refused, never revived), writes only the results a unit closed, and skips the
-  archive's derived summary (it is not an occurrence the triple planned).
+  selected walk asks the closure's binding for each record's **established** membership
+  (`onSourceLine`): a record the read established as off its selected line is refused, never revived,
+  while membership the read did not establish (a linear fallback, a joined read) is not reconstructed
+  from the unflagged writer's line walk and does not refuse the record. It writes only the results a
+  unit closed and skips the archive's derived summary (it is not an occurrence the triple planned).
 - **D1 is "the planned evidence or a refusal".** After each delivered record the walk asks what the
   writer produced: every recorded call, every planned result, at least one item, and no dropped
   record-owned text. A record that fails any of those checks refuses the whole selection with

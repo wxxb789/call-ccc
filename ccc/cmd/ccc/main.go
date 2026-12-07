@@ -804,7 +804,6 @@ func writeSelection(out io.Writer, report ccc.ConversionReport) {
 	}
 }
 
-// ordinalSpaceText spells the ordinal space one selection was written against.
 func ordinalSpaceText(space ccc.OrdinalSpace) string {
 	return fmt.Sprintf("%d-%d", space.Min, space.Max)
 }

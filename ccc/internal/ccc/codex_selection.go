@@ -89,8 +89,6 @@ func ConvertSelectedToCodexRollout(selection closedSelection, opts CodexTargetOp
 // the input is the selection's own closed records and units, the output is the target's records, and the
 // only state read is the binding the selection carries.
 func (b *codexRolloutBuilder) writeClosedSelection(selection closedSelection, conv Conversation) error {
-	line := loweredLine(conv.Messages, conv.Source.Provider)
-
 	delivered := make(map[recordHandle]closedRecord, len(selection.records))
 	for _, record := range selection.records {
 		delivered[record.id] = record
@@ -153,17 +151,14 @@ func (b *codexRolloutBuilder) writeClosedSelection(selection closedSelection, co
 			continue
 		}
 		row.PulledBy = record.pulledBy
-		if line.inactive[position] {
+		if onLine, known := selection.binding.onSourceLine(decision.record); known && !onLine {
 			return unrepresentableSelectionRefusal{
 				ordinal: decision.ordinal, position: position, pulledBy: record.pulledBy,
-				reason: "the source's own line leaves the record inactive, and a linear rollout " +
-					"carrying it would revive an abandoned branch as active history",
+				reason: "the read established that the selection's own line leaves the record inactive, " +
+					"and a linear rollout carrying it would revive an abandoned branch as active history",
 			}
 		}
 
-		if line.unresolvedAt[position] {
-			b.lossUnresolvedParents++
-		}
 		b.recordPosition = position
 		b.messageIndex = position
 		b.selectionOmission = ""
@@ -229,7 +224,6 @@ func (b *codexRolloutBuilder) writeClosedSelection(selection closedSelection, co
 	return nil
 }
 
-// countRecordItems answers how many calls and results a record's lowering wrote.
 func countRecordItems(items []TargetItem) (calls, results int) {
 	for _, item := range items {
 		switch item.Kind {
@@ -242,7 +236,6 @@ func countRecordItems(items []TargetItem) (calls, results int) {
 	return calls, results
 }
 
-// countPlannedResults answers how many results a record's plan carries.
 func countPlannedResults(plan map[int]bool) int {
 	count := 0
 	for _, planned := range plan {
@@ -380,7 +373,6 @@ func narrowedCategories(before, after []Loss) []string {
 	return names
 }
 
-// requirementName spells one decision's requirement in the report.
 func requirementName(requirement selectionRequirement) string {
 	switch requirement {
 	case requirementSelected:
@@ -392,7 +384,6 @@ func requirementName(requirement selectionRequirement) string {
 	}
 }
 
-// planName spells one decision's plan in the report.
 func planName(plan selectionPlan) string {
 	if plan == planEmit {
 		return "emit"

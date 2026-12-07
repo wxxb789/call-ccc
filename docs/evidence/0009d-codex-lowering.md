@@ -83,7 +83,9 @@ The new cases and what each clause rests on:
   carries a tool call: the text still refuses), `TestCodexSelectedConversionRefusesACallTheWriterSkips`
   (a compaction boundary carrying a call the unflagged record rule does not walk), and
   `TestCodexSelectedConversionRefusesAnEmptySelection` (every delivered record an empty container: no
-  session is installed). `TestCodexSelectedConversionWritesOnlyTheClosureResults` pins the omit half: an
+  session is installed). `TestCodexSelectedConversionUsesBoundMembershipNotTheLineWalk` pins the 0009b
+  boundary: a linear-fallback read's unestablished sibling is emitted, not refused by the unflagged
+  line walk. `TestCodexSelectedConversionWritesOnlyTheClosureResults` pins the omit half: an
   unpaired result is counted by the selection and absent from the artifact.
 - **D2** — the online structural check is the existing round-trip comparison (the installed file holds
   exactly the written items, both directions) followed by `structure.selection`: every planned-emit row
@@ -122,12 +124,12 @@ throw-away Codex home, and drove that home's own app server. Full reported check
 ```
 repo:        Q:\wd\orca\workspaces\call-ccc\hogfish
 codex:       C:\Users\lhan\AppData\Local\mise\installs\codex\latest\bin\codex.EXE
-codex home:  Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np\codex-home
+codex home:  Q:\.tools\.temp\ccc-selected-native-check-zdly32he\codex-home
 seeded from: C:\Users\lhan\.codex\config.toml — copied model, model_provider, [model_providers.custom].name, [model_providers.custom].base_url, [model_providers.custom].wire_api; not copied (the throw-away home is not a copy of the host's configuration: it is seeded with the settings that answer the loader's question, never with one that can hold a credential, so a provider whose credential is written there must take it from the environment): [model_providers.opencode], [model_providers.opendesign], [model_providers.tencent-litellm], approval_policy, model_auto_compact_token_limit_scope, model_catalog_json, model_reasoning_effort, model_reasoning_summary and 22 more
 source:      ccc\internal\ccc\testdata\fixtures\claude\-home-user-code-example-api\9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl
 copy:        source\-home-user-code-example-api\9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl
 selection:   0-3
-scratch:     Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np
+scratch:     Q:\.tools\.temp\ccc-selected-native-check-zdly32he
 
 PASS: ccc builds with the flags upstream ships
 PASS: ccc continue converts and installs the selection
@@ -137,14 +139,14 @@ PASS: the disposition rows name the read's own order — positions 0..n-1
 PASS: every planned-emit record was emitted with at least one target item — 4 planned-emit row(s)
 PASS: every planned-omit record produced no target item — 4 planned-omit row(s)
 PASS: the offline read-back verified the selected artifact against its plan — state=verified, plan={"records": 8, "planned_emit": 4, "planned_omit": 4, "emitted": 4, "omitted": 4}
-PASS: the selected session is installed under the target's own sessions tree — Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np\codex-home\sessions\2026\05\04\rollout-2026-05-04T09-15-00-01a25042-5de4-74fd-bef4-0db147ffe363.jsonl
+PASS: the selected session is installed under the target's own sessions tree — Q:\.tools\.temp\ccc-selected-native-check-zdly32he\codex-home\sessions\2026\05\04\rollout-2026-05-04T09-15-00-01a2504f-79ef-7a51-a0f9-9c109af1bcb5.jsonl
 PASS: the installed file is one JSON object per line
-PASS: the inherited reader reads the selected file back as what was written — ccc inspect codex:01a25042-5de4-74fd-bef4-0db147ffe363: {"messages": 3, "user_messages": 1, "assistant_messages": 2, "system_messages": 0, "tool_messages": 0, "system_records": 0, "sidechain_messages": 0, "compact_boundaries": 0, "tool_calls": 1, "tool_results": 1}; conversion carried: 1 user message(s), 1 tool call(s), 1 tool result(s), 0 boundary(ies)
-PASS: the reported resume invocation names the installed data directory and the session — resume: CODEX_HOME='Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np\codex-home' 'C:\Users\lhan\AppData\Local\mise\installs\codex\latest\bin\codex.EXE' resume 01a25042-5de4-74fd-bef4-0db147ffe363
-PASS: the target harness's own loader opens the selected session — thread/resume -> 01a25042-5de4-74fd-bef4-0db147ffe363 [legacy] path=\\?\Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np\codex-home\sessions\2026\05\04\rollout-2026-05-04T09-15-00-01a25042-5de4-74fd-bef4-0db147ffe363.jsonl
+PASS: the inherited reader reads the selected file back as what was written — ccc inspect codex:01a2504f-79ef-7a51-a0f9-9c109af1bcb5: {"messages": 3, "user_messages": 1, "assistant_messages": 2, "system_messages": 0, "tool_messages": 0, "system_records": 0, "sidechain_messages": 0, "compact_boundaries": 0, "tool_calls": 1, "tool_results": 1}; conversion carried: 1 user message(s), 1 tool call(s), 1 tool result(s), 0 boundary(ies)
+PASS: the reported resume invocation names the installed data directory and the session — resume: CODEX_HOME='Q:\.tools\.temp\ccc-selected-native-check-zdly32he\codex-home' 'C:\Users\lhan\AppData\Local\mise\installs\codex\latest\bin\codex.EXE' resume 01a2504f-79ef-7a51-a0f9-9c109af1bcb5
+PASS: the target harness's own loader opens the selected session — thread/resume -> 01a2504f-79ef-7a51-a0f9-9c109af1bcb5 [legacy] path=\\?\Q:\.tools\.temp\ccc-selected-native-check-zdly32he\codex-home\sessions\2026\05\04\rollout-2026-05-04T09-15-00-01a2504f-79ef-7a51-a0f9-9c109af1bcb5.jsonl
 
 the target harness's own view of the selected session:
-    thread 01a25042-5de4-74fd-bef4-0db147ffe363 [legacy] provider=custom
+    thread 01a2504f-79ef-7a51-a0f9-9c109af1bcb5 [legacy] provider=custom
       turn rollout-2
         userMessage: Summarize the retry policy in internal/retry/policy.go.
         agentMessage: I will read the retry policy first.
@@ -208,7 +210,7 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
-  PASS     selftest    Ran 497 tests in 48.631s (rc=0)
+  PASS     selftest    Ran 497 tests in 51.659s (rc=0)
   PASS     parity      …[this record's elision] files seen by git: 5800 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 | symlinks hashed by their link target: 4 | carried link(s) matched in this platform's own spelling: 3 | owner-executable bits not verified for 5576 file(s): this platform has no POSIX mode bits | declared stored bytes verified: …
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified
   PASS     secrets     no leaks found in 227 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)

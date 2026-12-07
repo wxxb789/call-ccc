@@ -328,7 +328,6 @@ func newCodexRolloutBuilder(conv Conversation, opts CodexTargetOptions) (*codexR
 	return builder, startedAt, nil
 }
 
-// rollout answers the finished target document from the builder's buffer and its own accounting.
 func (b *codexRolloutBuilder) rollout(startedAt time.Time) CodexRollout {
 	carried := b.carried
 	carried.Bytes = b.buffer.Len()

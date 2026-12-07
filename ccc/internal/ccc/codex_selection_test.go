@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// selectedRollout lowers one specification over a conversation and answers the rollout.
 func selectedRollout(t *testing.T, conversation Conversation, spec string) (closedSelection, SelectionReport, CodexRollout) {
 	t.Helper()
 	selection, report, err := selectFrom(conversation, spec, false)
@@ -494,5 +493,36 @@ func TestSelectedConversionReportAccountsForEverySourceRecord(t *testing.T) {
 	if result.Verification.Structure.Selection.Records != len(result.Conversion.Dispositions) {
 		t.Errorf("the plan check counted %d record(s), the report %d",
 			result.Verification.Structure.Selection.Records, len(result.Conversion.Dispositions))
+	}
+}
+
+// TestCodexSelectedConversionUsesBoundMembershipNotTheLineWalk pins the 0009b boundary: a linear
+// fallback leaves membership unestablished, and the selected lowering must not reconstruct an inactive
+// sibling from the projected parent graph (the unflagged line walk) and refuse a record the read
+// surfaced. The earlier sibling is selected and must be emitted.
+func TestCodexSelectedConversionUsesBoundMembershipNotTheLineWalk(t *testing.T) {
+	conversation := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Branch:   &BranchRead{Resolved: false},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Content: "root", SourceUUID: "root"},
+			{Ordinal: 1, Role: "assistant", Content: "earlier", SourceUUID: "b", SourceParentUUID: "root"},
+			{Ordinal: 2, Role: "assistant", Content: "later", SourceUUID: "c", SourceParentUUID: "root"},
+		},
+	}
+	selection, _, err := selectFrom(conversation, "1", false)
+	if err != nil {
+		t.Fatalf("selecting the earlier sibling: %v", err)
+	}
+	rollout, err := ConvertSelectedToCodexRollout(selection, CodexTargetOptions{CLIVersion: "9.9.9"})
+	if err != nil {
+		t.Fatalf("the selected lowering reconstructed an inactive sibling: %v", err)
+	}
+	if rollout.Carried.Messages != 1 {
+		t.Errorf("carried %d message(s), want the one selected record", rollout.Carried.Messages)
+	}
+	if len(rollout.Dispositions) != 3 || rollout.Dispositions[1].Disposition != "emitted" {
+		t.Errorf("dispositions = %+v, want the selected record at position 1 emitted", rollout.Dispositions)
 	}
 }

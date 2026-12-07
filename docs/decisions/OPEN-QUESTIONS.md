@@ -3310,7 +3310,10 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   report names the narrowed categories (`lost`) so an `emitted` row does not claim an unconditional
   carry. Declared format limits that are not record-owned evidence (the target's plaintext reasoning
   trace, a result's unpaired status) remain narrowed-and-named rather than a refusal.
-- **Also settled here:** the flags are performed only over the characterized Claude Code transcript read —
+- **Also settled here:** the selected lowering reads the closure's **established** membership
+  (`onSourceLine`) and never the unflagged writer's line walk, so a linear fallback's unestablished
+  siblings are not refused as abandoned history (Q-0009c-01's boundary); the flags are performed only
+  over the characterized Claude Code transcript read —
   an archive projection or another provider is refused by name, because the closure's facts do not exist
   for those reads; a source's own ordinals may repeat, so the disposition table and the plan check key on
   the record **position** as well as the ordinal; and `scripts/codex-selected-native-check.py` converts
