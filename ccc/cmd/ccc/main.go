@@ -795,8 +795,12 @@ func writeSelection(out io.Writer, report ccc.ConversionReport) {
 		if row.PulledBy >= 0 {
 			pulled = fmt.Sprintf(" (pulled in by ordinal %d)", row.PulledBy)
 		}
-		fmt.Fprintf(out, "  record %-6d %s/%s/%s%s, %d item(s)\n",
-			row.Ordinal, row.Requirement, row.Planned, row.Disposition, pulled, row.Items)
+		lost := ""
+		if len(row.Lost) > 0 {
+			lost = " (narrowed: " + strings.Join(row.Lost, ", ") + ")"
+		}
+		fmt.Fprintf(out, "  record %-6d %s/%s/%s%s, %d item(s)%s\n",
+			row.Ordinal, row.Requirement, row.Planned, row.Disposition, pulled, row.Items, lost)
 	}
 }
 

@@ -64,15 +64,24 @@ taken, all inside the contract's clauses.
   selected walk checks each record's own line membership before writing (a record the writer's line
   leaves inactive is refused, never revived), writes only the results a unit closed, and skips the
   archive's derived summary (it is not an occurrence the triple planned).
-- **D1 is "an item or a refusal".** After each delivered record the walk asks how many target items it
-  produced. Zero items refuses the whole selection with `ErrUnrepresentableSelection`, naming the
-  ordinal, its position, the counterpart's ordinal when it was pulled in, and the writer categories
-  whose counts moved (the writer's own answer, not a second decision tree). A closed unit is checked
-  separately: its call and result must both be present under the same id, and a required result the
-  target cannot write (no output text, whitespace-only output) refuses instead of leaving a half-unit.
+- **D1 is "the planned evidence or a refusal".** After each delivered record the walk asks what the
+  writer produced: every recorded call, every planned result, at least one item, and no dropped
+  record-owned text. A record that fails any of those checks refuses the whole selection with
+  `ErrUnrepresentableSelection`, naming the ordinal, its position, the counterpart's ordinal when it was
+  pulled in, and the writer categories whose counts moved (the writer's own answer, from `losses()`
+  snapshots, not a second category list).
+  A record whose own text has no truthful target record -- a system or other-role message, an
+  unestablished rendering, non-dialogue or whitespace-only text -- is refused even when the same record
+  also produced tool evidence, so the same evidence cannot be refused on one record and silently
+  dropped on another. A closed unit's required result the writer cannot hold (no output text, whitespace
+  only) refuses through the same error instead of leaving a half-unit. A selection whose every record is
+  an empty container refuses rather than installing an empty session.
   The refusal happens in conversion, before the installer runs. It is a rule about the closure's
   `planEmit` occurrences: 0009c's own `planOmit` (an unlinked result, an empty container) is the
-  selector's explicit disposition, counted by its report, not a lowering that failed.
+  selector's explicit disposition, counted by its report, not a lowering that failed. Declared format
+  limits that are not a record-owned occurrence -- this target's plaintext reasoning trace, a result's
+  unpaired status -- travel as narrowed evidence and are named in the row's `lost` list, so an
+  `emitted` row does not overstate an unconditional carry.
 - **The report's table is per record, and the plan check is on the artifact.** `ConvertSelectedToCodex`
   returns one `SelectionDisposition` per source record (position, ordinal, requirement, plan,
   disposition, item count); `Continue` copies it into `conversion.record_dispositions` beside 0009c's

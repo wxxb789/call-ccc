@@ -155,13 +155,15 @@ Every target writer reads message text through `dialogueOf`.
   (Claude Code → Codex) and only over the characterized transcript read; an archive projection or any
   other provider is refused by name, because the closure's facts exist only for that read. The Codex
   route's `ConvertSelected` lowers the closure's `closedRecord`s and `closedUnit`s directly (never a
-  second document walk): only carried records are written, only a unit's linked result is written, and a
-  required record that yields no target item, or a unit whose result has no truthfully writable output,
-  refuses the **whole selection** before installation (`ErrUnrepresentableSelection`, naming the ordinal
-  and the writer's own loss category). The conversion report carries the selection's classes and one
-  `record_dispositions` row per source record (position, ordinal, requirement, plan, disposition, item
-  count); the structural read-back verifies the installed file against the written items and then against
-  the plan (`structure.selection`). The strict arm is the selector's, unchanged; the other three target
+  second selector pass or conversion): only carried records are written, only a unit's linked result is written, and a
+  required record that yields no target item, drops its own text, loses a recorded call, or a unit whose
+  result has no truthfully writable output refuses the **whole selection** before installation
+  (`ErrUnrepresentableSelection`, naming the ordinal and the writer's own loss category). Every written
+  item is checked against the closure's own records and units before installation, so an orphan or
+  misattributed item is refused independently of the writer's labels. The conversion report carries the
+  selection's classes and one `record_dispositions` row per source record (position, ordinal,
+  requirement, plan, disposition, item count, narrowed categories); the structural read-back verifies
+  the installed file against the written items and, only then, the plan (`structure.selection`). The strict arm is the selector's, unchanged; the other three target
   routes arrive with goals `0018`–`0021`.
 - **Scope**: goal 0009's reference route is Claude Code → Codex; Pi, OMP, OpenCode, and Codex-as-source
   are separate later increments.

@@ -3302,8 +3302,14 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   the unflagged writer does.
 - **Default taken:** (b). The writer stays the one authority on what a record contributes; the refusal is
   evaluated inside the conversion (before installation) and the reason is read from the writer's own
-  counter deltas, so a new writer category cannot drift from a second copy of the decision tree. (c) is
-  rejected by D1: a `planEmit` occurrence that produced nothing is the third outcome the clause forbids.
+  `losses()` snapshots, so a new writer category cannot drift from a second list. (c) is rejected by D1:
+  a `planEmit` occurrence that produced nothing is the third outcome the clause forbids. The same rule
+  refuses a record whose own **text** has no truthful target record even when the record also produced
+  tool evidence (a system/other-role message, an unestablished rendering, non-dialogue or whitespace
+  text), and refuses a selection whose every delivered record is an empty container; the per-record
+  report names the narrowed categories (`lost`) so an `emitted` row does not claim an unconditional
+  carry. Declared format limits that are not record-owned evidence (the target's plaintext reasoning
+  trace, a result's unpaired status) remain narrowed-and-named rather than a refusal.
 - **Also settled here:** the flags are performed only over the characterized Claude Code transcript read —
   an archive projection or another provider is refused by name, because the closure's facts do not exist
   for those reads; a source's own ordinals may repeat, so the disposition table and the plan check key on

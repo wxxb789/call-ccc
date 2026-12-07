@@ -75,19 +75,29 @@ The new cases and what each clause rests on:
 
 - **D1** — `TestCodexSelectedConversionCarriesTheClosedRecordsAndExcludesTheRest` lowers `0-3` of the
   committed Claude Code fixture: four disposition rows are `emitted`, the rest `omitted`, the artifact
-  does not hold the excluded record's text, and the installed copy verifies. The two refusal arms are
+  does not hold the excluded record's text, and the installed copy verifies. The refusal arms are
   `TestCodexSelectedConversionRefusesARecordWithNoTruthfulRepresentation` (sidechain and reasoning-only
-  records: `ErrUnrepresentableSelection`, the ordinal and `sidechain_messages` / `reasoning_text`) and
+  records: `ErrUnrepresentableSelection`, the ordinal and `sidechain_messages` / `reasoning_text`),
   `TestCodexSelectedConversionRefusesAClosedUnitWhoseResultCannotBeWritten` (a result with no output
-  text: the refusal names the result's ordinal and the missing output). `TestCodexSelectedConversionWritesOnlyTheClosureResults`
-  pins the omit half: an unpaired result is counted by the selection and absent from the artifact.
+  text), `TestCodexSelectedConversionRefusesARecordWhoseTextCannotBeCarried` (a system record that also
+  carries a tool call: the text still refuses), `TestCodexSelectedConversionRefusesACallTheWriterSkips`
+  (a compaction boundary carrying a call the unflagged record rule does not walk), and
+  `TestCodexSelectedConversionRefusesAnEmptySelection` (every delivered record an empty container: no
+  session is installed). `TestCodexSelectedConversionWritesOnlyTheClosureResults` pins the omit half: an
+  unpaired result is counted by the selection and absent from the artifact.
 - **D2** — the online structural check is the existing round-trip comparison (the installed file holds
   exactly the written items, both directions) followed by `structure.selection`: every planned-emit row
-  holds at least one attributed item and every planned-omit row none.
+  holds exactly the item count the row names, every planned-omit row none, an unknown plan or an item at
+  an unnamed position is a mismatch, and a failed read-back answers no plan block. The plan block alone
+  still reads the writer's item labels; the independent proof is conversion-time,
+  `verifyItemsBelongToSelection`, which checks each item's own value against the closure's carried
+  records and units (`TestCodexSelectedItemsMustBelongToTheSelection` rejects an item attributed to an
+  omitted record, a text the record does not hold, and an unplanned result).
   `TestSelectionStructureTurnsRedWhenThePlanAndTheArtifactDisagree` mutates only the plan of an artifact
   that already verified; the round-trip stays green and the plan check turns the structure block red with
-  `the installed session does not match the selection's planned dispositions`. The unflagged path is
-  covered by 0009a's oracle, not by this block (`Selection` is absent when no selection ran).
+  the mismatched positions, while a corrupted artifact's failed read-back leaves `Selection` absent. The
+  unflagged path is covered by 0009a's oracle, not by this block (`Selection` is absent when no selection
+  ran).
 - **D4** — `TestSelectedConversionReportAccountsForEverySourceRecord` runs the core dry run and asserts
   the report's selection block, one disposition row per source record in read order, and the structural
   plan check; `TestContinueReportsTheSelectionOnBothSurfaces` decodes the CLI's JSON document (selection
@@ -110,22 +120,31 @@ It built `ccc`, converted a **copy** of the committed Claude Code fixture with `
 throw-away Codex home, and drove that home's own app server. Full reported checks, verbatim:
 
 ```
+repo:        Q:\wd\orca\workspaces\call-ccc\hogfish
+codex:       C:\Users\lhan\AppData\Local\mise\installs\codex\latest\bin\codex.EXE
+codex home:  Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np\codex-home
+seeded from: C:\Users\lhan\.codex\config.toml — copied model, model_provider, [model_providers.custom].name, [model_providers.custom].base_url, [model_providers.custom].wire_api; not copied (the throw-away home is not a copy of the host's configuration: it is seeded with the settings that answer the loader's question, never with one that can hold a credential, so a provider whose credential is written there must take it from the environment): [model_providers.opencode], [model_providers.opendesign], [model_providers.tencent-litellm], approval_policy, model_auto_compact_token_limit_scope, model_catalog_json, model_reasoning_effort, model_reasoning_summary and 22 more
+source:      ccc\internal\ccc\testdata\fixtures\claude\-home-user-code-example-api\9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl
+copy:        source\-home-user-code-example-api\9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10.jsonl
+selection:   0-3
+scratch:     Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np
+
 PASS: ccc builds with the flags upstream ships
 PASS: ccc continue converts and installs the selection
 PASS: the conversion reports the selection it performed — state=converted, spec='0-3', included=4, excluded=4
 PASS: the disposition table accounts for every source record — 8 row(s) for the report's 8 record(s)
 PASS: the disposition rows name the read's own order — positions 0..n-1
-PASS: every required record was emitted with at least one target item — 4 required row(s)
-PASS: every excluded record produced no target item — 4 excluded row(s)
+PASS: every planned-emit record was emitted with at least one target item — 4 planned-emit row(s)
+PASS: every planned-omit record produced no target item — 4 planned-omit row(s)
 PASS: the offline read-back verified the selected artifact against its plan — state=verified, plan={"records": 8, "planned_emit": 4, "planned_omit": 4, "emitted": 4, "omitted": 4}
-PASS: the selected session is installed under the target's own sessions tree — Q:\.tools\.temp\ccc-selected-native-check-u96wj5g3\codex-home\sessions\2026\05\04\rollout-2026-05-04T09-15-00-01a25029-c58a-73c7-9bdd-90ae2a1839a1.jsonl
+PASS: the selected session is installed under the target's own sessions tree — Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np\codex-home\sessions\2026\05\04\rollout-2026-05-04T09-15-00-01a25042-5de4-74fd-bef4-0db147ffe363.jsonl
 PASS: the installed file is one JSON object per line
-PASS: the inherited reader reads the selected file back as what was written — ccc inspect codex:01a25029-c58a-73c7-9bdd-90ae2a1839a1: {"messages": 3, "user_messages": 1, "assistant_messages": 2, "system_messages": 0, "tool_messages": 0, "system_records": 0, "sidechain_messages": 0, "compact_boundaries": 0, "tool_calls": 1, "tool_results": 1}; conversion carried: 1 user message(s), 1 tool call(s), 1 tool result(s), 0 boundary(ies)
-PASS: the reported resume invocation names the installed data directory and the session — resume: CODEX_HOME='Q:\.tools\.temp\ccc-selected-native-check-u96wj5g3\codex-home' 'C:\Users\lhan\AppData\Local\mise\installs\codex\latest\bin\codex.EXE' resume 01a25029-c58a-73c7-9bdd-90ae2a1839a1
-PASS: the target harness's own loader opens the selected session — thread/resume -> 01a25029-c58a-73c7-9bdd-90ae2a1839a1 [legacy] path=\\?\Q:\.tools\.temp\ccc-selected-native-check-u96wj5g3\codex-home\sessions\2026\05\04\rollout-2026-05-04T09-15-00-01a25029-c58a-73c7-9bdd-90ae2a1839a1.jsonl
+PASS: the inherited reader reads the selected file back as what was written — ccc inspect codex:01a25042-5de4-74fd-bef4-0db147ffe363: {"messages": 3, "user_messages": 1, "assistant_messages": 2, "system_messages": 0, "tool_messages": 0, "system_records": 0, "sidechain_messages": 0, "compact_boundaries": 0, "tool_calls": 1, "tool_results": 1}; conversion carried: 1 user message(s), 1 tool call(s), 1 tool result(s), 0 boundary(ies)
+PASS: the reported resume invocation names the installed data directory and the session — resume: CODEX_HOME='Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np\codex-home' 'C:\Users\lhan\AppData\Local\mise\installs\codex\latest\bin\codex.EXE' resume 01a25042-5de4-74fd-bef4-0db147ffe363
+PASS: the target harness's own loader opens the selected session — thread/resume -> 01a25042-5de4-74fd-bef4-0db147ffe363 [legacy] path=\\?\Q:\.tools\.temp\ccc-selected-native-check-5rxpq3np\codex-home\sessions\2026\05\04\rollout-2026-05-04T09-15-00-01a25042-5de4-74fd-bef4-0db147ffe363.jsonl
 
 the target harness's own view of the selected session:
-    thread 01a25029-c58a-73c7-9bdd-90ae2a1839a1 [legacy] provider=custom
+    thread 01a25042-5de4-74fd-bef4-0db147ffe363 [legacy] provider=custom
       turn rollout-2
         userMessage: Summarize the retry policy in internal/retry/policy.go.
         agentMessage: I will read the retry policy first.
@@ -166,6 +185,15 @@ pair.
   inherited reader (`tool_calls: 1, tool_results: 1` above), and the conversion's own structural check
   compared them item by item; the view claim is limited to the history it showed.
 - The other three target routes still refuse the flags by name (goals 0018–0021).
+- The recorded native arm selects `0-3` of one small fixture, not a wide range of a real transcript. A
+  wide Claude Code transcript normally holds system-flagged records; under D1's text rule any selected
+  system record refuses the whole selection by name, so the intended use is a spec that excludes them
+  (or a source that holds none). The tests exercise the refusal over the tooling fixture's sidechain and
+  reasoning-only records and over crafted system/compaction records; no real-transcript wide run is
+  claimed here.
+- `structure.selection` is a read-back-gated check of the writer's own item attribution; the
+  independent value-level proof is conversion-time (`verifyItemsBelongToSelection`), and both are
+  required before the session is installed.
 
 ## 6. Gate
 
@@ -180,15 +208,16 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
-  PASS     selftest    Ran 496 tests in 60.652s (rc=0)
+  PASS     selftest    Ran 497 tests in 48.631s (rc=0)
   PASS     parity      …[this record's elision] files seen by git: 5800 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 | symlinks hashed by their link target: 4 | carried link(s) matched in this platform's own spelling: 3 | owner-executable bits not verified for 5576 file(s): this platform has no POSIX mode bits | declared stored bytes verified: …
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified
   PASS     secrets     no leaks found in 227 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
-The run quoted is the one on commit `453d846a41d29b318da96360770712962f5984c0` (this record's own
-gate block was the only edit after it, and no code or test changed). `portability` is the gate's optional
+The run quoted is the one on this increment's review-fix tree (this record's own gate block was the only
+edit after it; no code or test changed). The run on the first shipping commit
+(`453d846a41d29b318da96360770712962f5984c0`) passed with the same verdict before the review fixes. `portability` is the gate's optional
 network step: its cached upstream checkout is at `f5020ef6…`, not the pinned `83195c8a…`, and the step
 refuses to delete a directory it did not create; an earlier attempt on this host also hit the platform's
 path-length limit in a carried test-data directory. Neither is a repository failure — the gate reports a

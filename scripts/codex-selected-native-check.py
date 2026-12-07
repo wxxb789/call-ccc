@@ -160,21 +160,19 @@ def selection_checks(document: dict, expected_selection: str) -> bool:
            "positions 0..n-1" if positions_ok else f"positions={[row.get('position') for row in dispositions]}")
     ok = ok and positions_ok
 
-    emitted = [row for row in dispositions if row.get("requirement") in ("selected", "counterpart")]
+    emitted = [row for row in dispositions if row.get("planned") == "emit"]
     emitted_ok = bool(emitted) and all(
-        row.get("planned") == "emit" and row.get("disposition") == "emitted" and row.get("items", 0) > 0
-        for row in emitted)
-    record("every required record was emitted with at least one target item", emitted_ok,
-           f"{len(emitted)} required row(s)")
+        row.get("disposition") == "emitted" and row.get("items", 0) > 0 for row in emitted)
+    record("every planned-emit record was emitted with at least one target item", emitted_ok,
+           f"{len(emitted)} planned-emit row(s)")
     ok = ok and emitted_ok
 
-    excluded = [row for row in dispositions if row.get("requirement") == "not-required"]
-    excluded_ok = bool(excluded) and all(
-        row.get("planned") == "omit" and row.get("disposition") == "omitted" and row.get("items", 0) == 0
-        for row in excluded)
-    record("every excluded record produced no target item", excluded_ok,
-           f"{len(excluded)} excluded row(s)")
-    return ok and excluded_ok
+    omitted = [row for row in dispositions if row.get("planned") == "omit"]
+    omitted_ok = all(
+        row.get("disposition") == "omitted" and row.get("items", 0) == 0 for row in omitted)
+    record("every planned-omit record produced no target item", omitted_ok,
+           f"{len(omitted)} planned-omit row(s)")
+    return ok and omitted_ok
 
 
 def main(argv: list[str] | None = None) -> int:

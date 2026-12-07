@@ -78,10 +78,19 @@ class SelectionChecks(unittest.TestCase):
         subject["conversion"]["record_dispositions"][0]["items"] = 0
         self.assertFalse(self.run_checks(subject))
 
-    def test_an_excluded_record_that_produced_an_item_is_red(self) -> None:
+    def test_an_omitted_record_that_produced_an_item_is_red(self) -> None:
         subject = document()
         subject["conversion"]["record_dispositions"][4]["items"] = 1
         self.assertFalse(self.run_checks(subject))
+
+    def test_a_full_selection_with_no_omitted_rows_passes(self) -> None:
+        subject = document()
+        for row in subject["conversion"]["record_dispositions"][4:]:
+            row["requirement"] = "selected"
+            row["planned"] = "emit"
+            row["disposition"] = "emitted"
+            row["items"] = 1
+        self.assertTrue(self.run_checks(subject))
 
     def test_a_different_specification_is_red(self) -> None:
         subject = document()

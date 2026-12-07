@@ -477,8 +477,10 @@ type unflaggedLoweredLine struct {
 	// active turn.
 	inactive []bool
 	// unresolved counts the places the walk took for a relation the read did not establish (the same
-	// category the tree writers report as unresolved_source_parents).
-	unresolved int
+	// category the tree writers report as unresolved_source_parents), and unresolvedAt marks the record
+	// each such place belongs to so a selected conversion can count only the records it carries.
+	unresolved   int
+	unresolvedAt []bool
 }
 
 // loweredLine answers, for every message of a read, whether the source's own relations place it off the
@@ -498,7 +500,10 @@ type unflaggedLoweredLine struct {
 // answers as hanging off the message that made a call -- while the source's file runs call → result →
 // what follows -- keeps the result on the line.
 func loweredLine(messages []Message, provider string) unflaggedLoweredLine {
-	line := unflaggedLoweredLine{inactive: make([]bool, len(messages))}
+	line := unflaggedLoweredLine{
+		inactive:     make([]bool, len(messages)),
+		unresolvedAt: make([]bool, len(messages)),
+	}
 	if len(messages) == 0 {
 		return line
 	}
@@ -523,6 +528,7 @@ func loweredLine(messages []Message, provider string) unflaggedLoweredLine {
 			projectedParentProvider(provider))
 		if counted {
 			line.unresolved++
+			line.unresolvedAt[cursor] = true
 		}
 		if next >= cursor {
 			break

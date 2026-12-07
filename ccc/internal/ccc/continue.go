@@ -309,6 +309,11 @@ type SelectionDisposition struct {
 	Disposition string `json:"disposition"`
 	PulledBy    int    `json:"pulled_by"`
 	Items       int    `json:"items"`
+	// Lost names the writer categories this record's lowering narrowed (this target's plaintext
+	// reasoning, a result's unpaired status, ...). It is empty for a record that travelled without a
+	// declared format limit; a row reading `emitted` beside a non-empty Lost is the report's own answer
+	// that the record crossed with caveats.
+	Lost []string `json:"lost,omitempty"`
 }
 
 // TargetReport describes the session that was written and how to resume it. FileName is the name of the
@@ -443,14 +448,10 @@ func convertWithBinding(route targetRoute, conversation Conversation, in targetC
 	return route.Convert(keepAll(conversation), in)
 }
 
-// convertSelected hands one closed selection to the route that accepts the flags. A route without a
-// selection entry is a route the pair gate already refused, and the refusal is repeated here so an
-// embedder cannot reach a writer that would silently ignore the selection.
+// convertSelected hands one closed selection to the route that accepts the flags. The pair gate has
+// already refused every route without a lowering, and the route table sets it only on the reference
+// target.
 func convertSelected(route targetRoute, selection closedSelection, in targetConvertInput) (convertedTarget, error) {
-	if route.ConvertSelected == nil {
-		return convertedTarget{}, fmt.Errorf("%w: %s has no selection lowering", ErrSelectionUnsupported,
-			route.Name)
-	}
 	return route.ConvertSelected(selection, in)
 }
 
@@ -463,7 +464,7 @@ func selectRequested(conversation Conversation, opts ContinueOptions) (*closedSe
 	}
 	if !characterizedRead(conversation) {
 		return nil, nil, fmt.Errorf("%w: the selection closure is established for the Claude Code "+
-			"transcript read, and this run read %q from %q", ErrSelectionUnsupported,
+			"transcript read, and this run read %q from %q", ErrSelectionSourceUnsupported,
 			conversation.Fidelity.ReadFrom, conversation.Source.Provider)
 	}
 	strict := opts.StrictSelection != nil && *opts.StrictSelection

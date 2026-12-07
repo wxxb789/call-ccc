@@ -288,3 +288,21 @@ func TestTheEngineLeavesARunWithoutFlagsAlone(t *testing.T) {
 			result.Conversion.State, ConversionStateConverted)
 	}
 }
+
+// TestIsSelectionRefusalClassifiesOnlyRequestErrors pins the CLI's exit-code class: only a pair-gate or
+// grammar request refusal is a usage error; the read-dependent refusals (strict split, result order,
+// uncharacterized read, unrepresentable record) are failed conversions.
+func TestIsSelectionRefusalClassifiesOnlyRequestErrors(t *testing.T) {
+	for _, err := range []error{ErrSelectionUnsupported, ErrBadSelection} {
+		if !IsSelectionRefusal(err) {
+			t.Errorf("IsSelectionRefusal(%v) = false, want true", err)
+		}
+	}
+	for _, err := range []error{
+		ErrSelectionSourceUnsupported, ErrStrictSelection, ErrUnrepresentableOrder, ErrUnrepresentableSelection,
+	} {
+		if IsSelectionRefusal(err) {
+			t.Errorf("IsSelectionRefusal(%v) = true, want false (a read-dependent refusal)", err)
+		}
+	}
+}

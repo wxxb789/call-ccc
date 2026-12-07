@@ -124,9 +124,10 @@ type StructureVerification struct {
 	// hold stays a failure.
 	NotReadBackVerbatim int `json:"not_read_back_verbatim,omitempty"`
 	// Selection is the selected conversion's own plan check: what the closure planned for every source
-	// record, what the installed artifact holds for each, and the ordinals where the two disagree. It is
-	// absent for an unflagged conversion, whose plan is its writer's line lowering rather than a
-	// per-record selection.
+	// record, what the artifact's attributed items hold for each, and the record positions where the two
+	// disagree. It is answered only when the round-trip comparison verified the file holds the written
+	// items, and is absent for an unflagged conversion (whose plan is its writer's line lowering) and for
+	// a selected artifact whose read-back failed.
 	Selection *SelectionStructure `json:"selection,omitempty"`
 }
 
@@ -135,12 +136,15 @@ type StructureVerification struct {
 // writer recorded, so a row's item count is evidence about the installed file rather than the writer's
 // claim about itself.
 type SelectionStructure struct {
-	Records     int   `json:"records"`
-	PlannedEmit int   `json:"planned_emit"`
-	PlannedOmit int   `json:"planned_omit"`
-	Emitted     int   `json:"emitted"`
-	Omitted     int   `json:"omitted"`
-	Mismatched  []int `json:"mismatched,omitempty"`
+	Records     int `json:"records"`
+	PlannedEmit int `json:"planned_emit"`
+	PlannedOmit int `json:"planned_omit"`
+	Emitted     int `json:"emitted"`
+	Omitted     int `json:"omitted"`
+	// Mismatched names the record positions where the plan and the artifact disagree: a planned-emit row
+	// whose item count is not the row's own, a planned-omit row that holds items, an unknown plan, or an
+	// item attributed to a position the table does not name.
+	Mismatched []int `json:"mismatched,omitempty"`
 }
 
 // ReadBackCounts is what the inherited reader made of the target file: the session it found and the
@@ -177,15 +181,16 @@ func VerifyCodexRolloutStructure(
 		func(readBack Conversation, installed []byte) roundTripComparison {
 			return compareCodexRoundTrip(rollout, readBack, installed)
 		}, cfg)
-	if err != nil || len(rollout.Dispositions) == 0 {
+	if err != nil || len(rollout.Dispositions) == 0 || verification.State != VerificationStateVerified {
 		return verification, err
 	}
 	selection, mismatched := selectionMatchesDispositions(rollout)
+	selection.Mismatched = mismatched
 	verification.Selection = &selection
-	if len(mismatched) > 0 && verification.State == VerificationStateVerified {
+	if len(mismatched) > 0 {
 		verification.State = VerificationStateNotVerified
 		verification.Detail = "the installed session does not match the selection's planned dispositions: " +
-			"the plan and the file disagree at record position(s) " + joinOrdinals(mismatched)
+			"the plan and the file disagree at record position(s) " + joinPositions(mismatched)
 	}
 	return verification, nil
 }
@@ -196,43 +201,53 @@ func VerifyCodexRolloutStructure(
 // row it omitted must hold none. The round-trip comparison has already verified those items are what the
 // installed file holds.
 func selectionMatchesDispositions(rollout CodexRollout) (SelectionStructure, []int) {
-	items := make(map[int]int, len(rollout.Dispositions))
+	items := make(map[int]int, len(rollout.Items))
 	for _, item := range rollout.Items {
 		items[item.SourcePosition]++
 	}
 	selection := SelectionStructure{Records: len(rollout.Dispositions)}
+	planned := make(map[int]bool, len(rollout.Dispositions))
 	var mismatched []int
 	for _, row := range rollout.Dispositions {
+		planned[row.Position] = true
 		switch row.Planned {
 		case "emit":
 			selection.PlannedEmit++
-			if items[row.Position] > 0 {
+			if row.Items > 0 && items[row.Position] == row.Items {
 				selection.Emitted++
 			} else {
 				mismatched = append(mismatched, row.Position)
 			}
 		case "omit":
 			selection.PlannedOmit++
-			if items[row.Position] == 0 {
+			if row.Items == 0 && items[row.Position] == 0 {
 				selection.Omitted++
 			} else {
 				mismatched = append(mismatched, row.Position)
 			}
+		default:
+			mismatched = append(mismatched, row.Position)
 		}
 	}
+	for position := range items {
+		if !planned[position] {
+			mismatched = append(mismatched, position)
+		}
+	}
+	sort.Ints(mismatched)
 	return selection, mismatched
 }
 
-// joinOrdinals spells a bounded list of source record positions for a verification detail.
-func joinOrdinals(ordinals []int) string {
+// joinPositions spells a bounded list of source record positions for a verification detail.
+func joinPositions(positions []int) string {
 	const limit = 8
 	words := make([]string, 0, limit+1)
-	for index, ordinal := range ordinals {
+	for index, position := range positions {
 		if index == limit {
-			words = append(words, fmt.Sprintf("and %d more", len(ordinals)-limit))
+			words = append(words, fmt.Sprintf("and %d more", len(positions)-limit))
 			break
 		}
-		words = append(words, fmt.Sprintf("%d", ordinal))
+		words = append(words, fmt.Sprintf("%d", position))
 	}
 	return strings.Join(words, ", ")
 }

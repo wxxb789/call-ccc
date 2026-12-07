@@ -80,12 +80,11 @@ type TargetItem struct {
 	CallID    string `json:"call_id,omitempty"`
 	ToolName  string `json:"tool_name,omitempty"`
 	InputJSON string `json:"input_json,omitempty"`
-	// SourceOrdinal and SourcePosition name the source record this item was lowered from, for a selected
-	// conversion: the read's own ordinal value and the record's position in the read. They are not
-	// serialized and are zero for the unflagged writer's items, whose comparison never reads them; the
-	// selected conversion's structural check uses the position -- ordinals may repeat in a source's own
-	// numbering -- to prove each planned record contributed the evidence the plan named.
-	SourceOrdinal  int `json:"-"`
+	// SourcePosition names the source record this item was lowered from, for a selected conversion: the
+	// record's position in the read. It is not serialized and is zero for the unflagged writer's items,
+	// whose comparison never reads it; the selected conversion's structural check uses the position --
+	// a source's own ordinals may repeat -- to prove each planned record contributed the evidence the
+	// plan named.
 	SourcePosition int `json:"-"`
 }
 
@@ -382,15 +381,18 @@ type codexRolloutBuilder struct {
 	// generated for a call that recorded none (toolCall): a message's own ordinal is not unique when an
 	// embedding caller never assigned one, and two calls sharing a generated id would read as one call.
 	messageIndex int
-	// recordOrdinal and recordPosition name the source record the items being written belong to, for a
-	// selected conversion. They are zero for the unflagged writer, whose items are not attributed to a
-	// plan.
-	recordOrdinal  int
+	// recordPosition names the source record the items being written belong to, for a selected
+	// conversion. It is zero for the unflagged writer, whose items are not attributed to a plan.
 	recordPosition int
 	// selectionOmission names why a selected record's planned result could not be written. It is set by
 	// the lowering and read by the selected walk, which refuses the selection rather than leaving a
 	// required occurrence out; the unflagged writer never reads it.
 	selectionOmission string
+	// selectionDroppedText says the selected record's own text found no truthful target record: a system
+	// record's text, a non-conversational role's text, an unestablished rendering, or whitespace-only
+	// text. The selected walk refuses on it, even when the same record also produced tool evidence; the
+	// unflagged writer never reads it.
+	selectionDroppedText bool
 	// dispositions is the selected conversion's per-record plan table, appended as its walk lowers each
 	// record; nil for the unflagged writer.
 	dispositions []SelectionDisposition
@@ -523,7 +525,7 @@ func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecor
 		b.carried.CompactionBoundaries++
 		b.items = append(b.items, TargetItem{
 			Kind: ItemCompactionBoundary, Text: message.Content,
-			SourceOrdinal: b.recordOrdinal, SourcePosition: b.recordPosition,
+			SourcePosition: b.recordPosition,
 		})
 		return
 	}
@@ -538,6 +540,9 @@ func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecor
 		// the record's text. So the text alone is suppressed; the tool evidence travels exactly as a
 		// dialogue record's would, because a call and its output carry no role of their own.
 		b.lossSystemRecords++
+		if plan != nil && message.Content != "" {
+			b.selectionDroppedText = true
+		}
 		b.writeToolEvidence(message, plan)
 		return
 	}
@@ -575,6 +580,9 @@ func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecor
 		default:
 			b.lossUnclassifiedRoles++
 		}
+		if plan != nil && (message.Content != "" || dialogue.Text != "") {
+			b.selectionDroppedText = true
+		}
 		if len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 {
 			// Nothing but the role itself: the count above is the whole of what the target does not have.
 			return
@@ -588,6 +596,9 @@ func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecor
 		// refuse, so the text is not written and the record is counted. Its tool evidence still travels
 		// below: a call and its output carry no role of their own.
 		b.lossUnresolvedDialogue++
+		if plan != nil {
+			b.selectionDroppedText = true
+		}
 	} else {
 		if dialogueLossOf(dialogue) == dialogueLossUnprojected {
 			// Content, not a projection, is what travels: the report says so per record
@@ -605,6 +616,9 @@ func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecor
 			// is named here; the record's tool evidence is still written below, because a call and its
 			// output carry no role of their own.
 			b.lossWhitespaceDialogue++
+			if plan != nil {
+				b.selectionDroppedText = true
+			}
 		case text != "" && role == parser.RoleUser:
 			b.startTurn(message.Timestamp)
 			b.messageItem(ItemUser, codexRoleUser, codexContentInputText, text, message.Timestamp)
@@ -620,6 +634,9 @@ func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecor
 				b.lossEmptyUserMessages++
 			} else {
 				b.lossNonDialogueText++
+				if plan != nil {
+					b.selectionDroppedText = true
+				}
 			}
 			return
 		}
@@ -777,7 +794,7 @@ func (b *codexRolloutBuilder) messageItem(kind TargetItemKind, role, contentType
 		b.carried.AssistantMessages++
 	}
 	b.items = append(b.items, TargetItem{
-		Kind: kind, Text: text, SourceOrdinal: b.recordOrdinal, SourcePosition: b.recordPosition,
+		Kind: kind, Text: text, SourcePosition: b.recordPosition,
 	})
 }
 
@@ -837,15 +854,15 @@ func (b *codexRolloutBuilder) toolCall(index int, call ToolCall, at time.Time) {
 	b.carried.ToolCalls++
 	b.items = append(b.items, TargetItem{
 		Kind: ItemToolCall, CallID: callID, ToolName: name, InputJSON: input,
-		SourceOrdinal: b.recordOrdinal, SourcePosition: b.recordPosition,
+		SourcePosition: b.recordPosition,
 	})
 }
 
-// toolResult writes one recorded result, answering whether the target can hold it. plan is non-nil only
-// for a selected conversion, whose required result must be written: the caller refuses the selection when
-// this answers false, so a planEmit occurrence never disappears behind a loss counter. The unflagged
-// writer ignores the answer, counts the omission and continues as it always has.
-func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time, plan *selectionRecordPlan) bool {
+// toolResult writes one recorded result. plan is non-nil only for a selected conversion, whose required
+// result that this writer cannot hold is answered through selectionOmission, so a planEmit occurrence
+// never disappears behind a loss counter; the unflagged writer passes nil and counts the omission as it
+// always has.
+func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time, plan *selectionRecordPlan) {
 	callID := strings.TrimSpace(result.ToolUseID)
 	// resultIDInferred says the pairing below is the only id this result has: the source recorded none of
 	// its own. The counter it feeds is incremented past the omission guards, together with the written
@@ -860,7 +877,7 @@ func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time, plan *
 			b.lossUnpairedResults++
 			b.noteSelectionOmission(plan, "the recorded result names no call this conversion wrote, "+
 				"so no function_call_output can answer it")
-			return false
+			return
 		}
 		callID = pending
 		resultIDInferred = true
@@ -872,7 +889,7 @@ func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time, plan *
 		b.lossUnpairedResults++
 		b.noteSelectionOmission(plan, "the recorded result names a call this conversion did not "+
 			"write, so no function_call_output can answer it")
-		return false
+		return
 	}
 	// The recorded result answers its call here, whatever its output turns out to be below: a call whose
 	// result arrived leaves the outstanding set, so a later id-less result cannot be attributed to it.
@@ -899,7 +916,7 @@ func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time, plan *
 			b.noteSelectionOmission(plan, "the recorded result's output is whitespace only, which the "+
 				"target's own reader reads as no result at all")
 		}
-		return false
+		return
 	}
 	// The carried-with-caveat categories are counted here, past every omission guard: a result this
 	// conversion does not write carries no output, and counting it as carried (with the caveat that its
@@ -947,9 +964,8 @@ func (b *codexRolloutBuilder) toolResult(result ToolResult, at time.Time, plan *
 	b.carried.ToolResults++
 	b.items = append(b.items, TargetItem{
 		Kind: ItemToolResult, CallID: callID, Text: text,
-		SourceOrdinal: b.recordOrdinal, SourcePosition: b.recordPosition,
+		SourcePosition: b.recordPosition,
 	})
-	return true
 }
 
 // noteSelectionOmission records why a selected conversion's required result produced no target record.

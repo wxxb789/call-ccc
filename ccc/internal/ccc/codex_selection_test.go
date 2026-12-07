@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -273,6 +274,178 @@ func TestSelectionStructureTurnsRedWhenThePlanAndTheArtifactDisagree(t *testing.
 	if !strings.Contains(verification.Detail, "planned dispositions") {
 		t.Errorf("the failure does not name the plan check: %q", verification.Detail)
 	}
+	if verification.Selection == nil || len(verification.Selection.Mismatched) == 0 {
+		t.Errorf("the plan check did not report the mismatched position: %+v", verification.Selection)
+	}
+
+	broken := t.TempDir()
+	brokenPath, _, err := InstallCodexRollout(rollout, broken)
+	if err != nil {
+		t.Fatalf("installing the broken arm: %v", err)
+	}
+	data, err := os.ReadFile(brokenPath)
+	if err != nil {
+		t.Fatalf("reading the installed arm: %v", err)
+	}
+	corrupted := bytes.ReplaceAll(data, []byte("I will read the retry policy first."),
+		[]byte("a different answer"))
+	if bytes.Equal(corrupted, data) {
+		t.Fatalf("the installed arm does not hold the text the corruption replaces")
+	}
+	if err := os.WriteFile(brokenPath, corrupted, 0o600); err != nil {
+		t.Fatalf("corrupting the installed arm: %v", err)
+	}
+	brokenVerification, err := VerifyCodexRolloutStructure(context.Background(),
+		filepath.Join(broken, codexSessionsSubdir), rollout, fixtureConfig(t))
+	if err != nil {
+		t.Fatalf("reading the broken arm: %v", err)
+	}
+	if brokenVerification.State != VerificationStateNotVerified {
+		t.Errorf("the broken arm verified: %+v", brokenVerification)
+	}
+	if brokenVerification.Selection != nil {
+		t.Errorf("a failed read-back still answered a plan check: %+v", brokenVerification.Selection)
+	}
+}
+
+// TestCodexSelectedConversionRefusesARecordWhoseTextCannotBeCarried is D1's text arm: a record that
+// produces tool evidence but whose own text has no truthful Codex record is refused, not emitted with
+// the text silently dropped.
+func TestCodexSelectedConversionRefusesARecordWhoseTextCannotBeCarried(t *testing.T) {
+	conversation := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "system", Content: "a system reminder",
+				ToolCalls: []ToolCall{{ToolUseID: "call_1", Name: "Read"}}},
+		},
+	}
+	selection, _, err := selectFrom(conversation, "0", false)
+	if err != nil {
+		t.Fatalf("selecting the system record: %v", err)
+	}
+	_, err = ConvertSelectedToCodexRollout(selection, CodexTargetOptions{CLIVersion: "9.9.9"})
+	if !errors.Is(err, ErrUnrepresentableSelection) {
+		t.Fatalf("error = %v, want ErrUnrepresentableSelection", err)
+	}
+	if !strings.Contains(err.Error(), "own text") || !strings.Contains(err.Error(), "ordinal 0") {
+		t.Errorf("the refusal does not name the record and its dropped text: %q", err)
+	}
+}
+
+// TestCodexSelectedConversionRefusesACallTheWriterSkips pins the per-record call count: a compaction
+// boundary is written as the target's compacted record and the unflagged writer does not walk its tool
+// evidence, so a selected boundary carrying a call is refused rather than losing the call silently.
+func TestCodexSelectedConversionRefusesACallTheWriterSkips(t *testing.T) {
+	conversation := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", IsCompactBoundary: true, Content: "a summary",
+				ToolCalls: []ToolCall{{ToolUseID: "call_1", Name: "Read"}}},
+		},
+	}
+	selection, _, err := selectFrom(conversation, "0", false)
+	if err != nil {
+		t.Fatalf("selecting the boundary record: %v", err)
+	}
+	_, err = ConvertSelectedToCodexRollout(selection, CodexTargetOptions{CLIVersion: "9.9.9"})
+	if !errors.Is(err, ErrUnrepresentableSelection) {
+		t.Fatalf("error = %v, want ErrUnrepresentableSelection", err)
+	}
+	if !strings.Contains(err.Error(), "recorded call") {
+		t.Errorf("the refusal does not name the skipped call: %q", err)
+	}
+}
+
+// TestCodexSelectedConversionRefusesAnEmptySelection pins the no-third-outcome rule at the artifact's
+// own level: a selection whose every record is an empty container delivers nothing, and the conversion
+// refuses rather than install a session with no history.
+func TestCodexSelectedConversionRefusesAnEmptySelection(t *testing.T) {
+	conversation := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{{Ordinal: 0, Role: "user"}},
+	}
+	selection, report, err := selectFrom(conversation, "0", false)
+	if err != nil {
+		t.Fatalf("selecting the empty record: %v", err)
+	}
+	if len(selection.records) != 0 || report.Included.Count != 0 {
+		t.Fatalf("the selection carried records: product %+v, report %+v", selection.records, report)
+	}
+	_, err = ConvertSelectedToCodexRollout(selection, CodexTargetOptions{CLIVersion: "9.9.9"})
+	if !errors.Is(err, ErrUnrepresentableSelection) {
+		t.Fatalf("error = %v, want ErrUnrepresentableSelection", err)
+	}
+	if !strings.Contains(err.Error(), "empty session") {
+		t.Errorf("the refusal does not say why nothing is installed: %q", err)
+	}
+}
+
+// TestCodexSelectedItemsMustBelongToTheSelection pins the independent item check: an item attributed to
+// an omitted record, or one whose value the carried record does not hold, is refused even when the
+// writer's own counts agree.
+func TestCodexSelectedItemsMustBelongToTheSelection(t *testing.T) {
+	conversation := readFixtureConversation(t, claudeFixtureRef)
+	selection, _, _ := selectedRollout(t, conversation, "0-3")
+	if err := verifyItemsBelongToSelection(selection, nil, []TargetItem{
+		{Kind: ItemUser, Text: "anything", SourcePosition: len(conversation.Messages) - 1},
+	}); err == nil {
+		t.Errorf("an item attributed to an omitted record was accepted")
+	}
+	if err := verifyItemsBelongToSelection(selection, nil, []TargetItem{
+		{Kind: ItemUser, Text: "not the record's dialogue", SourcePosition: 0},
+	}); err == nil {
+		t.Errorf("an item whose text the carried record does not hold was accepted")
+	}
+	if err := verifyItemsBelongToSelection(selection, nil, []TargetItem{
+		{Kind: ItemToolResult, CallID: "call_1", Text: "an orphan", SourcePosition: 3},
+	}); err == nil {
+		t.Errorf("an unplanned result was accepted")
+	}
+}
+
+// TestTheEngineRefusesASelectionOverAnArchiveRead pins the read-dependent refusal: the closure's facts
+// exist only for the characterized transcript read, so an archive projection is refused after the read
+// and before anything is written.
+func TestTheEngineRefusesASelectionOverAnArchiveRead(t *testing.T) {
+	reads := &archiveCoreReads{}
+	spec := "0"
+	home := t.TempDir()
+	_, err := Continue(context.Background(), ContinueOptions{
+		Ref:          Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
+		Target:       TargetCodex,
+		Selection:    &spec,
+		Reader:       reads,
+		Config:       fixtureConfig(t),
+		TargetHome:   home,
+		TargetBinary: missingTargetBinary,
+	})
+	if !errors.Is(err, ErrSelectionSourceUnsupported) {
+		t.Fatalf("error = %v, want ErrSelectionSourceUnsupported", err)
+	}
+	if IsSelectionRefusal(err) {
+		t.Errorf("a read-dependent refusal was classified as a usage error")
+	}
+	files, walkErr := os.ReadDir(home)
+	if walkErr != nil {
+		t.Fatalf("reading the target home: %v", walkErr)
+	}
+	if len(files) != 0 {
+		t.Errorf("the refused run wrote %d entr(ies) under the target home", len(files))
+	}
+}
+
+// archiveCoreReads answers one archive projection of the characterized source.
+type archiveCoreReads struct{}
+
+func (archiveCoreReads) Read(context.Context, Ref) (Conversation, error) {
+	return Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: claudeFixtureRef.ID},
+		Fidelity: Fidelity{ReadFrom: archiveRead},
+		Messages: []Message{{Ordinal: 0, Role: "user", Content: "from the archive"}},
+	}, nil
 }
 
 // TestSelectedConversionReportAccountsForEverySourceRecord is D4's end-to-end arm: a dry run converts

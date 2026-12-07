@@ -90,7 +90,6 @@ func ConvertSelectedToCodexRollout(selection closedSelection, opts CodexTargetOp
 // only state read is the binding the selection carries.
 func (b *codexRolloutBuilder) writeClosedSelection(selection closedSelection, conv Conversation) error {
 	line := loweredLine(conv.Messages, conv.Source.Provider)
-	b.lossUnresolvedParents = line.unresolved
 
 	delivered := make(map[recordHandle]closedRecord, len(selection.records))
 	for _, record := range selection.records {
@@ -162,123 +161,223 @@ func (b *codexRolloutBuilder) writeClosedSelection(selection closedSelection, co
 			}
 		}
 
-		b.recordOrdinal = decision.ordinal
+		if line.unresolvedAt[position] {
+			b.lossUnresolvedParents++
+		}
 		b.recordPosition = position
 		b.messageIndex = position
 		b.selectionOmission = ""
+		b.selectionDroppedText = false
 		before := len(b.items)
-		beforeLosses := b.selectionLossCounts()
+		beforeLosses := b.losses()
 		b.writeMessage(record.message, &selectionRecordPlan{results: plannedResults[decision.record]})
+		afterLosses := b.losses()
+		recordItems := b.items[before:]
 		if b.selectionOmission != "" {
 			return unrepresentableSelectionRefusal{
 				ordinal: decision.ordinal, position: position, pulledBy: record.pulledBy,
 				reason: b.selectionOmission,
 			}
 		}
-		items := len(b.items) - before
-		if items == 0 {
+		if b.selectionDroppedText {
+			return unrepresentableSelectionRefusal{
+				ordinal: decision.ordinal, position: position, pulledBy: record.pulledBy,
+				reason: "the target has no truthful record for the record's own text; the text is " +
+					"system/other-role, unestablished, non-dialogue or whitespace-only evidence that the " +
+					"Codex format cannot carry",
+			}
+		}
+		calls, results := countRecordItems(recordItems)
+		if calls != len(record.message.ToolCalls) {
+			return unrepresentableSelectionRefusal{
+				ordinal: decision.ordinal, position: position, pulledBy: record.pulledBy,
+				reason: fmt.Sprintf("the writer emitted %d of the record's %d recorded call(s)",
+					calls, len(record.message.ToolCalls)),
+			}
+		}
+		if planned := countPlannedResults(plannedResults[decision.record]); results != planned {
+			return unrepresentableSelectionRefusal{
+				ordinal: decision.ordinal, position: position, pulledBy: record.pulledBy,
+				reason: fmt.Sprintf("the writer emitted %d of the closure's %d planned result(s)",
+					results, planned),
+			}
+		}
+		if len(recordItems) == 0 {
 			return unrepresentableSelectionRefusal{
 				ordinal: decision.ordinal, position: position, pulledBy: record.pulledBy,
 				reason: "the writer emitted no record for it (" +
-					strings.Join(changedLossCategories(beforeLosses, b.selectionLossCounts()), ", ") + ")",
+					strings.Join(changedLossCategories(beforeLosses, afterLosses), ", ") + ")",
 			}
 		}
 		row.Disposition = "emitted"
-		row.Items = items
+		row.Items = len(recordItems)
+		row.Lost = narrowedCategories(beforeLosses, afterLosses)
 		rows = append(rows, row)
 	}
 
-	if err := b.verifyUnits(selection, carrier); err != nil {
+	if len(b.items) == 0 {
+		return unrepresentableSelectionRefusal{
+			ordinal: records[0].ordinal, position: 0, pulledBy: -1,
+			reason: "no record the selection delivered has a truthful Codex record, so the conversion " +
+				"refuses rather than install an empty session",
+		}
+	}
+	if err := verifyItemsBelongToSelection(selection, carrier, b.items); err != nil {
 		return err
 	}
 	b.dispositions = rows
 	return nil
 }
 
-// verifyUnits proves each closed unit crossed whole: a call record and a result record carrying the
-// same id. The writer already writes both sides, so a failure here is an internal gap rather than a
-// source shape; it is refused the same way so no half-unit can be installed.
-func (b *codexRolloutBuilder) verifyUnits(selection closedSelection, carrier map[resultHandle]struct {
-	record recordHandle
-	index  int
-}) error {
-	calls := make(map[string]int, len(b.items))
-	results := make(map[string]int, len(b.items))
-	for _, item := range b.items {
+// countRecordItems answers how many calls and results a record's lowering wrote.
+func countRecordItems(items []TargetItem) (calls, results int) {
+	for _, item := range items {
 		switch item.Kind {
 		case ItemToolCall:
-			calls[item.CallID]++
+			calls++
 		case ItemToolResult:
-			results[item.CallID]++
+			results++
 		}
 	}
-	for _, unit := range selection.units {
-		holder, held := selection.binding.record(unit.call.Record)
-		if !held || unit.call.Call < 0 || unit.call.Call >= len(holder.message.ToolCalls) {
-			return errBindingGap
+	return calls, results
+}
+
+// countPlannedResults answers how many results a record's plan carries.
+func countPlannedResults(plan map[int]bool) int {
+	count := 0
+	for _, planned := range plan {
+		if planned {
+			count++
 		}
-		place, held := carrier[unit.result]
-		if !held {
-			return errBindingGap
+	}
+	return count
+}
+
+// verifyItemsBelongToSelection checks every written item against the closure's own records and units,
+// not against the writer's labels alone: the item's attributed position must name a carried record, and
+// its value must be an occurrence that record actually holds (dialogue text, a recorded call, a closed
+// result, or the record's compaction summary). An item the selection did not plan -- an unpaired result,
+// an item attributed to an omitted record, a value the source never recorded -- refuses the selection.
+func verifyItemsBelongToSelection(selection closedSelection, carrier map[resultHandle]struct {
+	record recordHandle
+	index  int
+}, items []TargetItem) error {
+	byPosition := make(map[int]closedRecord, len(selection.records))
+	for _, record := range selection.records {
+		byPosition[int(record.id.index)] = record
+	}
+	for _, item := range items {
+		record, carried := byPosition[item.SourcePosition]
+		if !carried {
+			return fmt.Errorf("%w: the target document holds a %s item attributed to record position %d, "+
+				"which the selection did not carry", ErrUnrepresentableSelection, item.Kind, item.SourcePosition)
 		}
-		answered, held := selection.binding.record(place.record)
-		if !held || place.index < 0 || place.index >= len(answered.message.ToolResults) {
-			return errBindingGap
-		}
-		callID := strings.TrimSpace(holder.message.ToolCalls[unit.call.Call].ToolUseID)
-		if callID == "" || calls[callID] == 0 || results[callID] == 0 {
-			return unrepresentableSelectionRefusal{
-				ordinal: holder.message.Ordinal, position: int(unit.call.Record.index), pulledBy: -1,
-				reason: "the closure's call and result did not both cross into the target as one pair",
+		switch item.Kind {
+		case ItemUser, ItemAssistant:
+			if dialogueOf(record.message).Text != item.Text {
+				return fmt.Errorf("%w: the target document holds a %s item at position %d whose text is "+
+					"not the record's dialogue", ErrUnrepresentableSelection, item.Kind, item.SourcePosition)
 			}
+		case ItemToolCall:
+			recorded := make(map[string]int, len(record.message.ToolCalls))
+			for _, call := range record.message.ToolCalls {
+				recorded[normalizedCallName(call)+"\x00"+normalizedCallInput(call)]++
+			}
+			key := item.ToolName + "\x00" + item.InputJSON
+			if recorded[key] == 0 {
+				return fmt.Errorf("%w: the target document holds a tool call item at position %d that the "+
+					"record did not record (or records fewer times)", ErrUnrepresentableSelection,
+					item.SourcePosition)
+			}
+			recorded[key]--
+		case ItemToolResult:
+			bound, held := selection.binding.record(record.id)
+			if !held {
+				return errBindingGap
+			}
+			found := false
+			for index, handle := range bound.results {
+				if _, unit := carrier[handle]; !unit {
+					continue
+				}
+				result := bound.message.ToolResults[index]
+				text, _ := resultText(result)
+				if strings.TrimSpace(result.ToolUseID) == item.CallID && text == item.Text {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("%w: the target document holds a tool result item at position %d that is "+
+					"not one of the closure's unit results", ErrUnrepresentableSelection, item.SourcePosition)
+			}
+		case ItemCompactionBoundary:
+			if !record.message.IsCompactBoundary || record.message.Content != item.Text {
+				return fmt.Errorf("%w: the target document holds a compaction boundary at position %d that "+
+					"the record did not record", ErrUnrepresentableSelection, item.SourcePosition)
+			}
+		default:
+			return fmt.Errorf("%w: the target document holds an item kind %q the selection does not plan",
+				ErrUnrepresentableSelection, item.Kind)
 		}
 	}
 	return nil
 }
 
-// selectionLossCounts is the writer's own accounting, by category, around one record's lowering: the
-// refusal reason for a record that produced no target item is read from the categories that moved, so
-// the sentence names the writer's actual rule rather than a second copy of its decision tree.
-func (b *codexRolloutBuilder) selectionLossCounts() map[string]int {
-	return map[string]int{
-		"reasoning_text":                b.lossReasoning,
-		"sidechain_messages":            b.lossSidechain,
-		"system_records":                b.lossSystemRecords,
-		"tool_role_messages":            b.lossToolRoleMessages,
-		"unclassified_role_messages":    b.lossUnclassifiedRoles,
-		"empty_user_messages":           b.lossEmptyUserMessages,
-		"non_dialogue_content":          b.lossNonDialogueText,
-		"unresolved_dialogue":           b.lossUnresolvedDialogue,
-		"whitespace_only_dialogue":      b.lossWhitespaceDialogue,
-		"empty_tool_results":            b.lossEmptyResults,
-		"whitespace_only_tool_results":  b.lossWhitespaceResults,
-		"inactive_branch_records":       b.lossInactiveBranch,
-		"unpaired_tool_results":         b.lossUnpairedResults,
-		"unrepresentable_result_blocks": b.lossResultBlocks,
+// normalizedCallName and normalizedCallInput spell a recorded call the way the writer does, so the
+// membership check compares the same words the target holds.
+func normalizedCallName(call ToolCall) string {
+	name := strings.TrimSpace(call.Name)
+	if name == "" {
+		return "unknown_tool"
 	}
+	return name
 }
 
-// changedLossCategories answers the categories whose counts moved between two snapshots, in a fixed
-// order so a refusal's sentence is deterministic. A record that produced no item moved at least one,
-// because every path that writes nothing also counts why.
-func changedLossCategories(before, after map[string]int) []string {
-	order := []string{
-		"reasoning_text", "sidechain_messages", "system_records", "tool_role_messages",
-		"unclassified_role_messages", "empty_user_messages", "non_dialogue_content",
-		"unresolved_dialogue", "whitespace_only_dialogue", "empty_tool_results",
-		"whitespace_only_tool_results", "inactive_branch_records", "unpaired_tool_results",
-		"unrepresentable_result_blocks",
+func normalizedCallInput(call ToolCall) string {
+	input := strings.TrimSpace(call.InputJSON)
+	if input == "" {
+		return "{}"
+	}
+	return input
+}
+
+// changedLossCategories answers the writer categories whose counts moved between two loss reports,
+// in the writer's own fixed order. The reports come from losses(), so a category the writer adds is
+// compared without a second hand-kept list.
+func changedLossCategories(before, after []Loss) []string {
+	counts := make(map[string]int, len(before))
+	for _, loss := range before {
+		counts[loss.Category] = loss.Count
 	}
 	var changed []string
-	for _, name := range order {
-		if after[name] != before[name] {
-			changed = append(changed, name)
+	for _, loss := range after {
+		if loss.Count != counts[loss.Category] {
+			changed = append(changed, loss.Category)
 		}
 	}
 	if len(changed) == 0 {
 		return []string{"its planned evidence has no target record"}
 	}
 	return changed
+}
+
+// narrowedCategories answers the categories a delivered record's lowering narrowed, for the
+// disposition table: "emitted" alone would hide a record whose declared format limit left evidence
+// behind (this target's plaintext reasoning, a result's unpaired status), and those categories are the
+// report's own answer rather than a second list.
+func narrowedCategories(before, after []Loss) []string {
+	counts := make(map[string]int, len(before))
+	for _, loss := range before {
+		counts[loss.Category] = loss.Count
+	}
+	var names []string
+	for _, loss := range after {
+		if loss.Count != counts[loss.Category] {
+			names = append(names, loss.Category)
+		}
+	}
+	return names
 }
 
 // requirementName spells one decision's requirement in the report.

@@ -13,16 +13,20 @@ import (
 // closure's own answers only exist for that read.
 var ErrSelectionUnsupported = errors.New("selection is not performed on this pair by this build")
 
+// ErrSelectionSourceUnsupported reports a selection request over a read the closure does not establish:
+// an archive projection, or a provider other than the characterized Claude Code transcript. It is
+// answered after the read, so it is a failed conversion rather than a usage error (the command line was
+// valid; this read is what the build cannot select).
+var ErrSelectionSourceUnsupported = errors.New("selection is not performed on this read by this build")
+
 // IsSelectionRefusal reports whether a run failed because of the selection flags on its invocation. The
 // CLI answers these with the usage exit code, because the caller's next move is a different command line
-// -- exactly as for a malformed option. A selection the route cannot lower truthfully is not one of
-// these: the command line was valid and the source's own shape is what the conversion refuses, so that
-// refusal is a failed conversion rather than a usage error.
+// -- exactly as for a malformed option. Refusals that depend on the read's own shape -- a strict split,
+// a result-before-call order, a source the closure does not characterize, a record the route cannot
+// lower -- are deliberately not in this class: their command line was valid, and the conversion is what
+// refused them.
 func IsSelectionRefusal(err error) bool {
-	return errors.Is(err, ErrSelectionUnsupported) ||
-		errors.Is(err, ErrBadSelection) ||
-		errors.Is(err, ErrStrictSelection) ||
-		errors.Is(err, ErrUnrepresentableOrder)
+	return errors.Is(err, ErrSelectionUnsupported) || errors.Is(err, ErrBadSelection)
 }
 
 // CheckSelectionRequest answers the selection request's own refusal for one invocation, before anything
@@ -45,7 +49,7 @@ func CheckSelectionRequest(opts ContinueOptions) error {
 		return fmt.Errorf("%w: %s is refused on this pair (this run reads %q and writes %q). Selection "+
 			"is performed on the reference pair (%s) from goal 0009d; the other three target routes "+
 			"arrive with goals 0018–0021", ErrSelectionUnsupported, supplied, opts.Ref.Provider,
-			route.Name, referencePairName(route))
+			route.Name, referencePairName())
 	}
 	if opts.Selection == nil {
 		return fmt.Errorf("%w: %s is refused without a specification: --strict-selection is the strict "+
@@ -81,10 +85,11 @@ func referencePair(route targetRoute, ref Ref) bool {
 		strings.EqualFold(strings.TrimSpace(ref.Provider), route.ReferenceSource)
 }
 
-// referencePairName spells the reference pair the way a caller reads it, from the route table's own
+// referencePairName spells the reference pair the way a caller reads it, from the Codex route's own
 // designation rather than a second copy of the two labels.
-func referencePairName(route targetRoute) string {
-	if route.ReferenceSource == "" {
+func referencePairName() string {
+	route, err := targetRouteFor(TargetCodex)
+	if err != nil || route.ReferenceSource == "" {
 		return fmt.Sprintf("%s:… --to %s", claudeCodeProvider, TargetCodex)
 	}
 	return fmt.Sprintf("%s:… --to %s", route.ReferenceSource, route.Name)

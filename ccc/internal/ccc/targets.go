@@ -177,8 +177,8 @@ type targetRoute struct {
 
 	// ReferenceSource is the source-provider label of the reference pair this target completes (goal
 	// 0009's Claude Code → Codex), or empty when this target is not the reference pair's. It is the
-	// route table's own answer to "which pair is the reference pair": this build refuses the selection
-	// flags on every pair, and the refusal names where the capability arrives (0009d).
+	// route table's own answer to "which pair is the reference pair": goal 0009d performs the selection
+	// flags on that pair and refuses them on every other.
 	ReferenceSource string
 
 	ResolveHome func(explicit string) (string, bool, error)
