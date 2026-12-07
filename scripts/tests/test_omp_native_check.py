@@ -1303,7 +1303,7 @@ class VerdictCases(unittest.TestCase):
             self.assertIn("not on PATH", printed)
 
 
-def selection_document(**plan_overrides) -> dict:
+def selection_document(state: str = "verified", **plan_overrides) -> dict:
     """One selected conversion's report, with the plan block's members overridable per case."""
     plan = {"records": 2, "planned_emit": 1, "planned_omit": 1, "emitted": 1, "omitted": 1}
     plan.update(plan_overrides)
@@ -1322,7 +1322,7 @@ def selection_document(**plan_overrides) -> dict:
                 {"position": 1, "planned": "omit", "disposition": "omitted", "items": 0},
             ],
         },
-        "verification": {"structure": {"state": "verified", "selection": plan}},
+        "verification": {"structure": {"state": state, "selection": plan}},
     }
 
 
@@ -1373,6 +1373,12 @@ class SelectedArmReportChecks(unittest.TestCase):
         self.assertEqual(
             states.get("the disposition table accounts for every record the read surfaced"), "FAIL", states)
 
+    def test_a_failed_round_trip_turns_the_plan_check_its_own_case_red(self) -> None:
+        states = self.run_checks(selection_document(state="not-verified"))
+        self.assertEqual(
+            states.get("the offline read-back verified the selected artifact against its plan"),
+            "FAIL", states)
+
 
 class SelectedArmNativeViewChecks(unittest.TestCase):
     """The selected arm's native expectation is the harness's own ``get_messages`` answer.
@@ -1391,6 +1397,7 @@ class SelectedArmNativeViewChecks(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
         self.workspace = Path("workspace")
         self.messages_mode = "ok"
+        self.state_message_count = 2
         self.installed = (self.home / NATIVE_CHECK.OMP_SESSIONS_SUBDIR
                           / NATIVE_CHECK.omp_project_dir(str(self.workspace))
                           / f"2026-01-01T00-00-00-000Z_{self.SESSION}.jsonl")
@@ -1414,7 +1421,7 @@ class SelectedArmNativeViewChecks(unittest.TestCase):
                 args=[], returncode=1, stdout="",
                 stderr=f"Error: Session \"{session_id}\" not found.")
         state = json.dumps({"type": "response", "command": "get_state", "success": True,
-                            "data": {"sessionId": self.SESSION, "messageCount": 1,
+                            "data": {"sessionId": self.SESSION, "messageCount": self.state_message_count,
                                      "sessionFile": str(copy)}})
         messages = json.dumps({"type": "response", "command": "get_messages", "success": True,
                                "data": {"messages": [
@@ -1491,6 +1498,12 @@ class SelectedArmNativeViewChecks(unittest.TestCase):
         self.assertEqual(
             states.get("the loader's own view holds the selected history (get_messages answered)"),
             "FAIL", states)
+
+    def test_a_get_state_count_that_disagrees_with_get_messages_is_refused(self) -> None:
+        self.state_message_count = 1
+        states = self.run_loader(markers=("the kept prompt",))
+        self.assertEqual(states.get("the harness's own loader answers about the installed session"),
+                         "FAIL", states)
 
 
 class AssistantProviderChecks(unittest.TestCase):

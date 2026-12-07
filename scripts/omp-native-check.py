@@ -1403,10 +1403,12 @@ def _claude_to_omp(args: argparse.Namespace, repo: Path, scratch: Path, workspac
     if args.selection is not None:
         _check_selection(args, document)
         source_text = destination.read_text(encoding="utf-8", errors="replace")
+        source_strings = list(_json_strings(session_records(source_text)))
         for marker in args.excluded_marker:
+            found = sum(1 for text in source_strings if marker in text)
             record(f"the excluded marker is in the source the selection leaves behind: {marker!r}",
-                   marker in source_text,
-                   f"{source_text.count(marker)} occurrence(s) in the copied source")
+                   found > 0,
+                   f"{found} occurrence(s) in the copied source's decoded records")
 
     if named_home:
         resolved = resolved_report_model(target)
@@ -1532,28 +1534,28 @@ def _check_omp_loader(omp: str, home: Path, workspace: Path, installed: Path, se
         built = ((messages or {}).get("data") or {}).get("messages") or []
         messages_answered = messages is not None and bool(messages.get("success"))
         count = len(built)
-        if state is None or not state.get("success"):
+        if state is not None and state.get("success"):
+            data = state.get("data") or {}
+            answered_file = str(data.get("sessionFile") or "")
+            same_copy = bool(answered_file) and Path(answered_file).resolve() == copy.resolve()
+            # A selected run's native expectations are the harness's answers, not this script's mirror
+            # of the file's walk: the selected arm takes get_state's identity, the get_messages length
+            # and the markers below, while the unflagged arm keeps comparing the loader's message count
+            # with the roles this script derives from the bytes.
+            if selection:
+                counted = messages_answered and count > 0 and data.get("messageCount") == count
+                count_detail = f"get_messages answered {count}"
+            else:
+                counted = data.get("messageCount") == len(file_roles)
+                count_detail = f"the file's own history holds {len(file_roles)}"
+            record("the harness's own loader answers about the installed session",
+                   data.get("sessionId") == session_id and counted and same_copy,
+                   f"sessionId {data.get('sessionId')!r}, messageCount {data.get('messageCount')} "
+                   f"({count_detail}), sessionFile "
+                   f"{'the copy this check installed' if same_copy else answered_file!r}")
+        else:
             record("the harness's own loader answers about the installed session", False,
                    bounded(completed.stderr or completed.stdout, 300))
-            return
-        data = state.get("data") or {}
-        answered_file = str(data.get("sessionFile") or "")
-        same_copy = bool(answered_file) and Path(answered_file).resolve() == copy.resolve()
-        # A selected run's native expectations are the harness's answers, not this script's mirror of the
-        # file's walk: the selected arm takes get_state's identity and the get_messages markers below,
-        # while the unflagged arm keeps comparing the loader's message count with the roles this script
-        # derives from the bytes.
-        if selection:
-            counted = messages_answered and count > 0
-            count_detail = f"get_messages answered {count}"
-        else:
-            counted = data.get("messageCount") == len(file_roles)
-            count_detail = f"the file's own history holds {len(file_roles)}"
-        record("the harness's own loader answers about the installed session",
-               data.get("sessionId") == session_id and counted and same_copy,
-               f"sessionId {data.get('sessionId')!r}, messageCount {data.get('messageCount')} "
-               f"({count_detail}), sessionFile "
-               f"{'the copy this check installed' if same_copy else answered_file!r}")
         if selection:
             # A selected run's native expectation is the harness's own answer, not a mirror this script
             # rebuilds from the file: the markers are asserted against the strings ``get_messages``

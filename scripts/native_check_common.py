@@ -548,7 +548,7 @@ def check_selection_report(selection_spec: str, document: dict) -> None:
 
     structure = (document.get("verification") or {}).get("structure") or {}
     plan = structure.get("selection")
-    ok = (plan is not None and plan.get("records") == len(rows)
+    ok = (structure.get("state") == "verified" and plan is not None and plan.get("records") == len(rows)
           and plan.get("emitted") == plan.get("planned_emit")
           and plan.get("omitted") == plan.get("planned_omit")
           and not plan.get("mismatched"))

@@ -21,9 +21,12 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
   `convertSelectedToFamilySession(selection, opts, family)`, which builds the family's identity, clock,
   tree and record walk from the route's own `piFamilyConversion`; `ConvertSelectedToPiSession` passes
   Pi's, `ConvertSelectedToOMPSession` passes OMP's. `writeClosedSelection` takes the route's display name,
-  so an `ErrUnrepresentableSelection`/`ErrUnrepresentableLeaf` on this path names `OMP`.
-- **`ccc/internal/ccc/pi_target.go`** — `piFamilyConversion` gained `RouteName` (the refusals' own name for
-  the route); `ConvertToPiSession` names `Pi`. The Pi path's bytes and sentences are unchanged.
+  so an `ErrUnrepresentableSelection` on this path names `OMP`; the `ErrUnrepresentableLeaf` refusals name
+  the record, its ordinal and its place and stay route-neutral, as they already were on Pi.
+- **`ccc/internal/ccc/pi_target.go`** — `piFamilyConversion` gained `RouteName` (the selection refusals'
+  own name for the route); `ConvertToPiSession` names `Pi`. The Pi path's bytes and sentences are unchanged.
+  The `compaction_record_tool_evidence` detail now names the harness whose format it describes
+  (`Pi's`/`OMP's`) rather than Pi's on both routes.
 - **`ccc/internal/ccc/omp_target.go`** — `ompTargetAsPi` is the option translation both OMP paths use;
   `convertSelectedToOMPTarget` and `ConvertSelectedToOMPSession` are the route's selection entry, running
   the family walk with `ompFamilyConversion` (title slot, session model binding, the target home's
@@ -43,8 +46,6 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
 - **`ccc/internal/ccc/selection_gate.go`** — the refusal names goals 0020–0021 as the routes still to
   arrive, and spells the accepted pairs as one English list ("a, b and c").
 - **`ccc/internal/ccc/continue.go`** — the `Selection` field's contract comment names the three routes.
-- **`ccc/internal/ccc/pi_target.go`** — the `compaction_record_tool_evidence` detail names the harness
-  whose format it describes (`Pi's`/`OMP's`) rather than Pi's on both routes.
 - **`ccc/cmd/ccc/main.go`** — both help surfaces name the three pairs (Codex, Pi, OMP) and goals 0020–0021.
 - **`scripts/native_check_common.py`** — `check_selection_report` is the route-independent report reader
   (selection classes, one disposition row per record, plan check); Pi's `_check_selection` and OMP's
@@ -55,8 +56,10 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
   label, and never the message-pair fallback `session_binding` keeps for its other job), requires both
   provider claims to see at least one assistant record, requires `get_messages` to answer with messages
   before the marker/exclusion claims run (a failed, empty or null answer records its own failing check and
-  runs neither claim), and takes `get_state`'s identity from the loader rather than comparing its message
-  count with the role walk the unflagged arm uses.
+  runs neither claim), requires `get_state`'s message count to agree with the `get_messages` list, and
+  takes the count from the loader rather than the role walk the unflagged arm uses. The excluded-marker
+  source claim searches the copied source's decoded records, so a marker holding a quote or a line break
+  is not missed by a JSON-escaping mismatch.
 - **Tests** — `ccc/internal/ccc/omp_selection_test.go` (new), the pair-gate matrix and route-table case,
   the CLI selection matrices and report cases over three pairs, and the OMP native check's report, native
   and argument cases (`scripts/tests/test_omp_native_check.py`).
@@ -249,7 +252,7 @@ PASS: the disposition rows name the read's own order — positions 0,1,2,3,4,5,6
 PASS: every planned-emit record was emitted with at least one target item — 4 planned-emit row(s)
 PASS: every planned-omit record produced no target item — 4 planned-omit row(s)
 PASS: the offline read-back verified the selected artifact against its plan — state=verified, plan={"records": 8, "planned_emit": 4, "planned_omit": 4, "emitted": 4, "omitted": 4}
-PASS: the excluded marker is in the source the selection leaves behind: 'Four attempts with exponential backoff' — 1 occurrence(s) in the copied source
+PASS: the excluded marker is in the source the selection leaves behind: 'Four attempts with exponential backoff' — 1 occurrence(s) in the copied source's decoded records
 PASS: the caller's home names a model role its loader can start from — the harness's own get_state answer resolved probe/probe-model
 PASS: the installed session is filed under this run's own OMP spelling of the workspace — sessions\-tmp-ccc-omp-native-check-suhwwufh-workspace\2026-05-04T09-15-00Z_01a251f1-73c8-79b8-a4a6-f049483c3b8c.jsonl; this run's OMP spelling of Q:\.tools\.temp\ccc-omp-native-check-suhwwufh\workspace is -tmp-ccc-omp-native-check-suhwwufh-workspace
 PASS: the installed file is an OMP session — entries {'message': 4, 'model_change': 1, 'role:assistant': 2, 'role:toolResult': 1, 'role:user': 1, 'session': 1, 'title': 1}
@@ -275,7 +278,7 @@ here as the host's condition rather than hidden. A first run against the host ho
 binding) failed the load and the pair checks exactly as that policy predicts (`SessionModelRestoreError:
 Could not restore model unde…`, 8 checks failed); the recorded run is the one with the model role the
 harness named for itself. The selected arm's own suite
-(`python -m unittest scripts.tests.test_omp_native_check scripts.tests.test_pi_native_check`) ran 111
+(`python -m unittest scripts.tests.test_omp_native_check scripts.tests.test_pi_native_check`) ran 113
 cases with no failure, the gate's `selftest` step re-runs them.
 
 ## 5. Mutations that turn these arms red
@@ -302,7 +305,7 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — no pinned checkout is available: git checkout --detach 83195c8a6861b8c74a4b6cb87512817fed6f8584 failed (rc=128): fatal: cannot create directory at 'internal/parser/testdata/data-version-corpus/cowork/org/ws/local_50000000-0000-4000-8000-000000000001/.claude/projects/-sessions-demo/c0000000-0000-4000-8000-000000000001': Filename too long — not checked: fetch 83195c8a6861b8c74a4b6cb87512817fed6f8584 into Q:\.tools\.temp\ccc-upstream-0019-cache\83195c8a6861b8c74a4b6cb87512817fed6f8584 by hand, or pass --upstream DIR with a clean checkout of it
-  PASS     selftest    Ran 540 tests in 64.080s (rc=0)
+  PASS     selftest    Ran 542 tests in 103.565s (rc=0)
   PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5819 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | carried link(s) matched in this platform's own spelling: 3 (its symlink layer stores a link's target with backslashes, so the pin's target was folded to compare; git's own working-tree comparison of those links is the same spelling, and their index entries are still the pin's) | owner-executable bits not verified for 5576 file(s): this platform has no POSIX mode bits | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified | docs/evidence/0009f-citations.tsv: 3 row(s) verified | docs/evidence/0018-citations.tsv: 13 row(s) verified | docs/evidence/0019-citations.tsv: 16 row(s) verified

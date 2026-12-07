@@ -43,8 +43,10 @@ as permission to collapse either route into the other.
   source's session label. The model is the source message's where it recorded one and the target's
   configured id where it recorded none. The entries the writer synthesizes for carried calls take the same
   projection. Nothing imports a value onto a record the source did not write beyond that projection.
-- **Refusals name the route.** The shared lowering takes the route's display name, so an
-  `ErrUnrepresentableSelection`/`ErrUnrepresentableLeaf` on this path says `OMP`, not `Pi`.
+- **Selection refusals name the route.** The shared lowering takes the route's display name, so an
+  `ErrUnrepresentableSelection` on this path says `OMP`, not `Pi`. The leaf and reachability refusals
+  (`ErrUnrepresentableLeaf`) name the record, its ordinal and its place and are deliberately route-neutral,
+  as they already were on Pi.
 - **The verifier is the route's own.** `VerifyOMPSessionStructure` reads the installed file back through
   the inherited OMP reader and, only after the round-trip comparison verified the written items, derives
   the plan check (`structure.selection`) from the dispositions — the same rule the Pi and Codex read-backs
@@ -109,5 +111,7 @@ taken, all inside the contract's clauses.
   the `model_change` record directly (`session_binding`'s message-pair fallback would read a stamped value
   back as the answer that produced it), both provider claims require at least one assistant record, and a
   `get_messages` answer that failed or holds no messages is its own failing check before the
-  marker/exclusion claims run. The `get_state` comparison in this arm takes the loader's identity and a
-  non-zero message list rather than this script's role walk, so the selected arm relies on no mirror.
+  marker/exclusion claims run, with `get_state`'s count required to agree with that list. The excluded
+  marker's source-presence claim searches decoded records, so an escaping difference cannot hide it. The
+  `get_state` comparison in this arm takes the loader's identity and counts rather than this script's role
+  walk, so the selected arm relies on no mirror.
