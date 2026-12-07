@@ -3,6 +3,8 @@ package ccc
 import (
 	"fmt"
 	"strings"
+
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 // convertSelectedToOpenCodeTarget is the OpenCode route's selection entry: the closed selection is the
@@ -62,8 +64,7 @@ func ConvertSelectedToOpenCodeSession(
 	}
 	converter := newOpenCodeConverter(snapshot, opts, sessionID, cwd)
 	converter.selected = true
-	converter.selection = &selection
-	if err := converter.convertSelected(); err != nil {
+	if err := converter.convertSelected(selection); err != nil {
 		return OpenCodeSession{}, err
 	}
 	return converter.session()
@@ -78,8 +79,7 @@ type openCodeSelectionCarrier struct {
 
 // convertSelected is the selected walk: the read's whole record stream is walked so every surfaced
 // record keeps a disposition row, while only the closure's records write messages.
-func (c *openCodeConverter) convertSelected() error {
-	selection := *c.selection
+func (c *openCodeConverter) convertSelected(selection closedSelection) error {
 	handles := selection.binding.recordHandles()
 	if len(handles) != len(c.conv.Messages) || len(handles) != len(c.plan) {
 		return errBindingGap
@@ -97,12 +97,13 @@ func (c *openCodeConverter) convertSelected() error {
 	for _, record := range selection.records {
 		delivered[record.id] = record
 	}
-	plannedResults, err := c.planSelectedEvidence(selection, handles, delivered)
+	plannedResults, err := c.planSelectedEvidence(selection, handles, delivered, decisions)
 	if err != nil {
 		return err
 	}
-	if err := c.refuseSplitBoundaryUnits(selection, handles, decisions, delivered); err != nil {
-		return err
+	positions := make(map[recordHandle]int, len(handles))
+	for position, handle := range handles {
+		positions[handle] = position
 	}
 
 	rows := make([]SelectionDisposition, 0, len(handles))
@@ -140,21 +141,15 @@ func (c *openCodeConverter) convertSelected() error {
 		beforeItems := len(c.items)
 		beforeLosses := c.losses()
 		coalescedBefore, boundaryCallsBefore := c.lossCoalesced, c.lossCompactionCalls
-		boundaryResultsBefore := c.lossCompactionResults
 		unpairedCallsBefore, emptyResultsBefore := c.lossUnpairedCalls, c.lossEmptyResults
 		whitespaceResultsBefore, statusesBefore := c.lossWhitespaceRes, c.lossStatuses
-		for _, call := range c.plan[position].calls {
-			if call.ResultHandle == (resultHandle{}) {
-				continue
-			}
-			if c.unitLossBefore == nil {
-				c.unitLossBefore = make(map[resultHandle][]Loss)
-			}
-			if _, held := c.unitLossBefore[call.ResultHandle]; !held {
-				c.unitLossBefore[call.ResultHandle] = beforeLosses
-			}
+		c.plannedResultsOnRecord = len(plannedResults[handle])
+		writeErr := c.writeMessage(bound.message,
+			distinctOpenCodePlan(c.plan[position].calls, &c.lossCoalesced))
+		c.plannedResultsOnRecord = 0
+		if writeErr != nil {
+			return writeErr
 		}
-		c.writeMessage(bound.message, distinctOpenCodePlan(c.plan[position].calls, &c.lossCoalesced))
 		recordItems := c.items[beforeItems:]
 		afterLosses := c.losses()
 
@@ -162,13 +157,6 @@ func (c *openCodeConverter) convertSelected() error {
 		for _, item := range recordItems {
 			if item.Kind == ItemToolCall && item.SourcePosition == position {
 				writtenCalls++
-			}
-		}
-		writtenResults, planned := 0, 0
-		for resultHandle := range plannedResults[handle] {
-			planned++
-			if c.writtenUnitResults[resultHandle] {
-				writtenResults++
 			}
 		}
 		accountedCalls := writtenCalls +
@@ -185,28 +173,29 @@ func (c *openCodeConverter) convertSelected() error {
 				accountedCalls, len(bound.message.ToolCalls),
 				strings.Join(changedLossCategories(beforeLosses, afterLosses), ", ")))
 		}
-		accountedResults := writtenResults + (c.lossCompactionResults - boundaryResultsBefore)
-		if accountedResults != planned {
-			categories := changedLossCategories(beforeLosses, afterLosses)
-			for result := range plannedResults[handle] {
-				if c.writtenUnitResults[result] {
-					continue
-				}
-				if before, held := c.unitLossBefore[result]; held {
-					categories = changedLossCategories(before, afterLosses)
-				}
-				break
-			}
-			return c.selectionRefusal(decision, position, record.pulledBy, fmt.Sprintf(
-				"the harness's tool part holds one outcome slot per call, and the writer wrote or "+
-					"counted %d of the closure's %d planned result(s): a recorded result whose text or "+
-					"status word the importer cannot hold leaves its call with no outcome this target may "+
-					"state, so the closed unit cannot cross whole [%s]", accountedResults, planned,
-				strings.Join(categories, ", ")))
-		}
 		row.Disposition = "emitted"
 		row.Lost = narrowedCategories(beforeLosses, afterLosses)
 		rows = append(rows, row)
+	}
+	// Every closed unit must have crossed: inside its call's part, or -- where the call's own record is a
+	// compaction boundary -- counted by that message's evidence category. A unit neither written nor so
+	// counted would leave a recorded result with no target evidence and no disclosed omission.
+	for _, unit := range selection.units {
+		if c.writtenUnitResults[unit.result] {
+			continue
+		}
+		callRecord, carried := delivered[unit.call.Record]
+		if !carried {
+			return errBindingGap
+		}
+		if callRecord.message.IsCompactBoundary {
+			continue
+		}
+		return c.selectionRefusal(decisions[callRecord.id], positions[callRecord.id],
+			callRecord.pulledBy, "the harness's tool part holds one outcome slot per call, and the "+
+				"writer wrote no part for the closure's recorded result: a result the target cannot "+
+				"hold leaves its call with no outcome this build may state, so the closed unit cannot "+
+				"cross whole")
 	}
 	// The item table is the plan check's own evidence, grouped by the source record each item belongs to.
 	// A tool part lives inside the call's message, so a result read on a later record is attributed to that
@@ -269,7 +258,8 @@ func openCodeSelectedMembershipRefusal(
 // state for a call that has not finished.
 func (c *openCodeConverter) planSelectedEvidence(
 	selection closedSelection, handles []recordHandle, delivered map[recordHandle]closedRecord,
-) (map[recordHandle]map[resultHandle]bool, error) {
+	decisions map[recordHandle]selectionDecision,
+) (map[recordHandle][]resultHandle, error) {
 	carrier := make(map[resultHandle]openCodeSelectionCarrier, len(selection.units))
 	records := make(map[recordHandle]boundRecord, len(handles))
 	positions := make(map[recordHandle]int, len(handles))
@@ -285,23 +275,63 @@ func (c *openCodeConverter) planSelectedEvidence(
 		}
 	}
 	unitByCall := make(map[callOccurrence]closedUnit, len(selection.units))
-	plannedResults := make(map[recordHandle]map[resultHandle]bool, len(selection.units))
+	plannedResults := make(map[recordHandle][]resultHandle, len(selection.units))
 	for _, unit := range selection.units {
 		place, known := carrier[unit.result]
 		if !known {
 			return nil, errBindingGap
 		}
-		if _, carried := delivered[place.record]; !carried {
+		resultRecord, carried := delivered[place.record]
+		if !carried {
 			return nil, errBindingGap
 		}
-		if _, carried := delivered[unit.call.Record]; !carried {
+		callRecord, carried := delivered[unit.call.Record]
+		if !carried {
 			return nil, errBindingGap
+		}
+		refuse := func(reason string) error {
+			return c.selectionRefusal(decisions[resultRecord.id], positions[resultRecord.id],
+				resultRecord.pulledBy, reason)
+		}
+		if _, repeated := unitByCall[unit.call]; repeated {
+			return nil, refuse("the read recorded more than one result for one call, and the " +
+				"harness's tool part holds one outcome slot per call: the recorded results cannot all " +
+				"cross whole, so no one of them may be published as the call's outcome " +
+				"[repeated_tool_results]")
+		}
+		facts, held := selection.binding.result(unit.result)
+		if !held {
+			return nil, errBindingGap
+		}
+		result := records[place.record].message.ToolResults[place.index]
+		text, _ := resultText(result)
+		switch {
+		case !facts.Stated:
+			return nil, refuse(fmt.Sprintf("the read holds no recorded status word for the result of "+
+				"call %q, and the importer's tool state must state an outcome: none is invented for the "+
+				"recorded result", records[unit.call.Record].message.ToolCalls[unit.call.Call].ToolUseID))
+		case !openCodeResultStatesAnOutcome(facts.Status):
+			return nil, refuse(fmt.Sprintf("the read holds only a progress event (%q) for the call's "+
+				"result, not an outcome the importer may state [nonterminal_tool_events]", facts.Status))
+		case !openCodeResultStatesRepresentableOutcome(facts.Status):
+			return nil, refuse(fmt.Sprintf("the recorded status word %q has no state this importer may "+
+				"state truthfully [tool_result_statuses]", facts.Status))
+		case strings.TrimSpace(text) == "":
+			category := "empty_tool_results"
+			if text != "" {
+				category = "whitespace_only_tool_results"
+			}
+			return nil, refuse(fmt.Sprintf("the importer refuses a completed tool state whose content "+
+				"holds no text, and the recorded result of call %q holds none this build may write [%s]",
+				records[unit.call.Record].message.ToolCalls[unit.call.Call].ToolUseID, category))
+		}
+		if callRecord.message.IsCompactBoundary != resultRecord.message.IsCompactBoundary {
+			return nil, refuse("the record's closed call/result unit has one side on a compaction " +
+				"boundary, which this format's compaction message cannot carry: writing the other side " +
+				"alone would split a recorded pair")
 		}
 		unitByCall[unit.call] = unit
-		if plannedResults[place.record] == nil {
-			plannedResults[place.record] = make(map[resultHandle]bool)
-		}
-		plannedResults[place.record][unit.result] = true
+		plannedResults[place.record] = append(plannedResults[place.record], unit.result)
 	}
 
 	c.reserveRecordedCallIDs()
@@ -368,52 +398,6 @@ func distinctOpenCodePlan(calls []*openCodeCall, coalesced *int) []*openCodeCall
 	return kept
 }
 
-// refuseSplitBoundaryUnits answers the one boundary a flat target cannot hold: a closed unit with one side
-// on a compaction boundary and the other outside it. The boundary message carries the summary and no tool
-// part, so writing the other side alone would split a recorded pair.
-func (c *openCodeConverter) refuseSplitBoundaryUnits(
-	selection closedSelection, handles []recordHandle,
-	decisions map[recordHandle]selectionDecision, delivered map[recordHandle]closedRecord,
-) error {
-	positions := make(map[recordHandle]int, len(handles))
-	for position, handle := range handles {
-		positions[handle] = position
-	}
-	carrier := make(map[resultHandle]openCodeSelectionCarrier, len(selection.units))
-	for _, handle := range handles {
-		bound, held := selection.binding.record(handle)
-		if !held {
-			return errBindingGap
-		}
-		for index, result := range bound.results {
-			carrier[result] = openCodeSelectionCarrier{record: handle, index: index}
-		}
-	}
-	for _, unit := range selection.units {
-		callRecord, carried := delivered[unit.call.Record]
-		if !carried {
-			return errBindingGap
-		}
-		place, known := carrier[unit.result]
-		if !known {
-			return errBindingGap
-		}
-		resultRecord, carried := delivered[place.record]
-		if !carried {
-			return errBindingGap
-		}
-		if callRecord.message.IsCompactBoundary == resultRecord.message.IsCompactBoundary {
-			continue
-		}
-		decision := decisions[callRecord.id]
-		return c.selectionRefusal(decision, positions[callRecord.id], callRecord.pulledBy,
-			"the record's closed call/result unit has one side on a compaction boundary, which this "+
-				"format's compaction message cannot carry: writing the other side alone would split a "+
-				"recorded pair")
-	}
-	return nil
-}
-
 // selectionRefusal names the closed record a lowering cannot carry: its ordinal, its position in the
 // read and, where the closure pulled it in, the ordinal that required it.
 func (c *openCodeConverter) selectionRefusal(
@@ -430,7 +414,8 @@ func (c *openCodeConverter) selectionRefusal(
 // rendering so a trace-bearing record is proved to be the record's own evidence rather than refused.
 func openCodeSelectedRecordDialogue(message Message) string {
 	parts := make([]openCodePart, 0, 2)
-	if trace := message.Thinking; strings.TrimSpace(trace) != "" {
+	if trace := message.Thinking; parser.RoleType(message.Role) == parser.RoleAssistant &&
+		strings.TrimSpace(trace) != "" {
 		parts = append(parts, openCodePart{Type: openCodePartReasoning, Text: trace})
 	}
 	if text := dialogueOf(message).Text; text != "" && strings.TrimSpace(text) != "" {

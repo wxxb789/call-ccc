@@ -3510,15 +3510,15 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   `TestOpenCodeSelectedConversionCarriesTheCounterpartOfASplitPair` and the plan check over the
   counterpart document then fail.
 - **Settled by:** `TestOpenCodeSelectedConversionCarriesTheCounterpartOfASplitPair` and
-  `TestOpenCodeSelectedCarriesTheClosedRecordsIntoTheImportDocument`'s plan check.
+  `TestOpenCodeSelectedConversionCarriesTheClosedRecordsIntoTheImportDocument`'s plan check.
 
 ## Q-0020-02 — One outcome slot: a closed unit's unwritable result refuses, an undischarged call is counted
 
 - **Status:** resolved (default taken by the 0020 implement stage, 2026-12-08)
-- **Question:** The importer accepts only `completed` (non-empty text) and `error` for a tool part. A
-  selected call's recorded result may be a progress event, a third status word (`cancelled`) or empty
-  text. Should the selected writer leave that call out as the unflagged writer does, or refuse the whole
-  selection?
+- **Question:** The importer accepts only `completed` (non-empty text) and `error` for a tool part, and its
+  state must state an outcome. A selected call's recorded result may state no status word at all, a
+  progress event, a third status word (`cancelled`) or empty text. Should the selected writer leave that
+  call out as the unflagged writer does, or refuse the whole selection?
 - **Options:** (a) drop the call and count it, as the unflagged writer does; (b) refuse the whole
   selection by name; (c) write the result under `completed` or `error` anyway.
 - **Default taken:** (b) for a **closed unit** (the selection carried both occurrences), and (a) for a
@@ -3527,14 +3527,18 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   truthfully, so the unit cannot cross and the whole selection refuses; (c) is the fabrication D6(b)
   forbids. An undischarged call was never a unit: the source recorded no outcome, the target has no state
   for it, and reporting it omitted with the writer's own category is the honest answer — it is never
-  published as `completed`. The selected refusal's category window is the unit's own (the call's lowering),
-  not the carrier record's later walk, so the sentence names `tool_result_statuses` rather than the carrier
-  row's `empty_user_messages`.
+  published as `completed`. A result whose read holds no status word is the same kind of unit: the state
+  must state an outcome and none is recorded, so the selection refuses rather than let the writer's
+  unflagged default call it `completed`. The refusal is decided while planning, before any message is
+  written, and names the writer's category for the specific defect (`tool_result_statuses`,
+  `nonterminal_tool_events`, `empty_tool_results`, `whitespace_only_tool_results`) rather than the carrier
+  row's unrelated categories.
 - **Reversal:** drop closed-unit results and count them; the identity and status cases' refusals
   (`TestOpenCodeSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome`,
-  `TestOpenCodeSelectedConversionNeverPublishesAnUnknownOutcomeWordAsCompleted`) then pass a document
-  that reports a record emitted while its unit vanished.
-- **Settled by:** the two cases above, `TestOpenCodeSelectedConversionWritesOnlyTheClosureResults` and
+  `TestOpenCodeSelectedConversionNeverPublishesAnUnknownOutcomeWordAsCompleted`,
+  `TestOpenCodeSelectedConversionRefusesAUnitWithNoRecordedOutcome`) then pass a document that reports a
+  record emitted while its unit vanished, or publishes a status word the source never recorded.
+- **Settled by:** the three cases above, `TestOpenCodeSelectedConversionWritesOnlyTheClosureResults` and
   `TestOpenCodeSelectedConversionRefusesASplitUnitOnACompactionBoundary`.
 
 ## Q-0020-03 — A flat target refuses a delivered record the read established off the line

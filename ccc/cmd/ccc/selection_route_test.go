@@ -311,7 +311,13 @@ func TestContinueReportsTheSelectionOnBothSurfaces(t *testing.T) {
 	session := "9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10"
 	for _, target := range []string{ccc.TargetCodex, ccc.TargetPi, ccc.TargetOMP, ccc.TargetOpenCode} {
 		t.Run(target, func(t *testing.T) {
-			args := []string{"continue", "claude:" + session, "--to", target, "--select", "0-3",
+			spec := "0-3"
+			if target == ccc.TargetOpenCode {
+				// The fixture's tool pair records no outcome word, which this route refuses rather than
+				// publishing under an invented state; the default arm selects the dialogue around it.
+				spec = "0-1,4-7"
+			}
+			args := []string{"continue", "claude:" + session, "--to", target, "--select", spec,
 				"--dry-run", "--json", "--verify", "none"}
 			if target == ccc.TargetOpenCode {
 				// This route's dry run installs through the harness's own importer, so the check needs a
@@ -324,12 +330,12 @@ func TestContinueReportsTheSelectionOnBothSurfaces(t *testing.T) {
 			if code != exitOK {
 				t.Fatalf("exit %d, want %d (stderr %q)", code, exitOK, stderr)
 			}
-			assertSelectionReport(t, stdout, target, args)
+			assertSelectionReport(t, stdout, target, args, spec)
 		})
 	}
 }
 
-func assertSelectionReport(t *testing.T, stdout, target string, args []string) {
+func assertSelectionReport(t *testing.T, stdout, target string, args []string, spec string) {
 	t.Helper()
 	var document struct {
 		Conversion struct {
@@ -376,12 +382,16 @@ func assertSelectionReport(t *testing.T, stdout, target string, args []string) {
 	if selection == nil {
 		t.Fatalf("the report carries no selection block:\n%s", stdout)
 	}
-	if selection.Spec != "0-3" || selection.Strict {
-		t.Errorf("selection = %+v, want spec 0-3 and the default arm", selection)
+	if selection.Spec != spec || selection.Strict {
+		t.Errorf("selection = %+v, want spec %s and the default arm", selection, spec)
 	}
-	if selection.Included.Count != 4 || selection.Excluded.Count == 0 {
-		t.Errorf("included/excluded = %d/%d, want the four named records and a non-empty tail",
-			selection.Included.Count, selection.Excluded.Count)
+	wantIncluded := 4
+	if spec == "0-1,4-7" {
+		wantIncluded = 6
+	}
+	if selection.Included.Count != wantIncluded || selection.Excluded.Count == 0 {
+		t.Errorf("included/excluded = %d/%d, want the %d named records and a non-empty tail",
+			selection.Included.Count, selection.Excluded.Count, wantIncluded)
 	}
 	if len(document.Conversion.Dispositions) != selection.Space.Records {
 		t.Errorf("%d disposition row(s) for the report's %d record(s)", len(document.Conversion.Dispositions),
@@ -391,7 +401,11 @@ func assertSelectionReport(t *testing.T, stdout, target string, args []string) {
 		if row.Position != index {
 			t.Errorf("row %d names position %d", index, row.Position)
 		}
-		if index < 4 {
+		emitted := index < 4
+		if spec == "0-1,4-7" {
+			emitted = index == 0 || index == 1 || index >= 4
+		}
+		if emitted {
 			if row.Disposition != "emitted" || row.Items == 0 {
 				t.Errorf("row %d = %+v, want an emitted record with items", index, row)
 			}

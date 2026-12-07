@@ -407,17 +407,16 @@ type openCodeConverter struct {
 	// stream, only the closure's records produce messages, and the tool evidence a compaction boundary
 	// accounts for is counted rather than dropped silently.
 	selected bool
-	// selection is the closure a selected conversion lowers; nil on the unflagged path.
-	selection *closedSelection
+	// plannedResultsOnRecord is how many of the record now being written's results the closure planned,
+	// so the record's own text is not counted as an empty user message when the result it carried is the
+	// evidence that crossed and a compaction boundary can count the results it accounts for.
+	plannedResultsOnRecord int
 	// itemPosition is the source record position the items now being written belong to.
 	itemPosition int
 	// dispositions is the per-record plan table a selected conversion reports.
 	dispositions []SelectionDisposition
 	// writtenUnitResults are the closed units a selected conversion actually wrote into a tool part.
 	writtenUnitResults map[resultHandle]bool
-	// unitLossBefore is the loss report when a closed unit's call was lowered, so a refusal answers the
-	// writer's own categories for that unit rather than the carrier record's narrower window.
-	unitLossBefore map[resultHandle][]Loss
 
 	plan  []openCodePlan
 	calls map[string]*openCodeCall
@@ -796,6 +795,28 @@ func openCodeResultStatesAnOutcome(status string) bool {
 	}
 }
 
+// openCodeResultStatesRepresentableOutcome answers whether one recorded outcome word has a state this
+// importer may state: its own vocabulary is `completed` and `error`, and the writer's status rule accepts
+// the recorded spellings of either. A third word has no truthful state here and is refused on the selected
+// path rather than published under a completion or a failure the source did not record.
+func openCodeResultStatesRepresentableOutcome(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "", "completed", "errored", "error", "failed", "failure":
+		return true
+	default:
+		return false
+	}
+}
+
+// openCodePartOutcome is one written part's outcome in the vocabulary both sides of the round trip spell:
+// the document's state says `error`, the inherited reader answers `errored`.
+func openCodePartOutcome(state string) string {
+	if state == openCodeToolError {
+		return "errored"
+	}
+	return "completed"
+}
+
 // writeConversation walks the document once and writes every message it can express. inactive is the
 // answer convert() took once for both passes, so the plan's evidence and this walk agree on which
 // records the conversation's own line holds.
@@ -905,7 +926,7 @@ func (c *openCodeConverter) writeMessage(message Message, calls []*openCodeCall)
 				return err
 			}
 			return c.writeSynthesizedToolEvidence(calls, message.Timestamp)
-		case len(calls) == 0 && !reasoning:
+		case len(calls) == 0 && !reasoning && c.plannedResultsOnRecord == 0:
 			if strings.TrimSpace(message.Content) == "" {
 				c.lossEmptyUser++
 			} else {
@@ -1066,12 +1087,12 @@ func (c *openCodeConverter) writeCompaction(message Message, calls []*openCodeCa
 	c.sawBoundary = true
 	c.lossCompactionReason++
 	if c.selected {
-		c.lossCompactionCalls += len(message.ToolCalls)
-		for _, call := range calls {
-			if call.Result != nil {
-				c.lossCompactionResults++
-			}
-		}
+		// Only the plan's calls reach this message: a coalesced projection was already counted by the
+		// walk, so counting the read's raw list here would count it twice. The results the closure planned
+		// for this record are what the boundary's category accounts for; a result whose own record is a
+		// boundary but whose call is outside it is refused before any message is written.
+		c.lossCompactionCalls += len(calls)
+		c.lossCompactionResults += c.plannedResultsOnRecord
 	}
 	// The member is written even when the summary is empty: the importer requires it on a compaction
 	// message (measured), and an empty summary still marks the boundary. A pointer is what keeps it
@@ -1184,7 +1205,7 @@ func (c *openCodeConverter) toolPart(call *openCodeCall, floor int64) (openCodeP
 	}
 	// The vocabulary holds the calls' own names: a call that recorded none is not a name this report
 	// lists, so an empty one is not noted.
-	if name := strings.TrimSpace(call.Name); name != "" {
+	if name := strings.TrimSpace(call.Source.Name); name != "" {
 		c.noteToolName(name)
 	}
 	c.carried.ToolCalls++
@@ -1198,7 +1219,7 @@ func (c *openCodeConverter) toolPart(call *openCodeCall, floor int64) (openCodeP
 		TargetItem{Kind: ItemToolCall, CallID: call.ID, ToolName: call.Name, InputJSON: string(input),
 			SourcePosition: c.itemPosition},
 		TargetItem{Kind: ItemToolResult, CallID: call.ID, Text: text,
-			SourcePosition: c.selectedResultPosition(call)},
+			Status: openCodePartOutcome(state.Status), SourcePosition: c.selectedResultPosition(call)},
 	)
 	// The part's own time is required by the importer: the call's recorded instant for `created`, and
 	// the instant of the record the carried result was recorded on for `completed` (the plan keeps the

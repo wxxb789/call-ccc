@@ -23,22 +23,25 @@ Output is quoted verbatim; where a run's line is quoted in part, the cut is mark
   keeps a disposition row, and an omitted record writes nothing. The plan is built from the closure's
   units, not from the unflagged two-pass result pairing, so a result the selection left behind never
   answers a carried call. A closed unit's result is written only inside its call's tool part (the call's
-  single outcome slot); a result the importer cannot hold truthfully (a progress event, a third status
-  word, empty text) refuses the whole selection by name, while a call the source left undischarged is
-  omitted and counted. A delivered compaction boundary counts the calls and planned results it accounts
+  single outcome slot); a result the importer cannot hold truthfully (no stated outcome, a progress event,
+  a third status word, empty or whitespace-only text) refuses the whole selection by name from the plan,
+  before any message is written, while a call the source left undischarged is omitted and counted. A
+  delivered compaction boundary counts the calls and planned results it accounts
   for (`compaction_record_tool_evidence`). A delivered record the read established off the source's line
   refuses (`ErrUnrepresentableLeaf`). Each result item is attributed to the record it was read on, so the
   disposition table and the plan check count each occurrence where the read found it.
 - **`ccc/internal/ccc/opencode_target.go`** — the converter gained its selected mode (`selected`,
-  `selection`, `itemPosition`, `dispositions`, `writtenUnitResults`, `unitLossBefore`), the boundary's
+  `plannedResultsOnRecord`, `itemPosition`, `dispositions`, `writtenUnitResults`), the boundary's
   tool-evidence counters, the `selectionLosses` category, and `openCodeCall.Name`/`ResultPosition`/
-  `ResultHandle`. Every written item carries its source position; the unflagged path is byte-identical.
+  `ResultHandle`. Every written item carries its source position and, for a result, the outcome word the
+  part states; the unflagged path's bytes are unchanged.
 - **`ccc/internal/ccc/selection_lowering.go`** — `verifyItemsBelongToSelectionWithDialogue` is the shared
   item check with the route's own dialogue rendering; `verifyItemsBelongToSelection` delegates with the
   source projection, so the Pi/Codex routes are unchanged.
 - **`ccc/internal/ccc/opencode_install.go`** — `VerifyOpenCodeSessionStructure` derives the plan check
   (`structure.selection`) from the items the round-trip comparison verified against the installed store;
-  an unflagged session has no dispositions and is untouched.
+  a selected session's read-back also compares each part's outcome word, while an unflagged session has
+  no dispositions and keeps the text-only comparison.
 - **`ccc/internal/ccc/targets.go`** — the OpenCode route names the characterized Claude Code transcript as
   its `SelectionSource` and sets `ConvertSelected`; the pair gate and its refusal sentence are spelled
   from the route table.
@@ -67,15 +70,15 @@ The final tree's gate, run from the repository root with the compiler above:
 ```
 gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0020
 gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3641 file(s) gofmt-clean
+  PASS     gofmt       3643 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
-  PASS     selftest    Ran 552 tests in 66.295s (rc=0)
-  PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5824 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | carried link(s) matched in this platform's own spelling: 3 (its symlink layer stores a link's target with backslashes, so the pin's target was folded to compare; git's own working-tree comparison of those links is the same spelling, and their index entries are still the pin's) | owner-executable bits not verified for 5576 file(s): this platform has no POSIX mode bits | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
+  PASS     selftest    Ran 555 tests in 58.891s (rc=0)
+  PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5824 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8 (pinned by agentsview/internal/pricing/cmd/litellm-snapshot/main.go) | symlinks hashed by their link target: 4 | carried link(s) matched in this platform's own spelling: 3 (its symlink layer stores a link's target with backslashes, so the pin's target was folded to compare; git's own working-tree comparison of those links is the same spelling, and their index entries are still the pin's) | owner-executable bits not verified for 5576 file(s): this platform has no POSIX mode bits | declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified | docs/evidence/0009f-citations.tsv: 3 row(s) verified | docs/evidence/0018-citations.tsv: 13 row(s) verified | docs/evidence/0019-citations.tsv: 16 row(s) verified | docs/evidence/0020-citations.tsv: 15 row(s) verified
+  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | docs/evidence/0007-citations.tsv: 37 row(s) verified | docs/evidence/0008-citations.tsv: 13 row(s) verified | docs/evidence/0009a-citations.tsv: 3 row(s) verified | docs/evidence/0009b-citations.tsv: 25 row(s) verified | docs/evidence/0009c-citations.tsv: 18 row(s) verified | docs/evidence/0009d-citations.tsv: 12 row(s) verified | docs/evidence/0009f-citations.tsv: 3 row(s) verified | docs/evidence/0018-citations.tsv: 13 row(s) verified | docs/evidence/0019-citations.tsv: 16 row(s) verified | docs/evidence/0020-citations.tsv: 19 row(s) verified
   PASS     secrets     no leaks found in 249 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
@@ -86,40 +89,42 @@ and the step refuses to delete a directory it did not create. Every required ste
 
 ## 3. The OpenCode native selected arm, against the installed harness
 
-`scripts/opencode-native-check.py --selection 0-3` (no `--resume-prompt`, so no model turn) ran against
-the installed OpenCode binary. The selected conversion carried records 0–3 (the opening prompt, two
-assistant records and the call's recorded result), left record 4's answer behind, and the harness's own
-`session export --standalone` answered the three messages the conversion wrote:
+`scripts/opencode-native-check.py --selection 0-1,4-7` (no `--resume-prompt`, so no model turn) ran
+against the installed OpenCode binary. The selected conversion carried records 0–1 and 4–7 (the opening
+prompt, its first answer, the answer after the call, the compaction boundary and the closing exchange) and
+left records 2–3 — the fixture's tool pair, whose result records no status word — behind. The harness's
+own `session export --standalone` answered the six messages the conversion wrote:
 
 ```
 repo:        Q:\wd\orca\workspaces\call-ccc\call-ccc-0020
 direction:   claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 → opencode
 target:      opencode (C:\Users\lhan\AppData\Local\mise\installs\aqua-anomalyco-opencode\latest\opencode.EXE; opencode v2.4.5)
 …
-PASS: the conversion reports the conversation it carried and every loss category — carried 3 message(s), 1 call(s), 1 result(s); loss categories named: 46
-PASS: the conversion reports the selection it performed — state=converted, spec='0-3'
-PASS: the selection names the records it carried and the ones it left behind — included=4, excluded=4, necessities=0
+PASS: the conversion reports the conversation it carried and every loss category — carried 6 message(s), 0 call(s), 0 result(s); loss categories named: 46
+PASS: the conversion reports the selection it performed — state=converted, spec='0-1,4-7'
+PASS: the selection names the records it carried and the ones it left behind — included=6, excluded=2, necessities=0
 PASS: the disposition table accounts for every record the read surfaced — 8 row(s) for the report's 8 record(s)
 PASS: the disposition rows name the read's own order — positions 0,1,2,3,4,5,6,7
-PASS: every planned-emit record was emitted with at least one target item — 4 planned-emit row(s)
-PASS: every planned-omit record produced no target item — 4 planned-omit row(s)
-PASS: the offline read-back verified the selected artifact against its plan — state=verified, plan={"records": 8, "planned_emit": 4, "planned_omit": 4, "emitted": 4, "omitted": 4}
-PASS: the route's own load check verified the installed session natively — the harness's own reader resolved the installed session and answered with its own id and 3 message(s); the same command with an unknown session id refused it, naming ses_unknown_control_0000000000. The check ran with a scratch configuration and state directory and without the credential names the harness could read, and it billed no model turn
-PASS: the harness's own reader answers the installed session's document — exit 0; id 'ses_Aa01rGG31kxULvbj65hnnRu8oF', 3 message(s)
-PASS: the harness's own reader holds every message the conversion wrote — the store's own document holds 3 message(s); the conversion carried 3
-PASS: the installed session holds the source's own first prompt — 'Summarize the retry policy in internal/retry/policy.go.'
-PASS: the installed session holds the source's tool call and its recorded result — toolu_01Example0000000000000000 Read [completed] input {"file_path": "/home/user/code/example-api/internal/retry/policy.go"} result 'package retry\n\nconst MaxAttempts = 4'
-PASS: the exported selected history holds exactly the boundaries the conversion carried — 0 compaction message(s); the conversion carried 0
-PASS: the harness's own exported records hold the selected history: 'Summarize the retry policy' — 25 string(s) in the harness's own answer
-PASS: the harness's own exported records hold the selected history: 'const MaxAttempts = 4' — 25 string(s) in the harness's own answer
-PASS: the harness's own exported records omit the excluded history: 'Four attempts with exponential backoff' — absent from the harness's own answer
-PASS: every exported assistant record carries the importer's own time.completed — 2 assistant record(s), 0 without time.completed
-PASS: the exported selected history holds the source's tool evidence for the carried parts — toolu_01Example0000000000000000 Read [completed] input {"file_path": "/home/user/code/example-api/internal/retry/policy.go"} result 'package retry\n\nconst MaxAttempts = 4'
-PASS: the excluded marker is in the source the selection leaves behind: 'Four attempts with exponential backoff' — 45 string(s) in the source copy
+PASS: every planned-emit record was emitted with at least one target item — 6 planned-emit row(s)
+PASS: every planned-omit record produced no target item — 2 planned-omit row(s)
+PASS: the offline read-back verified the selected artifact against its plan — state=verified, plan={"records": 8, "planned_emit": 6, "planned_omit": 2, "emitted": 6, "omitted": 2}
+PASS: the route's own load check verified the installed session natively — the harness's own reader resolved the installed session and answered with its own id and 6 message(s); the same command with an unknown session id refused it, naming ses_unknown_control_0000000000. The check ran with a scratch configuration and state directory and without the credential names the harness could read, and it billed no model turn
+PASS: the harness's own reader answers the installed session's document — exit 0; id 'ses_Du3LVG4B5Btm7byMwYKyL6Sgjc', 6 message(s)
+PASS: the harness's own reader holds every message the conversion wrote — the store's own document holds 6 message(s); the conversion carried 6
+PASS: the exported selected history holds exactly the boundaries the conversion carried — 1 compaction message(s); the conversion carried 1
+PASS: the harness's own exported records hold the selected history: 'Summarize the retry policy' — 32 string(s) in the harness's own answer
+PASS: the harness's own exported records hold the selected history: 'Four attempts with exponential backoff' — 32 string(s) in the harness's own answer
+PASS: the harness's own exported records hold the selected history: 'The cap is configured in internal/retry/config.go' — 32 string(s) in the harness's own answer
+PASS: the harness's own exported records omit the excluded history: 'const MaxAttempts = 4' — absent from the harness's own answer
+PASS: the harness's own exported records omit the excluded history: 'toolu_01Example0000000000000000' — absent from the harness's own answer
+PASS: every exported assistant record carries the importer's own time.completed — 3 assistant record(s), 0 without time.completed; the conversion carried 3
+PASS: the exported selected history holds the source's tool evidence for the carried parts — 0 part(s); the conversion carried 0
+PASS: the excluded marker is in the source the selection leaves behind: 'const MaxAttempts = 4' — 16 string(s) in the source copy
+PASS: the excluded marker is in the source the selection leaves behind: 'toolu_01Example0000000000000000' — 16 string(s) in the source copy
 PASS: the installed session's own records are unchanged by the check (session export records, not the database file's bytes) — exit 0; the harness's own document is identical before and after
 PASS: the source fixture tree is unchanged — 1 file(s) digested before and after
 PASS: the planted unrelated session is unchanged — exit 0; its document is byte-identical before and after
-RESULT: PASS — 46 check(s), none failed
+RESULT: PASS — 47 check(s), none failed
 ```
 
 The run's elided lines are the identity, path and printed-invocation checks, all `PASS` in the full
@@ -130,22 +135,27 @@ handling.
 
 ## 4. The citations, row by row
 
-`docs/evidence/0020-citations.tsv` carries fifteen rows, one gate-runnable Go test each. The two negative
-cases are D6-identity and D6-status: a progress event and a third status word have no truthful outcome
-slot, so the selected conversion refuses the whole selection, while the unflagged writer over the same
-document leaves the call out and publishes neither a completed outcome nor the progress text. D6-boundary
-is the compaction ledger (`compaction_record_tool_evidence`, counted and repeated in the record's
-disposition row). D1-lowering and D2-plan-check run over an installed store built by
-`internal/ccc/opencodefixture` (a fixture, not a writer): the plan check turns red on a mutated row or a
-misplaced item and verifies on the matching artifact. The native arm is not a row because it needs the
-harness; its run is §3.
+`docs/evidence/0020-citations.tsv` carries nineteen rows, one gate-runnable Go test each. Four rows pin
+the refusals the selected plan decides before any message is written: a progress event (D6-identity), a
+third status word (D6-status), no recorded status word at all (D2-unstated) and a call/result pair split
+across a compaction boundary (D1-split-unit). Each case pairs the refusal with the unflagged writer over
+the same document, which leaves the call out and publishes neither a completed outcome nor text the source
+did not record. D2-one-slot refuses a second result the read links to one call
+(`repeated_tool_results`) rather than choose one silently; D2-read-back-status makes the selected round
+trip compare each part's outcome word, so a store that states `error` where the document wrote `completed`
+fails verification with unchanged text. D6-boundary is the compaction ledger
+(`compaction_record_tool_evidence`, counted and repeated in the record's disposition row). D1-lowering and
+D2-plan-check run over an installed store built by `internal/ccc/opencodefixture` (a fixture, not a
+writer): the plan check turns red on a mutated row or a misplaced item and verifies on the matching
+artifact. The native arm is not a row because it needs the harness; its run is §3.
 
 ## 5. Defaults taken, recorded rather than asked
 
 - **Q-0020-01** — a result occurrence is attributed to the record it was read on, even though the
   harness's part lives in the call's message.
-- **Q-0020-02** — a closed unit whose result has no truthful state refuses; an undischarged call is
-  omitted and counted, never completed.
+- **Q-0020-02** — a closed unit whose result has no truthful state (no recorded status word, a progress
+  event, a third status word, empty or whitespace-only text) refuses while planning; an undischarged call
+  is omitted and counted, never completed.
 - **Q-0020-03** — a flat target refuses a delivered record the read established off-line.
 - **Q-0020-04** — source-kind immutability is measured on `session export` records, never the database
   file's bytes.
@@ -155,4 +165,4 @@ All four are reversible defaults inside the contract, disclosed in `docs/decisio
 ---
 
 The transcript in §2 is one full gate run of this tree; every required step passed on every run this
-increment made. The citations step's 15 rows and the selftest's 552 cases include this increment's tests.
+increment made. The citations step's 19 rows and the selftest's 555 cases include this increment's tests.

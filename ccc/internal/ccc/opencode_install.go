@@ -433,7 +433,7 @@ func compareOpenCodeRoundTrip(
 		}
 		items = append(items, item)
 	}
-	reader := openCodeRoundTripReader()
+	reader := openCodeRoundTripReader(len(session.Dispositions) > 0)
 	return compareRoundTrip(items, canonicalOpenCodeReadBack(readBack), reader,
 		newDialogueRecords(readBackDialogueKeys(readBack, reader)))
 }
@@ -489,7 +489,7 @@ func canonicalJSONValue(text string) string {
 // row is the boundary it marks, and the two roles the reader reads dialogue for stand for the user's and
 // the assistant's messages. Its dialogue for one message is the message's own text, which is the
 // rendering the reader built from the parts.
-func openCodeRoundTripReader() roundTripReader {
+func openCodeRoundTripReader(selected bool) roundTripReader {
 	return roundTripReader{
 		classifiesAway: func(message Message) bool { return message.IsSystem },
 		kindOf: func(message Message) (TargetItemKind, bool) {
@@ -503,5 +503,9 @@ func openCodeRoundTripReader() roundTripReader {
 			}
 		},
 		readText: func(message Message) string { return message.Content },
+		// A selected conversion's items state each part's outcome, and the harness's own read answers
+		// it; the unflagged item list claims none, so its comparison stays the text-only comparison it
+		// was.
+		resultStatus: selected,
 	}
 }

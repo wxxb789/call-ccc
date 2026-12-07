@@ -3,6 +3,7 @@ package ccc
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -65,12 +66,13 @@ func openCodeSelectedToolParts(t *testing.T, session OpenCodeSession) []openCode
 // including the importer's own required members and the installed store's plan check.
 func TestOpenCodeSelectedConversionCarriesTheClosedRecordsIntoTheImportDocument(t *testing.T) {
 	conversation := readFixtureConversation(t, claudeFixtureRef)
-	selection, report, session := selectedOpenCodeSession(t, conversation, "0-3")
-	if report.Included.Count != 4 {
-		t.Errorf("included = %+v, want the four records the spec names", report.Included)
+	selection, report, session := selectedOpenCodeSession(t, conversation, "0-1,4-7")
+	if report.Included.Count != 6 {
+		t.Errorf("included = %+v, want the six records the spec names", report.Included)
 	}
-	if len(selection.units) != 1 {
-		t.Errorf("the selection closed %d unit(s), want the fixture's one call/result pair", len(selection.units))
+	if len(selection.units) != 0 {
+		t.Errorf("the selection closed %d unit(s), want none: the fixture's call's result records no outcome "+
+			"word, and the selection leaves both behind", len(selection.units))
 	}
 	if len(session.Dispositions) != len(conversation.Messages) {
 		t.Fatalf("%d disposition row(s) for %d source record(s): the table does not account for every record",
@@ -81,7 +83,7 @@ func TestOpenCodeSelectedConversionCarriesTheClosedRecordsIntoTheImportDocument(
 			t.Errorf("row %d = position %d/ordinal %d, want the read's own %d/%d", position,
 				row.Position, row.Ordinal, position, conversation.Messages[position].Ordinal)
 		}
-		if position <= 3 {
+		if position == 0 || position == 1 || position >= 4 {
 			if row.Planned != "emit" || row.Disposition != "emitted" || row.Items == 0 {
 				t.Errorf("row %d = %+v, want an emitted planned record with at least one item", position, row)
 			}
@@ -90,24 +92,25 @@ func TestOpenCodeSelectedConversionCarriesTheClosedRecordsIntoTheImportDocument(
 		}
 	}
 
-	excluded := dialogueOf(conversation.Messages[4]).Text
-	if excluded == "" {
-		t.Fatalf("the excluded record at 4 carries no dialogue text: %+v", conversation.Messages[4])
-	}
-	if bytes.Contains(session.Data, []byte(excluded)) {
-		t.Errorf("the document holds the excluded record's text %q", excluded)
+	for _, excluded := range []string{"const MaxAttempts = 4", "Read: /home/user/code/example-api"} {
+		if bytes.Contains(session.Data, []byte(excluded)) {
+			t.Errorf("the document holds the excluded record's text %q", excluded)
+		}
 	}
 	for _, kept := range []string{
 		dialogueOf(conversation.Messages[0]).Text,
 		dialogueOf(conversation.Messages[1]).Text,
-		"const MaxAttempts = 4",
+		dialogueOf(conversation.Messages[4]).Text,
+		dialogueOf(conversation.Messages[6]).Text,
+		dialogueOf(conversation.Messages[7]).Text,
+		"Summary: the retry policy caps attempts",
 	} {
 		if kept != "" && !bytes.Contains(session.Data, []byte(kept)) {
 			t.Errorf("the document does not hold the selected evidence %q", kept)
 		}
 	}
-	if session.Carried.ToolCalls != 1 || session.Carried.ToolResults != 1 {
-		t.Errorf("carried = %+v, want the fixture's one call/result pair", session.Carried)
+	if session.Carried.ToolCalls != 0 || session.Carried.ToolResults != 0 || session.Carried.Messages != 6 {
+		t.Errorf("carried = %+v, want the six dialogue/boundary messages and no tool pair", session.Carried)
 	}
 	document := openCodeSelectedDocument(t, session)
 	for index, message := range document.Messages {
@@ -217,7 +220,7 @@ func convertSelectedForTest(conversation Conversation, spec string) error {
 // rule: a closed call/result pair cannot have one side on a boundary message and the other outside it.
 func TestOpenCodeSelectedConversionRefusesASplitUnitOnACompactionBoundary(t *testing.T) {
 	call := ToolCall{ToolUseID: "toolu_1", Name: "Read", InputJSON: `{"file_path":"a"}`}
-	result := ToolResult{ToolUseID: "toolu_1", ContentRaw: "the result"}
+	result := ToolResult{ToolUseID: "toolu_1", Status: "completed", ContentRaw: "the result"}
 	for _, arm := range []struct {
 		name     string
 		messages []Message
@@ -255,7 +258,7 @@ func TestOpenCodeSelectedConversionRefusesASplitUnitOnACompactionBoundary(t *tes
 // red while the matching artifact verifies.
 func TestOpenCodeSelectedPlanCheckTurnsRedWhenThePlanAndTheFileDisagree(t *testing.T) {
 	conversation := readFixtureConversation(t, claudeFixtureRef)
-	_, _, session := selectedOpenCodeSession(t, conversation, "0-3")
+	_, _, session := selectedOpenCodeSession(t, conversation, "0-1,4-7")
 	home := filepath.Join(t.TempDir(), openCodeDataDirName)
 	writeOpenCodeTestStore(t, openCodeDataDir(home), session)
 	verify, err := VerifyOpenCodeSessionStructure(context.Background(), openCodeDataDir(home), session,
@@ -355,8 +358,8 @@ func TestOpenCodeSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCall
 		t.Fatalf("lowering the progress unit = %v, want ErrUnrepresentableSelection: the importer accepts "+
 			"no running tool state", err)
 	}
-	if !strings.Contains(err.Error(), "one outcome slot") {
-		t.Errorf("the refusal %q does not name the slot rule", err)
+	if !strings.Contains(err.Error(), "progress event") || !strings.Contains(err.Error(), "nonterminal_tool_events") {
+		t.Errorf("the refusal %q does not name the progress event and the writer's own category", err)
 	}
 
 	unflagged, err := ConvertToOpenCodeSession(conversation, openCodeTargetTestOptions())
@@ -392,8 +395,8 @@ func TestOpenCodeSelectedConversionNeverPublishesAnUnknownOutcomeWordAsCompleted
 	if !errors.Is(err, ErrUnrepresentableSelection) {
 		t.Fatalf("lowering the cancelled unit = %v, want ErrUnrepresentableSelection", err)
 	}
-	if !strings.Contains(err.Error(), "one outcome slot") || !strings.Contains(err.Error(), "tool_result_statuses") {
-		t.Errorf("the refusal %q does not name the slot and the writer's own category", err)
+	if !strings.Contains(err.Error(), "no state this importer may state") || !strings.Contains(err.Error(), "tool_result_statuses") {
+		t.Errorf("the refusal %q does not name the unstatable word and the writer's own category", err)
 	}
 
 	unflagged, err := ConvertToOpenCodeSession(conversation, openCodeTargetTestOptions())
@@ -406,6 +409,122 @@ func TestOpenCodeSelectedConversionNeverPublishesAnUnknownOutcomeWordAsCompleted
 		}
 	}
 	openCodeRequireLoss(t, unflagged, "tool_result_statuses", 1)
+}
+
+// TestOpenCodeSelectedConversionRefusesAUnitWithNoRecordedOutcome pins the seam's no-invention rule: the
+// read holds no status word for the result, so the selected writer refuses the closed unit rather than
+// publishing the call as completed; the unflagged writer over the same record defaults to completed, which
+// is the answer this refusal exists to keep out of a selected conversion.
+func TestOpenCodeSelectedConversionRefusesAUnitWithNoRecordedOutcome(t *testing.T) {
+	conversation := openCodeSelectedConversation(
+		Message{Role: "assistant", Dialogue: "run it", DialogueProjected: true,
+			ToolCalls: []ToolCall{openCodeTestCall("call_unstated", "Bash", `{"command":"true"}`)}},
+		Message{Role: "user", ToolResults: []ToolResult{
+			openCodeTestResult("call_unstated", "", "the output"),
+		}},
+	)
+	err := convertSelectedForTest(conversation, "0")
+	if !errors.Is(err, ErrUnrepresentableSelection) {
+		t.Fatalf("lowering the unstated unit = %v, want ErrUnrepresentableSelection", err)
+	}
+	if !strings.Contains(err.Error(), "no recorded status word") {
+		t.Errorf("the refusal %q does not name the missing outcome word", err)
+	}
+
+	unflagged, err := ConvertToOpenCodeSession(conversation, openCodeTargetTestOptions())
+	if err != nil {
+		t.Fatalf("the unflagged writer over the same document: %v", err)
+	}
+	parts := openCodeSelectedToolParts(t, unflagged)
+	if len(parts) != 1 || parts[0].State == nil || parts[0].State.Status != openCodeToolCompleted {
+		t.Errorf("tool parts = %+v, want the unflagged writer's default completed state", parts)
+	}
+}
+
+// TestOpenCodeSelectedConversionRefusesTwoResultsForOneCall pins the single-outcome-slot rule on the plan
+// side: two results the read links to one call cannot both be written, so the selection refuses by name
+// instead of silently choosing one.
+func TestOpenCodeSelectedConversionRefusesTwoResultsForOneCall(t *testing.T) {
+	conversation := openCodeSelectedConversation(
+		Message{Role: "assistant", Dialogue: "run it", DialogueProjected: true,
+			ToolCalls: []ToolCall{openCodeTestCall("call_twice", "Bash", `{"command":"true"}`)}},
+		Message{Role: "user", ToolResults: []ToolResult{
+			openCodeTestResult("call_twice", "completed", "the first outcome"),
+			openCodeTestResult("call_twice", "completed", "the second outcome"),
+		}},
+	)
+	err := convertSelectedForTest(conversation, "0")
+	if !errors.Is(err, ErrUnrepresentableSelection) {
+		t.Fatalf("lowering two results for one call = %v, want ErrUnrepresentableSelection", err)
+	}
+	if !strings.Contains(err.Error(), "more than one result") || !strings.Contains(err.Error(), "repeated_tool_results") {
+		t.Errorf("the refusal %q does not name the repeated result and the writer's own category", err)
+	}
+}
+
+// TestOpenCodeSelectedRoundTripReadsThePartsOutcomeWord pins the read-back status comparison: a store whose
+// part states the other outcome fails verification even when its text is unchanged.
+func TestOpenCodeSelectedRoundTripReadsThePartsOutcomeWord(t *testing.T) {
+	conversation := openCodeSelectedConversation(
+		Message{Role: "assistant", Dialogue: "the call", DialogueProjected: true,
+			ToolCalls: []ToolCall{openCodeTestCall("toolu_1", "Read", `{"file_path":"a"}`)}},
+		Message{Role: "user", ToolResults: []ToolResult{openCodeTestResult("toolu_1", "completed", "the result")}},
+	)
+	_, _, session := selectedOpenCodeSession(t, conversation, "0")
+	home := filepath.Join(t.TempDir(), openCodeDataDirName)
+	writeOpenCodeTestStore(t, openCodeDataDir(home), session)
+	verify, err := VerifyOpenCodeSessionStructure(context.Background(), openCodeDataDir(home), session,
+		fixtureConfig(t))
+	if err != nil {
+		t.Fatalf("reading the matching session back: %v", err)
+	}
+	if verify.State != VerificationStateVerified {
+		t.Fatalf("the matching session did not verify: %+v", verify)
+	}
+
+	database, err := sql.Open("sqlite3", openCodeStorePath(home))
+	if err != nil {
+		t.Fatalf("opening the store: %v", err)
+	}
+	defer database.Close()
+	id, message := openCodeStoreMessage(t, database, openCodeMessageAssistant)
+	changed := false
+	for index := range message.Content {
+		part := &message.Content[index]
+		if part.Type != openCodePartTool || part.ID != "toolu_1" || part.State == nil {
+			continue
+		}
+		part.State.Status = openCodeToolError
+		part.State.Content = nil
+		part.State.Error = &openCodeToolFail{Type: openCodeToolErrorType, Message: "the result"}
+		changed = true
+	}
+	if !changed {
+		t.Fatal("the store holds no part for the call this case is about")
+	}
+	writeOpenCodeStoreMessage(t, database, id, message)
+	verify, err = VerifyOpenCodeSessionStructure(context.Background(), openCodeDataDir(home), session,
+		fixtureConfig(t))
+	if err != nil {
+		t.Fatalf("reading the edited session back: %v", err)
+	}
+	if verify.State != VerificationStateNotVerified {
+		t.Errorf("structure = %+v, want the changed outcome word to fail the read-back", verify)
+	}
+}
+
+// TestOpenCodeSelectedConversionDoesNotReadAUserTraceAsDialogue pins the item check's role rule: a user
+// record's trace is not written (non_assistant_reasoning), so the dialogue the item is checked against is
+// the record's text alone.
+func TestOpenCodeSelectedConversionDoesNotReadAUserTraceAsDialogue(t *testing.T) {
+	conversation := openCodeSelectedConversation(
+		Message{Role: "user", Dialogue: "a user turn", DialogueProjected: true, Thinking: "a user trace"},
+	)
+	_, _, session := selectedOpenCodeSession(t, conversation, "0")
+	openCodeRequireLoss(t, session, "non_assistant_reasoning", 1)
+	if len(session.Items) != 1 || session.Items[0].Kind != ItemUser || session.Items[0].Text != "a user turn" {
+		t.Errorf("items = %+v, want the user's text alone", session.Items)
+	}
 }
 
 // TestOpenCodeSelectedConversionCountsTheToolEvidenceACompactionBoundaryAccountsFor pins D6(d): the

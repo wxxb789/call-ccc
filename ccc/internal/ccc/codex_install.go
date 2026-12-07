@@ -270,7 +270,7 @@ func (roundTrip roundTripComparison) detail(reader string) string {
 func compareRoundTrip(
 	items []TargetItem, readBack Conversation, reader roundTripReader, installedDialogue dialogueRecords,
 ) roundTripComparison {
-	intended := intendedRoundTripEvidence(items)
+	intended := intendedRoundTripEvidence(items, reader)
 	read := readRoundTripEvidence(readBack, reader)
 	dialogue := compareDialogue(intended.dialogue, read.dialogue, installedDialogue)
 	var roundTrip roundTripComparison
@@ -296,7 +296,7 @@ type roundTripEvidence struct {
 }
 
 // intendedRoundTripEvidence collects the evidence a target document says it wrote.
-func intendedRoundTripEvidence(items []TargetItem) roundTripEvidence {
+func intendedRoundTripEvidence(items []TargetItem, reader roundTripReader) roundTripEvidence {
 	var evidence roundTripEvidence
 	for _, item := range items {
 		switch item.Kind {
@@ -305,7 +305,8 @@ func intendedRoundTripEvidence(items []TargetItem) roundTripEvidence {
 		case ItemToolCall:
 			evidence.calls = append(evidence.calls, roundTripCallKey(item.CallID, item.ToolName, item.InputJSON))
 		case ItemToolResult:
-			evidence.results = append(evidence.results, roundTripResultKey(item.CallID, item.Text))
+			evidence.results = append(evidence.results,
+				roundTripResultKey(item.CallID, item.Text, item.Status, reader.resultStatus))
 		case ItemCompactionBoundary:
 			evidence.boundaries = append(evidence.boundaries, roundTripBoundaryKey(item.Text))
 		}
@@ -325,6 +326,10 @@ type roundTripReader struct {
 	// reader joins a message's dialogue and its persisted reasoning into one text). Nil -- every route
 	// whose reader answers dialogue or plain text -- leaves the shared rule in place.
 	readText func(Message) string
+	// resultStatus says this route's reader answers a result's outcome word (the OpenCode read-back
+	// carries `completed`/`errored` from the part's state), so the selected comparison reads it. The
+	// unflagged writers' items carry no status and leave this false; their keys are unchanged.
+	resultStatus bool
 }
 
 // readDialogue is one read-back message's dialogue as this route's reader shows it.
@@ -350,7 +355,8 @@ func readRoundTripEvidence(readBack Conversation, reader roundTripReader) roundT
 		}
 		for _, result := range message.ToolResults {
 			text, _ := resultText(result)
-			evidence.results = append(evidence.results, roundTripResultKey(result.ToolUseID, text))
+			evidence.results = append(evidence.results,
+				roundTripResultKey(result.ToolUseID, text, result.Status, reader.resultStatus))
 		}
 	}
 	return evidence
@@ -792,10 +798,26 @@ func roundTripCallKey(callID, name, inputJSON string) string {
 	return callID + "\x00" + name + "\x00" + input
 }
 
-// roundTripResultKey identifies a result by its call and the text it holds, trimmed the way the
-// inherited reader trims a result's output.
-func roundTripResultKey(callID, text string) string {
-	return callID + "\x00" + strings.TrimSpace(text)
+// roundTripResultKey identifies a result by its call, the text it holds (trimmed the way the inherited
+// reader trims a result's output) and, where the route's reader states one, its outcome word. The status
+// is read only for a target whose installed store answers it: an unflagged document claims no outcome
+// word, so its comparison must not require one the read-back cannot be asked against.
+func roundTripResultKey(callID, text, status string, withStatus bool) string {
+	key := callID + "\x00" + strings.TrimSpace(text)
+	if withStatus {
+		key += "\x00" + roundTripResultStatus(status)
+	}
+	return key
+}
+
+// roundTripResultStatus spells one outcome the way both sides name it: the OpenCode document's state says
+// `error`, while its own reader answers `errored`.
+func roundTripResultStatus(status string) string {
+	status = strings.ToLower(strings.TrimSpace(status))
+	if status == "error" {
+		return "errored"
+	}
+	return status
 }
 
 // roundTripBoundaryKey identifies a compaction boundary by its summary text, trimmed the way the

@@ -94,14 +94,21 @@ Written at implementation time; these are the choices the accepted plan left ope
 - **A result item is attributed to the record it was read on.** Attribution is by occurrence, not by the
   message that happens to hold the part, so a result-only record's row is `emitted` with the item counted
   even though the harness holds the text inside the call's message.
-- **The refusal's category window is the unit's, not the carrier's.** The result's carrier record is walked
-  after the call's, so the writer snapshots the loss report when the call is lowered and answers the
-  refusal with that window: a third status word names `tool_result_statuses`, not the carrier's own
-  `empty_user_messages`.
+- **A unit the importer cannot hold is refused while planning, before any message is written.** The plan
+  asks the read's own facts for each unit's result (a stated status word, an outcome rather than progress,
+  a word the importer can state, non-empty text) and names the writer's own category where one exists
+  (`tool_result_statuses`, `nonterminal_tool_events`, `empty_tool_results`,
+  `whitespace_only_tool_results`). No carrier loss window is consulted, so a refusal cannot borrow the
+  carrier record's unrelated categories.
+- **The read-back compares the part's outcome word on a selected conversion.** The round-trip reader gains
+  `resultStatus` only when the session carries dispositions: the intended result item states
+  `completed`/`errored`, and the store's own reader answers the same word from the part's state. An
+  unflagged item list claims no outcome word and keeps the text-only comparison it had.
 - **`openCodeSelectedRecordDialogue` is the item check's rendering.** The harness's reader joins a text
   part and its wrapped reasoning trace with line feeds, so the selected assistant item is that rendering;
   `verifyItemsBelongToSelectionWithDialogue` takes the route's own rendering while the Pi/Codex routes keep
   the source projection.
 - **A coalesced duplicate is filtered at the walk.** Two calls sharing an id are one part; the later
-  projection is counted (`coalesced_tool_call_projections`), and a unit whose call was the dropped projection
-  cannot be written — the planned-result check refuses rather than split the unit.
+  projection is counted (`coalesced_tool_call_projections`), the boundary's call counter is charged the
+  filtered list (so nothing is counted twice), and a unit whose call was the dropped projection cannot be
+  written — the closure-wide unit check refuses rather than split the unit.
