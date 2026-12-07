@@ -3234,8 +3234,10 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 
 ## Q-0009b-06 — Must the selection refusal precede verification-option errors?
 
-- **Status:** hand-off to `0009d` (settled 2026-12-04 with the owner-authorized exception merge of the
-  increment's PR; machine-review round 12, P3)
+- **Status:** settled by `0009d` (2026-12-07: the selection request now precedes `CheckVerifyOptions` on
+  both seams, in `cmd/ccc/main.go` and `ccc/internal/ccc/continue.go`, and the ordering is pinned by
+  `TestSelectionRefusalsPrecedeVerificationOptionErrors` and the CLI's refusal-before-configuration case);
+  handed off 2026-12-04 with the owner-authorized exception merge of the increment's PR (round 12, P3)
 - **Question:** on `ccc --select 0- --verify resume` with no prompt, the verification error is raised before
   the named selection refusal (`cmd/ccc/main.go:502`, `continue.go:400`) — a user-visible check ordering.
   Which increment fixes it?
@@ -3282,3 +3284,43 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** the re-cut's declared-limits doctrine ("facts the source never recorded cannot be
   established by `ccc`; `unestablished` is the complete answer") and 0009d's D1, which is the increment
   that can see the route.
+
+## Q-0009d-01 — How a selected route refuses an occurrence it cannot carry truthfully
+
+- **Status:** settled (defaults taken by the 0009d implement stage, 2026-12-07)
+- **Question:** the contract's D1 says every required occurrence has a truthful native representation or
+  the conversion refuses before installation, with no third outcome. Under the established-only re-cut the
+  selector's own empty-container omission already covers records whose planned evidence is nothing, but a
+  delivered record can still reach a writer that writes nothing (a subagent turn, a reasoning-only record,
+  a system record without tool evidence, a whitespace-only message, a record the writer's line leaves
+  inactive) — and a closed unit's result can be unwritable (no output text) while its carrier record
+  produced a call. What is the refusal's rule and where is it evaluated?
+- **Options:** (a) duplicate the writer's per-record decision tree in the selector or the lowering
+  pre-check, so every category is named before the writer runs; (b) let the writer lower, then refuse when
+  the delivered record contributed **zero target items**, or when a closed unit's call/result did not both
+  appear, naming the ordinal and the writer categories whose counts moved; (c) silently omit and count, as
+  the unflagged writer does.
+- **Default taken:** (b). The writer stays the one authority on what a record contributes; the refusal is
+  evaluated inside the conversion (before installation) and the reason is read from the writer's own
+  `losses()` snapshots, so a new writer category cannot drift from a second list. (c) is rejected by D1:
+  a `planEmit` occurrence that produced nothing is the third outcome the clause forbids. The same rule
+  refuses a record whose own **text** has no truthful target record even when the record also produced
+  tool evidence (a system/other-role message, an unestablished rendering, non-dialogue or whitespace
+  text), and refuses a selection whose every delivered record is an empty container; the per-record
+  report names the narrowed categories (`lost`) so an `emitted` row does not claim an unconditional
+  carry. Declared format limits that are not record-owned evidence (the target's plaintext reasoning
+  trace, a result's unpaired status) remain narrowed-and-named rather than a refusal.
+- **Also settled here:** the selected lowering reads the closure's **established** membership
+  (`onSourceLine`) and never the unflagged writer's line walk, so a linear fallback's unestablished
+  siblings are not refused as abandoned history (Q-0009c-01's boundary); the flags are performed only
+  over the characterized Claude Code transcript read —
+  an archive projection or another provider is refused by name, because the closure's facts do not exist
+  for those reads; a source's own ordinals may repeat, so the disposition table and the plan check key on
+  the record **position** as well as the ordinal; and `scripts/codex-selected-native-check.py` converts
+  with `--verify none` because its own app-server session is the native check (the script normalizes a
+  Windows loader's `\\?\` path spelling and isolates `AGENTSVIEW_DATA_DIR` to its scratch directory).
+- **Reversal:** an authoritative per-record representability answer at the read boundary, or the operator
+  ruling that a delivered record may be omitted-and-counted under a flag; the zero-item refusal then
+  narrows to the occurrences that answer still cannot represent.
+- **Settled by:** D1's "no third outcome", Q-0009c-01 (the refusal belongs to the route's writer), and the
+  citations in `docs/evidence/0009d-citations.tsv`.

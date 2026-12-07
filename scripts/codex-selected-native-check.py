@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Native acceptance for a selected Claude Code → Codex conversion (goal 0009d).
+
+This harness answers the half of `0009d`'s D3 that the gate cannot: whether **Codex itself** opens a
+session lowered from a closed selection, and whether its own view of that session holds the selected
+history while the excluded record's marker is absent. It is the selected arm beside
+`scripts/codex-native-check.py`, which is the unflagged baseline and is deliberately not edited by this
+increment.
+
+What it does, in order: builds `ccc`; copies a committed Claude Code fixture under a scratch project root
+(the committed bytes are hashed before and after, and the copy is what is converted); converts it with
+`--select SPEC` into an isolated Codex data directory (with `--verify none`: this script's own app-server
+session is the native load, so the conversion is asked only to convert and install); checks the report's
+selection block and its per-record disposition table; reads the installed file back through a second
+`ccc inspect` (the inherited reader, so the conversion's own verdict decides nothing here); asks that data
+directory's own app server to load the thread (`thread/resume`) and reads the harness's own view of it
+(`thread/read`); and asserts that each selected marker appears in that view and every excluded marker
+does not. The source copy and the
+committed fixture tree are compared with their own bytes after the native stages, so a mutation during
+the load is answered by the last comparison rather than by an earlier verdict.
+
+The scratch directory is removed at the end unless `--keep` is given; the session this run planted is
+inside that directory and nothing else is written. It is **not** a gate step: it needs the Codex binary
+(and a configured provider for the loader), so `scripts/gate.py` keeps deciding the offline half.
+
+    python3 scripts/codex-selected-native-check.py
+    python3 scripts/codex-selected-native-check.py --selection 0-3 \
+        --expect "I will read the retry policy first." \
+        --exclude "Four attempts with exponential backoff"
+    python3 scripts/codex-selected-native-check.py --json
+
+Exit codes: 0 every check passed; 1 a check failed; 2 the harness could not run (no Codex, no Go
+toolchain, a missing fixture).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from native_check_common import (  # noqa: E402  (path set up above)
+    RESULTS,
+    jsonl_parse_error,
+    record,
+    run,
+    sha256,
+    tree_digest,
+)
+
+
+def _load_codex_native_check():
+    """The unflagged route's harness, loaded by file location.
+
+    Reusing its app-server client, its throw-away configuration seeding and its own fixture-copy rule is
+    what keeps this arm from growing a second, drifting implementation of the protocol or of the
+    credential policy; this increment may not edit that file, and it does not.
+    """
+    spec = importlib.util.spec_from_file_location("ccc_codex_native_check", HERE / "codex-native-check.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+CODEX_NATIVE = _load_codex_native_check()
+
+SOURCE_PROVIDER = CODEX_NATIVE.SOURCE_PROVIDER
+SOURCE_SESSION = CODEX_NATIVE.SOURCE_SESSION
+FIXTURE_ROOT = CODEX_NATIVE.FIXTURE_ROOT
+COPY_ROOT = CODEX_NATIVE.COPY_ROOT
+GO_TAGS = CODEX_NATIVE.GO_TAGS
+#: The binary both this arm and the unflagged harness name, so the read-back below runs the same build
+#: the conversion did (``CODEX_NATIVE.inspect_counts`` invokes this path).
+BINARY = CODEX_NATIVE.BINARY
+
+#: The selection this harness converts by default, and the two marker sets its native assertions use.
+#: The first fixture's records 0–3 are its prompt, the assistant's first answer and the recorded
+#: Read call/result pair; record 4 is the answer after them, whose text is the excluded marker.
+DEFAULT_SELECTION = "0-3"
+DEFAULT_EXPECTED = ("Summarize the retry policy in internal/retry/policy.go.",
+                    "I will read the retry policy first.")
+DEFAULT_EXCLUDED = ("Four attempts with exponential backoff",)
+
+
+def last_meaningful_line(text: str) -> str:
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+def same_session_path(reported: str, installed: Path) -> bool:
+    r"""Whether the loader's path names the installed file.
+
+    A Windows loader answers a verbatim path (``\\?\Q:\…``) for the file it opened, which is the same
+    file the conversion published under ``Q:\…``. The comparison strips that prefix and normalizes case and
+    separators; on a POSIX host neither spelling differs from the other, so the same rule holds there.
+    """
+    def normalized(path) -> str:
+        text = str(path)
+        if text.startswith("\\\\?\\"):
+            text = text[4:]
+        return os.path.normcase(os.path.normpath(text))
+
+    return normalized(reported) == normalized(installed)
+
+
+def seed_home(home: Path, config: Path, provider: str, model: str) -> str:
+    """Seed the throw-away Codex home's configuration and report what was copied.
+
+    The loader compares a session against the provider its own configuration names, so an unseeded home
+    asks a different question. The host's `config.toml` is read, never copied: the seeding policy (and
+    the credential settings it refuses to copy) belongs to the unflagged harness and is reused here.
+    """
+    overrides = {}
+    if provider:
+        overrides["model_provider"] = provider
+    if model:
+        overrides["model"] = model
+    seeding = CODEX_NATIVE.seed_configuration(
+        config.read_text(encoding="utf-8") if config.is_file() else "", overrides)
+    if seeding.text:
+        (home / "config.toml").write_text(seeding.text, encoding="utf-8")
+    if config.is_file():
+        return f"seeded from: {config} — {seeding.report()}"
+    if seeding.text:
+        return f"seeded from: the command line (no configuration at {config}) — {seeding.report()}"
+    return "seeded from: nothing (no host configuration and no command-line provider)"
+
+
+def selection_checks(document: dict, expected_selection: str) -> bool:
+    """Record the selected conversion's own report checks, and answer whether they passed."""
+    conversion = document.get("conversion") or {}
+    selection = conversion.get("selection") or {}
+    dispositions = conversion.get("record_dispositions") or []
+    space = selection.get("ordinal_space") or {}
+    records = int(space.get("records") or 0)
+    ok = True
+
+    spec_ok = conversion.get("state") == "converted" and selection.get("spec") == expected_selection
+    record("the conversion reports the selection it performed", spec_ok,
+           f"state={conversion.get('state')}, spec={selection.get('spec')!r}, "
+           f"included={selection.get('included', {}).get('count')}, "
+           f"excluded={selection.get('excluded', {}).get('count')}")
+    ok = ok and spec_ok
+
+    table_ok = records > 0 and len(dispositions) == records
+    record("the disposition table accounts for every source record", table_ok,
+           f"{len(dispositions)} row(s) for the report's {records} record(s)")
+    ok = ok and table_ok
+
+    positions_ok = all(row.get("position") == index for index, row in enumerate(dispositions))
+    record("the disposition rows name the read's own order", positions_ok,
+           "positions 0..n-1" if positions_ok else f"positions={[row.get('position') for row in dispositions]}")
+    ok = ok and positions_ok
+
+    emitted = [row for row in dispositions if row.get("planned") == "emit"]
+    emitted_ok = bool(emitted) and all(
+        row.get("disposition") == "emitted" and row.get("items", 0) > 0 for row in emitted)
+    record("every planned-emit record was emitted with at least one target item", emitted_ok,
+           f"{len(emitted)} planned-emit row(s)")
+    ok = ok and emitted_ok
+
+    omitted = [row for row in dispositions if row.get("planned") == "omit"]
+    omitted_ok = all(
+        row.get("disposition") == "omitted" and row.get("items", 0) == 0 for row in omitted)
+    record("every planned-omit record produced no target item", omitted_ok,
+           f"{len(omitted)} planned-omit row(s)")
+    return ok and omitted_ok
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--repo", type=Path, default=HERE.parent)
+    parser.add_argument("--codex", default="codex", help="the Codex binary to verify against")
+    parser.add_argument("--session", default=SOURCE_SESSION,
+                        help="the Claude fixture session id to convert")
+    parser.add_argument("--selection", default=DEFAULT_SELECTION,
+                        help=f"the ordinal specification the conversion carries (default: {DEFAULT_SELECTION})")
+    parser.add_argument("--expect", action="append", default=None,
+                        help="a text the target's own view must show (repeatable; defaults to the fixture's "
+                             "selected prompt and first answer)")
+    parser.add_argument("--exclude", action="append", default=None,
+                        help="a text the target's own view must not show (repeatable; defaults to the "
+                             "fixture's excluded answer)")
+    parser.add_argument("--model-provider", help="provider the throw-away Codex config should name "
+                                                 "(default: the host configuration's own answer)")
+    parser.add_argument("--model", help="model the throw-away Codex config should name")
+    parser.add_argument("--keep", action="store_true", help="keep the scratch directory and say where it is")
+    parser.add_argument("--json", action="store_true", help="also print a machine-readable summary")
+    args = parser.parse_args(argv)
+
+    expected = tuple(args.expect or DEFAULT_EXPECTED)
+    excluded = tuple(args.exclude or DEFAULT_EXCLUDED)
+    repo = args.repo.resolve()
+    fixture_root = repo / FIXTURE_ROOT
+    candidates = sorted((fixture_root / SOURCE_PROVIDER).glob(f"*/{args.session}.jsonl"))
+    if len(candidates) != 1:
+        print(f"expected exactly one {SOURCE_PROVIDER} fixture named {args.session}.jsonl below "
+              f"{fixture_root / SOURCE_PROVIDER}, found {len(candidates)}", file=sys.stderr)
+        return 2
+    source = candidates[0]
+    codex = shutil.which(args.codex)
+    if codex is None:
+        print(f"{args.codex} is not on PATH: this harness verifies native behaviour, which needs the "
+              f"target harness installed", file=sys.stderr)
+        return 2
+    go = shutil.which("go")
+    if go is None:
+        print("go is not on PATH: this harness builds ccc with the Go toolchain", file=sys.stderr)
+        return 2
+
+    scratch = Path(tempfile.mkdtemp(prefix="ccc-selected-native-check-"))
+    source_root = scratch / COPY_ROOT
+    copy = CODEX_NATIVE.copy_of_fixture(source, source_root)
+    home = scratch / "codex-home"
+    home.mkdir(parents=True, exist_ok=True)
+    host_config = Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex")) / "config.toml"
+    seeded = seed_home(home, host_config, args.model_provider, args.model)
+
+    print(f"repo:        {repo}")
+    print(f"codex:       {codex}")
+    print(f"codex home:  {home}")
+    print(seeded)
+    print(f"source:      {source.relative_to(repo)}")
+    print(f"copy:        {copy.relative_to(scratch)}")
+    print(f"selection:   {args.selection}")
+    print(f"scratch:     {scratch}")
+    print()
+
+    fixture_before = tree_digest(fixture_root)
+    copy_before = sha256(copy)
+    try:
+        build = run([go, "build", f"-tags={GO_TAGS}", "-o", str(repo / BINARY), "./cmd/ccc"],
+                    cwd=repo / "ccc")
+        if build.returncode != 0:
+            record("ccc builds with the flags upstream ships", False, build.stderr.strip()[:400])
+            return 2
+        record("ccc builds with the flags upstream ships", True)
+
+        convert = run([
+            str(repo / BINARY), "continue", f"{SOURCE_PROVIDER}:{args.session}", "--to", "codex",
+            "--select", args.selection, "--target-home", str(home), "--target-binary", codex,
+            "--verify", "none", "--json",
+        ], cwd=repo, env={
+            "CLAUDE_PROJECTS_DIR": str(source_root),
+            "AGENTSVIEW_DATA_DIR": str(scratch / "data"),
+        })
+        try:
+            document = json.loads(convert.stdout)
+        except json.JSONDecodeError:
+            document = {}
+        if convert.returncode != 0 or not document:
+            detail = (json.dumps(document.get("verification", {}))[:500] if document
+                      else last_meaningful_line(convert.stderr))
+            record("ccc continue converts and installs the selection", False, detail)
+            return 1
+        record("ccc continue converts and installs the selection", True)
+
+        target = document.get("target_session") or {}
+        thread_id = target.get("session_id", "")
+        installed = Path(target.get("path", ""))
+        conversion = document.get("conversion") or {}
+        carried = conversion.get("carried") or {}
+        verification = document.get("verification") or {}
+        structure = verification.get("structure") or {}
+
+        selection_ok = selection_checks(document, args.selection)
+        structure_ok = structure.get("state") == "verified" and (structure.get("selection") or {}).get(
+            "records") == len(conversion.get("record_dispositions") or [])
+        record("the offline read-back verified the selected artifact against its plan", structure_ok,
+               f"state={structure.get('state')}, plan={json.dumps(structure.get('selection'))}")
+        selection_ok = selection_ok and structure_ok
+
+        installed_ok = installed.is_file()
+        record("the selected session is installed under the target's own sessions tree", installed_ok,
+               str(installed))
+        if not installed_ok:
+            return 1
+        record("the installed file is one JSON object per line",
+               not jsonl_parse_error(installed.read_text(encoding="utf-8")))
+
+        readback = run([str(repo / BINARY), "inspect", f"codex:{thread_id}", "--json"], cwd=repo,
+                       env={"CODEX_HOME": str(home), "AGENTSVIEW_DATA_DIR": str(scratch / "data")})
+        try:
+            read_back = json.loads(readback.stdout).get("source", {}).get("counts", {})
+        except json.JSONDecodeError:
+            read_back = {}
+        agreed, detail = CODEX_NATIVE.readback_verdict(thread_id, read_back, carried)
+        if readback.returncode != 0:
+            detail += f"; inspect rc={readback.returncode}: {last_meaningful_line(readback.stderr)}"
+        record("the inherited reader reads the selected file back as what was written", agreed, detail)
+
+        invocation_ok = CODEX_NATIVE.reported_invocation(
+            target.get("resume_command", ""), home, list(target.get("resume_arguments") or []))
+        record("the reported resume invocation names the installed data directory and the session",
+               invocation_ok, f"resume: {target.get('resume_command', '')}")
+
+        view: list[str] = []
+        kinds: list[str] = []
+        server = CODEX_NATIVE.AppServer(codex, home)
+        try:
+            server.handshake()
+            loaded = server.call("thread/resume", {"threadId": thread_id})
+            loaded_thread = loaded.get("thread") or {}
+            record("the target harness's own loader opens the selected session",
+                   loaded_thread.get("id") == thread_id and
+                   same_session_path(str(loaded_thread.get("path") or ""), installed),
+                   f"thread/resume -> {loaded_thread.get('id')} [{loaded_thread.get('historyMode')}] "
+                   f"path={loaded_thread.get('path')}")
+            view, kinds = CODEX_NATIVE.thread_view(server, thread_id)
+        except RuntimeError as failure:
+            record("the target harness's own loader opens the selected session", False, str(failure))
+        finally:
+            server.close()
+
+        history = "\n".join(view)
+        if view:
+            print()
+            print("the target harness's own view of the selected session:")
+            for line in view:
+                print("   ", line)
+        record("the target's own view lists the selected turns",
+               "userMessage" in kinds and "agentMessage" in kinds,
+               f"{len(kinds)} item(s) in the reply's own turn list")
+        for marker in expected:
+            record(f"the target's own view shows the selected history: {marker!r}", marker in history,
+                   f"{len(history)} characters of view")
+        for marker in excluded:
+            record(f"the target's own view omits the excluded marker: {marker!r}", marker not in history,
+                   f"{len(history)} characters of view")
+
+        fixture_after = tree_digest(fixture_root)
+        moved = sorted([name for name, digest in fixture_before.items()
+                        if fixture_after.get(name) != digest]
+                       + [name for name in fixture_after if name not in fixture_before])
+        copy_ok = copy.is_file() and sha256(copy) == copy_before
+        record("the committed fixture tree is unchanged", not moved,
+               "identical" if not moved else f"changed: {', '.join(moved)}")
+        record("the converted source copy is unchanged", copy_ok,
+               f"sha256 {copy_before[:16]}…")
+
+        failures = [name for name, state, _ in RESULTS if state == "FAIL"]
+        print()
+        print(f"{len([r for r in RESULTS if r[1] == 'PASS'])} check(s) passed, "
+              f"{len([r for r in RESULTS if r[1] == 'FAIL'])} failed, "
+              f"{len([r for r in RESULTS if r[1] == 'SKIP'])} skipped")
+        if args.json:
+            print(json.dumps({
+                "results": [{"check": n, "state": s, "detail": d} for n, s, d in RESULTS],
+                "target_session": thread_id,
+                "installed": str(installed),
+                "selection": args.selection,
+                "codex": codex,
+                "codex_home": str(home),
+            }, indent=2))
+        return 1 if failures or not selection_ok else 0
+    finally:
+        if args.keep:
+            print(f"kept {scratch}")
+        else:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

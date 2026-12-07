@@ -95,14 +95,16 @@ continuation options:
   --to NAME          target harness to write (codex, claude, pi, omp, opencode)
   --json             write the result as one JSON object on stdout (diagnostics stay on stderr)
   --dry-run          convert and verify without writing anything into the target's data directory
-  --select SPEC      no selection is performed by this build: the flag is refused by name on every
-                     pair, the reference pair included, before the source is opened, and the capability
-                     arrives with goal 0009d (selection and closure) on claude:… --to codex. SPEC would
-                     name the ordinal values the read supplied, as regions like 0-5,9,12-; this build
-                     accepts nothing and filters nothing.
-  --strict-selection the strict arm of a selection, refused with --select by name on every pair; this
-                     build accepts nothing and filters nothing, and the capability arrives with the same
-                     goal 0009d.
+  --select SPEC      carry only the records an ordinal specification names (claude:… --to codex; the
+                     reference pair, from goal 0009d). SPEC names the ordinal values the read supplied,
+                     as regions like 0-5,9,12-. A recorded tool call and the result that answers it
+                     cross together; the report states the space, every carried and excluded record and
+                     each record's disposition. A record the route cannot carry truthfully refuses the
+                     whole selection before installation. The flag is refused by name on every other
+                     pair: those routes arrive with goals 0018-0021.
+  --strict-selection the strict arm of --select: a specification that splits a recorded call from its
+                     recorded result is refused by name instead of the counterpart being carried. It
+                     needs --select and is refused on the same pairs as --select.
   --target-home DIR  that harness's data directory (codex: $CODEX_HOME, else ~/.codex; claude:
                      $CLAUDE_CONFIG_DIR, else ~/.claude; pi: $PI_CODING_AGENT_DIR, else ~/.pi/agent;
                      omp: $PI_CODING_AGENT_DIR, else ~/.omp/agent; opencode: $XDG_DATA_HOME/opencode,
@@ -451,18 +453,18 @@ const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to 
 	"                         [--select SPEC] [--strict-selection]\n" +
 	"                         [--target-home DIR] [--target-binary PATH] [--data-dir DIR]\n" +
 	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n" +
-	"                         (no selection is performed by this build: --select and --strict-selection are\n" +
-	"                         refused by name on every pair, the reference pair included, before the source is\n" +
-	"                         opened, and the capability arrives with goal 0009d on claude:… --to codex; this\n" +
-	"                         build accepts nothing and filters nothing)\n"
+	"                         (--select and --strict-selection are performed on the reference pair,\n" +
+	"                         claude:… --to codex, from goal 0009d, and are refused by name on every other\n" +
+	"                         pair, whose routes arrive with goals 0018-0021; --strict-selection needs\n" +
+	"                         --select)\n"
 
 func runContinue(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("continue", flag.ContinueOnError)
 	asJSON := flags.Bool("json", false, "write the result as JSON")
 	dryRun := flags.Bool("dry-run", false, "convert without installing")
 	target := flags.String("to", "", "target harness to write")
-	selectFlag := flags.String("select", "", "ordinal regions a selection will name (refused by this build)")
-	strictSelection := flags.Bool("strict-selection", false, "the strict arm of a selection (refused by this build)")
+	selectFlag := flags.String("select", "", "ordinal regions a selection will name (claude → codex)")
+	strictSelection := flags.Bool("strict-selection", false, "the strict arm of a selection")
 	targetHome := flags.String("target-home", "", "the target harness's data directory")
 	targetBinary := flags.String("target-binary", "", "the target harness's executable")
 	dataDir := flags.String("data-dir", "", "data directory whose sessions.db is consulted")
@@ -496,13 +498,6 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ccc: this build writes %s, not %q\n", strings.Join(ccc.Targets(), ", "), *target)
 		return exitUsage
 	}
-	// The core owns the wording of a refused verification request, so a caller driving the CLI and one
-	// embedding the core get the same sentence for the same mistake; the level itself is passed on as
-	// it was written (the core normalizes it when it resolves the level).
-	if err := ccc.CheckVerifyOptions(*verify, *resumePrompt); err != nil {
-		fmt.Fprintf(stderr, "ccc: %v\n", err)
-		return exitUsage
-	}
 	ref, err := parseRef(operands[0])
 	if err != nil {
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
@@ -525,15 +520,23 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	if strictSupplied {
 		options.StrictSelection = strictSelection
 	}
-	// The selection request is refused before the configuration is loaded: a configuration that cannot
-	// be read must not mask the named refusal of a command line this build would not run (the core asks
-	// the same question again, identically, before it resolves a home or opens anything).
+	// The selection request is answered before the configuration is loaded and before the verification
+	// options: a configuration that cannot be read, or a missing resume prompt, must not mask a selection
+	// this build will not run (Q-0009b-06). The core asks the same question again, identically, before it
+	// resolves a home or opens anything.
 	if err := ccc.CheckSelectionRequest(options); err != nil {
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
 		if ccc.IsSelectionRefusal(err) {
 			return exitUsage
 		}
 		return exitFailure
+	}
+	// The core owns the wording of a refused verification request, so a caller driving the CLI and one
+	// embedding the core get the same sentence for the same mistake; the level itself is passed on as
+	// it was written (the core normalizes it when it resolves the level).
+	if err := ccc.CheckVerifyOptions(*verify, *resumePrompt); err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		return exitUsage
 	}
 
 	cfg, err := readConfiguration(*dataDir)
@@ -556,6 +559,9 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			writeWarnings(stderr, result.Warnings)
 		}
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		if ccc.IsSelectionRefusal(err) {
+			return exitUsage
+		}
 		return exitFailure
 	}
 
@@ -674,6 +680,7 @@ func writeContinuation(out io.Writer, result ccc.ContinueResult) {
 		}
 		fmt.Fprintf(out, "  %-13s %s ×%d\n", loss.Disposition+":", loss.Category, loss.Count)
 	}
+	writeSelection(out, result.Conversion)
 	// Whether this report claims a session the target harness holds, asked once: the identity lines
 	// below are the resume information of an installed session, and a run that published nothing — a
 	// dry run, or a run that stopped before publication — still generated an identity. Printing that
@@ -758,6 +765,47 @@ func sourceCheckWord(state string) string {
 	default:
 		return "not verified"
 	}
+}
+
+// writeSelection prints a selected conversion's own block: the space the specification was written
+// against, its classes, and one row for every record the selection required -- the report's per-record
+// disposition table. The excluded records are counted by the classes; the JSON document carries a row
+// for every record, the included and the excluded, so a caller reconciling the table with the source
+// count has every row.
+func writeSelection(out io.Writer, report ccc.ConversionReport) {
+	selection := report.Selection
+	if selection == nil {
+		return
+	}
+	fmt.Fprintf(out, "  selection:    spec %s, ordinals %s (%d record(s), contiguous=%t), strict=%t\n",
+		selection.Spec, ordinalSpaceText(selection.Space), selection.Space.Records,
+		selection.Space.Contiguous, selection.Strict)
+	fmt.Fprintf(out, "  selected:     %d record(s) %v; %d excluded %v; %d counterpart(s); "+
+		"%d undischarged call(s) %v; %d unpaired result(s) %v\n",
+		selection.Included.Count, selection.Included.Regions,
+		selection.Excluded.Count, selection.Excluded.Regions,
+		selection.NecessitiesAdded.Count,
+		selection.CallsUndischarged.Count, selection.CallsUndischarged.Regions,
+		selection.UnpairedToolResults.Count, selection.UnpairedToolResults.Regions)
+	for _, row := range report.Dispositions {
+		if row.Requirement == "not-required" {
+			continue
+		}
+		pulled := ""
+		if row.PulledBy >= 0 {
+			pulled = fmt.Sprintf(" (pulled in by ordinal %d)", row.PulledBy)
+		}
+		lost := ""
+		if len(row.Lost) > 0 {
+			lost = " (narrowed: " + strings.Join(row.Lost, ", ") + ")"
+		}
+		fmt.Fprintf(out, "  record %-6d %s/%s/%s%s, %d item(s)%s\n",
+			row.Ordinal, row.Requirement, row.Planned, row.Disposition, pulled, row.Items, lost)
+	}
+}
+
+func ordinalSpaceText(space ccc.OrdinalSpace) string {
+	return fmt.Sprintf("%d-%d", space.Min, space.Max)
 }
 
 // writeBoundary prints where the conversion's snapshot of the source stops. It is the human half of

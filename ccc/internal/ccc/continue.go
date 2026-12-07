@@ -288,6 +288,32 @@ type ConversionReport struct {
 	Carried        Carried  `json:"carried"`
 	Losses         []Loss   `json:"losses"`
 	SourceFidelity Fidelity `json:"source_fidelity"`
+	// Selection is what a selected conversion did to the read, in the classes 0009c's report names. It is
+	// absent for an unflagged conversion, which keeps every record its writer can express.
+	Selection *SelectionReport `json:"selection,omitempty"`
+	// Dispositions accounts for every record the read surfaced, one row each: what the selection required,
+	// what the plan said, what the lowering did and how many target items the record produced. A selected
+	// run carries it so a caller can reconcile the report with the source block's own message count.
+	Dispositions []SelectionDisposition `json:"record_dispositions,omitempty"`
+}
+
+// SelectionDisposition is one row of a selected conversion's per-record plan: the source record's own
+// ordinal, the selection's requirement for it, the plan the closure made, the lowering's answer, and how
+// many target items the record produced. The table is built from the closure's typed decisions beside the
+// writer's own item attribution, so every row is an answer about the occurrence rather than a summary.
+type SelectionDisposition struct {
+	Position    int    `json:"position"`
+	Ordinal     int    `json:"ordinal"`
+	Requirement string `json:"requirement"`
+	Planned     string `json:"planned"`
+	Disposition string `json:"disposition"`
+	PulledBy    int    `json:"pulled_by"`
+	Items       int    `json:"items"`
+	// Lost names the writer categories this record's lowering narrowed (this target's plaintext
+	// reasoning, a result's unpaired status, ...). It is empty for a record that travelled without a
+	// declared format limit; a row reading `emitted` beside a non-empty Lost is the report's own answer
+	// that the record crossed with caveats.
+	Lost []string `json:"lost,omitempty"`
 }
 
 // TargetReport describes the session that was written and how to resume it. FileName is the name of the
@@ -397,12 +423,14 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 	if err != nil {
 		return ContinueResult{}, err
 	}
-	if err := CheckVerifyOptions(opts.Verify, opts.ResumePrompt); err != nil {
+	// A selection request is refused by name before anything is opened, and before the home is resolved
+	// (selection_gate.go): the refusal is the core's own, not the CLI's. It is asked before the
+	// verification options so a selection that this build will not run is named before a missing resume
+	// prompt can mask it (Q-0009b-06).
+	if err := CheckSelectionRequest(opts); err != nil {
 		return ContinueResult{}, err
 	}
-	// A selection request is refused by name before anything is opened, and before the home is resolved
-	// (selection_gate.go): the refusal is the core's own, not the CLI's.
-	if err := CheckSelectionRequest(opts); err != nil {
+	if err := CheckVerifyOptions(opts.Verify, opts.ResumePrompt); err != nil {
 		return ContinueResult{}, err
 	}
 	level := strings.ToLower(strings.TrimSpace(opts.Verify))
@@ -418,6 +446,33 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 // the writer receives the binding and no other copy of the document.
 func convertWithBinding(route targetRoute, conversation Conversation, in targetConvertInput) (convertedTarget, error) {
 	return route.Convert(keepAll(conversation), in)
+}
+
+// convertSelected hands one closed selection to the route that accepts the flags. The pair gate has
+// already refused every route without a lowering, and the route table sets it only on the reference
+// target.
+func convertSelected(route targetRoute, selection closedSelection, in targetConvertInput) (convertedTarget, error) {
+	return route.ConvertSelected(selection, in)
+}
+
+// selectRequested answers the closed selection one invocation asked for, over the read's own document.
+// The closure's facts exist only for the characterized Claude Code transcript, so any other read is
+// refused by name here rather than selected under facts the binding never established.
+func selectRequested(conversation Conversation, opts ContinueOptions) (*closedSelection, *SelectionReport, error) {
+	if !selectionRequested(opts) {
+		return nil, nil, nil
+	}
+	if !characterizedRead(conversation) {
+		return nil, nil, fmt.Errorf("%w: the selection closure is established for the Claude Code "+
+			"transcript read, and this run read %q from %q", ErrSelectionSourceUnsupported,
+			conversation.Fidelity.ReadFrom, conversation.Source.Provider)
+	}
+	strict := opts.StrictSelection != nil && *opts.StrictSelection
+	selection, report, err := selectFrom(conversation, *opts.Selection, strict)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &selection, &report, nil
 }
 
 // continueWith runs one conversion along a target's route.
@@ -495,6 +550,14 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		result.Warnings = append(result.Warnings, leaf.Warning)
 	}
 
+	// The selection is resolved over the read before any target fact is asked or anything is written:
+	// a bad request or a source the closure cannot establish is answered here, and the closure's own
+	// product is what the Codex writer receives (it is never re-derived from a second document walk).
+	selection, selectionReport, err := selectRequested(conversation, opts)
+	if err != nil {
+		return ContinueResult{}, err
+	}
+
 	// What only the target's own harness can answer (Codex: the model provider its loader checks). It is
 	// asked here, after the read, because the answer can depend on the session's own working directory.
 	facts := route.Facts(ctx, targetFactsInput{
@@ -514,8 +577,9 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 
 	// The keep-all pass every conversion runs between the read and its writer (binding.go): it keeps
 	// every record and materialises the read's established cross-record facts once, which the route's
-	// conversion entry receives beside the document. The writer's bytes are the unflagged ones (D1).
-	session, err := convertWithBinding(route, conversation, targetConvertInput{
+	// conversion entry receives beside the document. A selected conversion hands the closure's own
+	// product instead; the unflagged writer's bytes are the keep-all ones (D1).
+	convertInput := targetConvertInput{
 		CLIVersion:     facts.CLIVersion,
 		Provider:       facts.ModelProvider,
 		Model:          facts.Model,
@@ -524,7 +588,13 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		ProviderDetail: facts.ProviderDetail,
 		Now:            opts.Now,
 		MaxToolNames:   opts.MaxToolNames,
-	})
+	}
+	var session convertedTarget
+	if selection != nil {
+		session, err = convertSelected(route, *selection, convertInput)
+	} else {
+		session, err = convertWithBinding(route, conversation, convertInput)
+	}
 	if err != nil {
 		return ContinueResult{}, err
 	}
@@ -536,6 +606,10 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		Carried:        session.Carried,
 		Losses:         session.Losses,
 		SourceFidelity: conversation.Fidelity,
+		Dispositions:   session.Dispositions,
+	}
+	if selectionReport != nil {
+		result.Conversion.Selection = selectionReport
 	}
 	// The source-side check's counted omissions stand beside the target writer's own categories: the
 	// records are ones the read never held, so the writer has no record of them to count

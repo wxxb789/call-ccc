@@ -17,8 +17,8 @@ The normal feedback window is approximately 12 hours of agent work. If a goal pr
 | [0009](0009-selective-context.md) | Select which source history travels (umbrella contract; reference route Claude Code → Codex) | 0003 | **Decomposed 2026-11-21 into 0009a–0009d** (fork A2: one increment per proof obligation, the native oracle frozen first); not a runnable id |
 | [0009a](archive/0009a-native-oracle.md) | Freeze the Codex container fact before anything judges it | 0003 | Accepted: merged onto `main` as `20ff43f`; archived (re-cut v3: the freeze only). The v3 remainder — the `oraclegen` command and the oracle lock's mechanical enforcement — is re-cut into goal **0009f** (owner decision 2026-11-30; see [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md)) |
 | [0009b](archive/0009b-source-binding.md) | Materialise the read's established cross-record facts once; isolate the routes | 0009a | **Accepted: merged onto `main` as `0e32b01`; archived** (re-cut 2026-12-03: established-only, on two converging consults) |
-| [0009c](0009c-selection-closure.md) | Selection and closure by construction, pure and offline | 0009b | **Implemented on `feat/0009c-selection-closure`; awaiting operator acceptance** |
-| [0009d](0009d-codex-lowering.md) | Lower closed units to Codex; prove native acceptance | 0009c | Ready 2026-11-21 |
+| [0009c](archive/0009c-selection-closure.md) | Selection and closure by construction, pure and offline | 0009b | Accepted: merged onto `main` as `5dad1c9`; archived |
+| [0009d](0009d-codex-lowering.md) | Lower closed units to Codex; prove native acceptance | 0009c | **Implemented on `feat/0009d-codex-lowering`; awaiting operator acceptance** |
 | [0010](0010-selective-compaction.md) | Compress selected regions while protecting others | 0009d, then the four route increments | Provisional |
 | [0011](0011-context-summaries.md) | Produce explicit reusable summaries | 0009d, then the four route increments | Provisional; independent of 0010 |
 | [0012](0012-minimal-content-redaction.md) | Minimal opt-in redaction with visible changes | 0009d, then the four route increments | Provisional; independent of 0010/0011 |

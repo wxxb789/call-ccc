@@ -1,0 +1,27 @@
+# 0009d — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# D3's native acceptance is the Codex loader's own answer, which needs the target binary: its run is
+#   recorded verbatim in docs/evidence/0009d-codex-lowering.md, and scripts/codex-selected-native-check.py
+#   is the re-runnable arm. It cannot be a row here because it is not a gate-runnable Go test.
+# The selected native check's report reading (selection_checks) is a Python case under scripts/tests/,
+#   run by the gate's selftest step; the four-column form holds Go tests only.
+# The unflagged baseline's byte identity is 0009a's frozen oracle (oracle_test.go), which this increment
+#   does not edit and re-runs unchanged; the record quotes its result.
+#
+rule_id	test	package	artifact
+D1-lowering	TestCodexSelectedConversionCarriesTheClosedRecordsAndExcludesTheRest	./internal/ccc	D1/D2/D4 — the closure's records are lowered in the read's order, the excluded record's text is absent from the artifact, the artifact is exactly the written items, and the installed file verifies with the plan check
+D1-refusal	TestCodexSelectedConversionRefusesARecordWithNoTruthfulRepresentation	./internal/ccc	D1 — a selected record the target cannot hold truthfully refuses the whole selection by name, naming the ordinal and the writer's own category (sidechain, reasoning-only), with no third outcome
+D1-unit	TestCodexSelectedConversionRefusesAClosedUnitWhoseResultCannotBeWritten	./internal/ccc	D1 — a record can emit an item while a closed unit's required result cannot be written; the refusal names the result's ordinal and the missing output before installation
+D1-omit	TestCodexSelectedConversionWritesOnlyTheClosureResults	./internal/ccc	D1/D2 — the plan's omit half: a result the read links to no call is counted by the selection and never written into a selected artifact
+D2-plan	TestSelectionStructureTurnsRedWhenThePlanAndTheArtifactDisagree	./internal/ccc	D2 — the offline read-back compares the installed file with the written items and then checks the plan: a row the plan emitted must hold an item, a row it omitted none; mutating only the plan turns the structure block red
+D4-table	TestSelectedConversionReportAccountsForEverySourceRecord	./internal/ccc	D4 — a dry run's report carries the selection block, one disposition row per source record in the read's order, and the structural plan check over the installed copy
+D4-pair-gate	TestTheEngineRefusesSelectionOutsideTheReferencePairBeforeAnythingIsRead	./internal/ccc	D4 — both flags are refused by name on every pair but Claude Code → Codex, before any read, naming the pair and goals 0018–0021
+D4-bad-request	TestTheEngineAnswersABadSelectionOnTheReferencePairBeforeAnythingIsRead	./internal/ccc	D4 — on the reference pair, a strict flag without --select, an empty specification and a malformed one are refused with ErrBadSelection, before any read
+D4-accept	TestTheEngineAcceptsAValidSelectionOnTheReferencePair	./internal/ccc	D4 — a valid reference-pair selection passes the gate and reaches the read (the control that the gate is about the request, not the flags' presence)
+D4-order	TestSelectionRefusalsPrecedeVerificationOptionErrors	./internal/ccc	D4/Q-0009b-06 — the selection request is answered before CheckVerifyOptions, so a missing resume prompt cannot mask it
+D4-report-cli	TestContinueReportsTheSelectionOnBothSurfaces	./cmd/ccc	D4 — the CLI's JSON document carries the selection classes and a disposition row for every record, the structure block carries the plan check, and the human block prints the selection and its required records
+D4-help	TestSelectionIsStatedOnBothHelpSurfaces	./cmd/ccc	D4 — both help surfaces state the reference pair, the refusal on every other pair, goals 0018–0021 and the strict arm's dependence on --select

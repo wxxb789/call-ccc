@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -13,10 +14,9 @@ import (
 	"go.kenn.io/agentsview/internal/config"
 )
 
-// countingSourceReads stands in for the source reader and counts the reads asked of it: the selection
-// refusal's promise is that a refused command line costs no read of the source, and the reader itself is
-// where that promise is observable -- a read a buggy run discarded would leave no trace in the run's
-// error.
+// countingSourceReads stands in for the source reader and counts the reads asked of it: a refusal this
+// build performs before the source is opened leaves no trace in the run's error, and the reader is where
+// that is observable.
 type countingSourceReads struct {
 	calls int
 }
@@ -85,11 +85,10 @@ func acceptedSources(t *testing.T) []string {
 	return providers
 }
 
-// TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened is T7: both flags, each on its own,
-// are refused by name on every accepted source crossed with every target -- the reference pair included
-// -- with the usage exit code, no read of the source and no file under the target home. The
-// reference-pair diagnostic itself names 0009d; the refusal is its own diagnostic, never the usage text.
-func TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened(t *testing.T) {
+// TestSelectionFlagsAreRefusedOutsideTheReferencePairBeforeTheSourceIsOpened pins the pair gate: both
+// flags, each on its own, are refused by name on every accepted source crossed with every target except
+// Claude Code → Codex, with the usage exit code, no read of the source and no file under the target home.
+func TestSelectionFlagsAreRefusedOutsideTheReferencePairBeforeTheSourceIsOpened(t *testing.T) {
 	continueEnvironment(t)
 	reads := selectionTestReader(t)
 	sources := acceptedSources(t)
@@ -105,11 +104,12 @@ func TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened(t *testing.T
 	}
 	for _, source := range sources {
 		for _, target := range ccc.Targets() {
+			if source == "claude" && target == ccc.TargetCodex {
+				continue
+			}
 			for _, arm := range arms {
 				t.Run(source+"-to-"+target+"-"+arm.name, func(t *testing.T) {
 					targetHome := t.TempDir()
-					// The nonexistent binary keeps a bypassed refusal offline: the probe resolves and runs
-					// the default harness on PATH before the counting reader can stop the run.
 					args := append([]string{"continue", source + ":selection-refusal-test", "--to", target,
 						"--target-home", targetHome, "--target-binary", missingTargetBinary}, arm.args...)
 					reads.calls = 0
@@ -117,14 +117,14 @@ func TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened(t *testing.T
 					if code != exitUsage {
 						t.Errorf("exit %d, want %d (stdout %q, stderr %q)", code, exitUsage, stdout, stderr)
 					}
-					if !strings.Contains(stderr, "selection is not performed by this build") {
+					if !strings.Contains(stderr, "selection is not performed on this pair by this build") {
 						t.Errorf("stderr = %q, want the named selection refusal", stderr)
 					}
 					if !strings.Contains(stderr, arm.want) {
 						t.Errorf("stderr = %q, want it to name %s", stderr, arm.want)
 					}
 					if strings.Contains(stderr, "usage:") {
-						t.Errorf("the refusal quote the usage text instead of a diagnostic of its own: %q", stderr)
+						t.Errorf("the refusal quoted the usage text instead of a diagnostic of its own: %q", stderr)
 					}
 					if stdout != "" {
 						t.Errorf("a refused run wrote a report: %q", stdout)
@@ -135,41 +135,74 @@ func TestSelectionFlagsAreRefusedOnEveryPairBeforeTheSourceIsOpened(t *testing.T
 					if files := targetTreeFiles(t, targetHome); len(files) != 0 {
 						t.Errorf("a refused run wrote %d file(s) under the target home: %v", len(files), files)
 					}
-					if source == "claude" && target == ccc.TargetCodex {
-						if !strings.Contains(stderr, "0009d") {
-							t.Errorf("the reference pair's refusal does not name the increment that adds the "+
-								"capability: %q", stderr)
-						}
-						if !strings.Contains(stderr, "reference pair") {
-							t.Errorf("the reference pair's refusal does not say it refuses the reference pair "+
-								"too: %q", stderr)
-						}
-						if !strings.Contains(stderr, ") itself included") {
-							t.Errorf("the reference pair's refusal is not the reference-specific diagnostic "+
-								"(the marker `) itself included` is absent): %q", stderr)
-						}
-						if strings.Contains(stderr, "(this run reads ") {
-							t.Errorf("the reference pair's refusal answered with the generic diagnostic: %q", stderr)
-						}
-					} else {
-						if !strings.Contains(stderr, "(this run reads ") {
-							t.Errorf("the refusal for %s→%s is not the generic diagnostic (the marker `(this run "+
-								"reads ` is absent): %q", source, target, stderr)
-						}
-						if strings.Contains(stderr, ") itself included") {
-							t.Errorf("the refusal for %s→%s answered with the reference-specific diagnostic: %q",
-								source, target, stderr)
-						}
-					}
 				})
 			}
 		}
 	}
 }
 
-// TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad pins the CLI's ordering: the core's request
-// refusal runs before the configuration is loaded, so a configuration that cannot be read never masks
-// the named refusal or its usage exit code.
+// TestTheReferencePairRefusesABadSelectionRequestBeforeTheSourceIsOpened pins the acceptance surface's
+// own refusals: an empty specification, a malformed one and a strict flag with nothing to select are
+// answered with the usage exit code and no read, on the pair where selection is performed.
+func TestTheReferencePairRefusesABadSelectionRequestBeforeTheSourceIsOpened(t *testing.T) {
+	continueEnvironment(t)
+	reads := selectionTestReader(t)
+	arms := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{name: "empty", args: []string{"--select", ""}, want: []string{"--select", "empty specification"}},
+		{name: "malformed", args: []string{"--select", "3-1"}, want: []string{"backwards"}},
+		{name: "strict-without-select", args: []string{"--strict-selection"}, want: []string{"--strict-selection", "--select"}},
+	}
+	for _, arm := range arms {
+		t.Run(arm.name, func(t *testing.T) {
+			targetHome := t.TempDir()
+			args := append([]string{"continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", "codex",
+				"--target-home", targetHome, "--target-binary", missingTargetBinary}, arm.args...)
+			reads.calls = 0
+			code, stdout, stderr := runCLI(t, args...)
+			if code != exitUsage {
+				t.Errorf("exit %d, want %d (stdout %q, stderr %q)", code, exitUsage, stdout, stderr)
+			}
+			for _, want := range arm.want {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr = %q, want it to name %q", stderr, want)
+				}
+			}
+			if reads.calls != 0 {
+				t.Errorf("the refused run read the source %d time(s)", reads.calls)
+			}
+			if files := targetTreeFiles(t, targetHome); len(files) != 0 {
+				t.Errorf("a refused run wrote %d file(s) under the target home: %v", len(files), files)
+			}
+		})
+	}
+}
+
+// TestAValidReferencePairSelectionReachesTheRead is the control: the same command line with a valid
+// specification passes the pair gate, loads no refusal, and asks the reader for the session.
+func TestAValidReferencePairSelectionReachesTheRead(t *testing.T) {
+	continueEnvironment(t)
+	reads := selectionTestReader(t)
+	targetHome := t.TempDir()
+	code, _, stderr := runCLI(t, "continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", "codex",
+		"--select", "0-", "--target-home", targetHome, "--target-binary", missingTargetBinary)
+	if code == exitUsage {
+		t.Errorf("a valid reference-pair selection was answered with the usage exit code: %q", stderr)
+	}
+	if strings.Contains(stderr, "selection is not performed") {
+		t.Errorf("a valid reference-pair selection was refused by the pair gate: %q", stderr)
+	}
+	if reads.calls != 1 {
+		t.Errorf("the accepted selection read the source %d time(s), want 1", reads.calls)
+	}
+}
+
+// TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad pins the CLI's ordering: the selection
+// request is answered before the configuration is loaded, so a configuration that cannot be read never
+// masks a refused selection or its usage exit code.
 func TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad(t *testing.T) {
 	dataDir, _ := continueEnvironment(t)
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
@@ -181,29 +214,39 @@ func TestSelectionRefusalsPrecedeAConfigurationThatCannotLoad(t *testing.T) {
 	}
 	reads := selectionTestReader(t)
 	targetHome := t.TempDir()
-	for _, arm := range [][]string{{"--select", "0-"}, {"--strict-selection"}} {
-		args := append([]string{"continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", "--to", "codex",
-			"--target-home", targetHome, "--target-binary", missingTargetBinary}, arm...)
-		reads.calls = 0
-		code, stdout, stderr := runCLI(t, args...)
-		if code != exitUsage {
-			t.Errorf("ccc %v: exit %d, want %d (stdout %q, stderr %q)", args, code, exitUsage, stdout, stderr)
-		}
-		if !strings.Contains(stderr, "selection is not performed by this build") {
-			t.Errorf("ccc %v: stderr = %q, want the named refusal", args, stderr)
-		}
-		if strings.Contains(stderr, "configuration") {
-			t.Errorf("ccc %v: the configuration was loaded and its error answered instead: %q", args, stderr)
-		}
-		if reads.calls != 0 {
-			t.Errorf("ccc %v: the refused run read the source %d time(s)", args, reads.calls)
-		}
+	arms := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "non-reference-pair", args: []string{"--to", "claude", "--select", "0-"}, want: "selection is not performed on this pair"},
+		{name: "malformed-on-reference-pair", args: []string{"--to", "codex", "--select", "3-1"}, want: "backwards"},
+		{name: "strict-without-select", args: []string{"--to", "codex", "--strict-selection"}, want: "--strict-selection"},
+	}
+	for _, arm := range arms {
+		t.Run(arm.name, func(t *testing.T) {
+			args := append([]string{"continue", "claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10",
+				"--target-home", targetHome, "--target-binary", missingTargetBinary}, arm.args...)
+			reads.calls = 0
+			code, stdout, stderr := runCLI(t, args...)
+			if code != exitUsage {
+				t.Errorf("ccc %v: exit %d, want %d (stdout %q, stderr %q)", args, code, exitUsage, stdout, stderr)
+			}
+			if !strings.Contains(stderr, arm.want) {
+				t.Errorf("ccc %v: stderr = %q, want the refusal naming %q", args, stderr, arm.want)
+			}
+			if strings.Contains(stderr, "configuration") {
+				t.Errorf("ccc %v: the configuration was loaded and its error answered instead: %q", args, stderr)
+			}
+			if reads.calls != 0 {
+				t.Errorf("ccc %v: the refused run read the source %d time(s)", args, reads.calls)
+			}
+		})
 	}
 }
 
-// TestSelectionIsStatedOnBothHelpSurfaces is T8: `ccc help` and `ccc continue --help` both say that no
-// selection is performed, name both flags and the increment that adds the capability, and promise no
-// filtering the build does not do.
+// TestSelectionIsStatedOnBothHelpSurfaces pins both help surfaces to the shipped acceptance surface: the
+// flags, the reference pair, the refusal on every other pair and where those routes arrive.
 func TestSelectionIsStatedOnBothHelpSurfaces(t *testing.T) {
 	for _, surface := range []struct {
 		name string
@@ -220,14 +263,117 @@ func TestSelectionIsStatedOnBothHelpSurfaces(t *testing.T) {
 			for _, want := range []string{
 				"--select",
 				"--strict-selection",
-				"no selection is performed",
-				"0009d",
-				"accepts nothing and filters nothing",
+				"reference pair",
+				"claude:… --to codex",
+				"0018-0021",
+				"refused by name",
 			} {
 				if !strings.Contains(stdout, want) {
 					t.Errorf("%v does not state %q:\n%s", surface.args, want, stdout)
 				}
 			}
 		})
+	}
+}
+
+// TestContinueReportsTheSelectionOnBothSurfaces is D4's report arm: a selected dry run's JSON document
+// carries the selection's classes and a disposition row for every source record, the structure block
+// carries the plan check the offline read-back performed, and the human block prints the same selection
+// and its required records.
+func TestContinueReportsTheSelectionOnBothSurfaces(t *testing.T) {
+	continueEnvironment(t)
+	session := "9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10"
+	code, stdout, stderr := runCLI(t, "continue", "claude:"+session, "--to", "codex", "--select", "0-3",
+		"--dry-run", "--json", "--verify", "none", "--target-binary", missingTargetBinary)
+	if code != exitOK {
+		t.Fatalf("exit %d, want %d (stderr %q)", code, exitOK, stderr)
+	}
+	var document struct {
+		Conversion struct {
+			Selection *struct {
+				Spec   string `json:"spec"`
+				Strict bool   `json:"strict"`
+				Space  struct {
+					Records int `json:"records"`
+				} `json:"ordinal_space"`
+				Included struct {
+					Count   int      `json:"count"`
+					Regions []string `json:"regions"`
+				} `json:"included"`
+				Excluded struct {
+					Count int `json:"count"`
+				} `json:"excluded"`
+			} `json:"selection"`
+			Dispositions []struct {
+				Position    int    `json:"position"`
+				Ordinal     int    `json:"ordinal"`
+				Requirement string `json:"requirement"`
+				Planned     string `json:"planned"`
+				Disposition string `json:"disposition"`
+				Items       int    `json:"items"`
+			} `json:"record_dispositions"`
+		} `json:"conversion"`
+		Verification struct {
+			Structure struct {
+				State     string `json:"state"`
+				Selection *struct {
+					Records     int `json:"records"`
+					PlannedEmit int `json:"planned_emit"`
+					PlannedOmit int `json:"planned_omit"`
+					Emitted     int `json:"emitted"`
+					Omitted     int `json:"omitted"`
+				} `json:"selection"`
+			} `json:"structure"`
+		} `json:"verification"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &document); err != nil {
+		t.Fatalf("decoding the report: %v\n%s", err, stdout)
+	}
+	selection := document.Conversion.Selection
+	if selection == nil {
+		t.Fatalf("the report carries no selection block:\n%s", stdout)
+	}
+	if selection.Spec != "0-3" || selection.Strict {
+		t.Errorf("selection = %+v, want spec 0-3 and the default arm", selection)
+	}
+	if selection.Included.Count != 4 || selection.Excluded.Count == 0 {
+		t.Errorf("included/excluded = %d/%d, want the four named records and a non-empty tail",
+			selection.Included.Count, selection.Excluded.Count)
+	}
+	if len(document.Conversion.Dispositions) != selection.Space.Records {
+		t.Errorf("%d disposition row(s) for the report's %d record(s)", len(document.Conversion.Dispositions),
+			selection.Space.Records)
+	}
+	for index, row := range document.Conversion.Dispositions {
+		if row.Position != index {
+			t.Errorf("row %d names position %d", index, row.Position)
+		}
+		if index < 4 {
+			if row.Disposition != "emitted" || row.Items == 0 {
+				t.Errorf("row %d = %+v, want an emitted record with items", index, row)
+			}
+		} else if row.Disposition != "omitted" || row.Items != 0 {
+			t.Errorf("row %d = %+v, want an omitted record", index, row)
+		}
+	}
+	structure := document.Verification.Structure
+	if structure.State != "verified" || structure.Selection == nil {
+		t.Fatalf("structure = %+v, want a verified artifact with its plan check", structure)
+	}
+	if structure.Selection.Records != len(document.Conversion.Dispositions) ||
+		structure.Selection.Emitted != structure.Selection.PlannedEmit ||
+		structure.Selection.Omitted != structure.Selection.PlannedOmit {
+		t.Errorf("plan check = %+v, want every planned row matched", structure.Selection)
+	}
+
+	code, stdout, stderr = runCLI(t, "continue", "claude:"+session, "--to", "codex", "--select", "0-3",
+		"--dry-run", "--verify", "none", "--target-binary", missingTargetBinary)
+	if code != exitOK {
+		t.Fatalf("human run: exit %d, want %d (stderr %q)", code, exitOK, stderr)
+	}
+	for _, want := range []string{"selection:", "selected:", "record 0", "selected/emit/emitted"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the human report does not state %q:\n%s", want, stdout)
+		}
 	}
 }

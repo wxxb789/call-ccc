@@ -1,12 +1,12 @@
 # 0009c — Selection and closure, pure and offline
 
-**Status:** Ready 2026-11-21 (owner fork A2: goal 0009 decomposed into four ordered increments — the
+**Status:** **Accepted: merged onto `main` as `5dad1c9`; archived.** Ready 2026-11-21 (owner fork A2: goal 0009 decomposed into four ordered increments — the
 native oracle frozen first, so the verifier can never again be co-mutated with the implementation it judges).
-**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](0009-selective-context.md); the
+**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](../0009-selective-context.md); the
 decomposition's rationale, the two cross-family consults it came from, and the per-increment proof obligations
-are in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
+are in [`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md).
 
-**Prerequisite:** [0009b](archive/0009b-source-binding.md).
+**Prerequisite:** [0009b](0009b-source-binding.md).
 
 ## Intended advance
 

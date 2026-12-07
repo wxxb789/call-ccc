@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// countingCoreReads counts the reads asked of it and never answers one: the engine's selection refusal
-// must come before any read, and the reader is where "before" is observable.
+// countingCoreReads counts the reads asked of it and never answers one: a refusal this build performs
+// before a read is where the reader is observable.
 type countingCoreReads struct {
 	calls int
 }
@@ -18,12 +18,11 @@ func (r *countingCoreReads) Read(context.Context, Ref) (Conversation, error) {
 	return Conversation{}, errors.New("a refused selection must not open the source")
 }
 
-// TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead pins the core's own refusal: an embedder
-// handing Continue a selection request -- either flag, on any pair -- is answered by name before any
-// read, and the reference pair's refusal names the increment that adds the capability.
-func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
-	spec, strict := "0-", true
-	empty, strictFalse := "", false
+// TestTheEngineRefusesSelectionOutsideTheReferencePairBeforeAnythingIsRead pins the pair gate: a
+// selection request on any pair but Claude Code → Codex is answered by name before any read, names both
+// the flags supplied and the routes where the capability is still to arrive, and names no read.
+func TestTheEngineRefusesSelectionOutsideTheReferencePairBeforeAnythingIsRead(t *testing.T) {
+	spec, strict, empty, strictFalse := "0-", true, "", false
 	arms := []struct {
 		name string
 		opts ContinueOptions
@@ -38,14 +37,15 @@ func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
 	for _, arm := range arms {
 		for _, ref := range refs {
 			for _, target := range Targets() {
+				if ref.Provider == claudeCodeProvider && target == TargetCodex {
+					continue
+				}
 				t.Run(arm.name+"-"+ref.Provider+"-"+target, func(t *testing.T) {
 					reads := &countingCoreReads{}
 					opts := arm.opts
 					opts.Ref, opts.Target = ref, target
 					opts.Reader = reads
 					opts.Config = fixtureConfig(t)
-					// The nonexistent binary keeps a bypassed refusal offline: the probe resolves and runs
-					// the default harness on PATH before the counting reader can stop the run.
 					opts.TargetBinary = missingTargetBinary
 					result, err := Continue(context.Background(), opts)
 					if !errors.Is(err, ErrSelectionUnsupported) {
@@ -57,37 +57,18 @@ func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
 					if !strings.Contains(err.Error(), arm.flag) {
 						t.Errorf("the refusal %q does not name %s", err, arm.flag)
 					}
+					if !strings.Contains(err.Error(), ref.Provider) || !strings.Contains(err.Error(), target) {
+						t.Errorf("the refusal for %s→%s does not name the pair: %q", ref.Provider, target, err)
+					}
+					if !strings.Contains(err.Error(), "reference pair") || !strings.Contains(err.Error(), "0018") {
+						t.Errorf("the refusal for %s→%s does not name the reference pair and where the other "+
+							"routes arrive: %q", ref.Provider, target, err)
+					}
 					if reads.calls != 0 {
 						t.Errorf("the refused run read the source %d time(s)", reads.calls)
 					}
 					if result.Conversion.State != "" {
 						t.Errorf("the refused run reported a conversion: %+v", result.Conversion)
-					}
-					referencePair := ref.Provider == claudeCodeProvider && target == TargetCodex
-					if referencePair {
-						if !strings.Contains(err.Error(), "0009d") || !strings.Contains(err.Error(), "reference pair") {
-							t.Errorf("the reference pair's refusal does not name the reference pair and "+
-								"0009d: %q", err)
-						}
-						if !strings.Contains(err.Error(), ") itself included") {
-							t.Errorf("the reference pair's refusal is not the reference-specific diagnostic "+
-								"(the marker `) itself included` is absent): %q", err)
-						}
-						if strings.Contains(err.Error(), "(this run reads ") {
-							t.Errorf("the reference pair's refusal answered with the generic diagnostic: %q", err)
-						}
-					} else {
-						if !strings.Contains(err.Error(), ref.Provider) {
-							t.Errorf("the refusal for %s→%s does not name the source it read: %q", ref.Provider, target, err)
-						}
-						if !strings.Contains(err.Error(), "(this run reads ") {
-							t.Errorf("the refusal for %s→%s is not the generic diagnostic (the marker `(this "+
-								"run reads ` is absent): %q", ref.Provider, target, err)
-						}
-						if strings.Contains(err.Error(), ") itself included") {
-							t.Errorf("the refusal for %s→%s answered with the reference-specific diagnostic: %q",
-								ref.Provider, target, err)
-						}
 					}
 				})
 			}
@@ -95,10 +76,152 @@ func TestTheEngineRefusesSelectionRequestsBeforeAnythingIsRead(t *testing.T) {
 	}
 }
 
-// TestTheRouteTablePinsTheReferencePair designates the reference pair once, where the refusals read it:
-// the Codex route carries the Claude source label as its reference, every other route carries none. A
-// test that read only the diagnostics' shared wording stayed green when this designation was cleared or
-// moved; this one turns red on either.
+// TestTheEngineAnswersABadSelectionOnTheReferencePairBeforeAnythingIsRead pins the reference pair's
+// own request checks: a strict flag without a specification, an empty specification and a malformed one
+// are all refused by name with ErrBadSelection, and none of them opens the source.
+func TestTheEngineAnswersABadSelectionOnTheReferencePairBeforeAnythingIsRead(t *testing.T) {
+	strict, empty, strictFalse := true, "", false
+	arms := []struct {
+		name string
+		opts ContinueOptions
+		want []string
+	}{
+		{
+			name: "strict-without-select",
+			opts: ContinueOptions{StrictSelection: &strict},
+			want: []string{"--strict-selection", "--select"},
+		},
+		{
+			name: "strict-false-without-select",
+			opts: ContinueOptions{StrictSelection: &strictFalse},
+			want: []string{"--strict-selection", "--select"},
+		},
+		{
+			name: "empty",
+			opts: ContinueOptions{Selection: &empty},
+			want: []string{"--select", "empty specification"},
+		},
+		{
+			name: "malformed",
+			opts: func() ContinueOptions {
+				bad := "3-1"
+				return ContinueOptions{Selection: &bad}
+			}(),
+			want: []string{"backwards"},
+		},
+		{
+			name: "non-numeric",
+			opts: func() ContinueOptions {
+				bad := "first"
+				return ContinueOptions{Selection: &bad}
+			}(),
+			want: []string{"not an ordinal value"},
+		},
+	}
+	for _, arm := range arms {
+		t.Run(arm.name, func(t *testing.T) {
+			reads := &countingCoreReads{}
+			opts := arm.opts
+			opts.Ref, opts.Target = claudeFixtureRef, TargetCodex
+			opts.Reader = reads
+			opts.Config = fixtureConfig(t)
+			opts.TargetBinary = missingTargetBinary
+			_, err := Continue(context.Background(), opts)
+			if !errors.Is(err, ErrBadSelection) {
+				t.Fatalf("error = %v, want ErrBadSelection", err)
+			}
+			if !IsSelectionRefusal(err) {
+				t.Errorf("IsSelectionRefusal(%v) = false, want true", err)
+			}
+			for _, want := range arm.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal %q does not name %q", err, want)
+				}
+			}
+			if reads.calls != 0 {
+				t.Errorf("the refused run read the source %d time(s)", reads.calls)
+			}
+		})
+	}
+}
+
+// TestTheEngineAcceptsAValidSelectionOnTheReferencePair is the control: a well-formed selection on the
+// reference pair passes the gate and reaches the read. The counting reader's own failure is what the run
+// then answers, so the assertion is about the gate and nothing else.
+func TestTheEngineAcceptsAValidSelectionOnTheReferencePair(t *testing.T) {
+	spec := "0-"
+	reads := &countingCoreReads{}
+	_, err := Continue(context.Background(), ContinueOptions{
+		Ref:          Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID},
+		Target:       TargetCodex,
+		Selection:    &spec,
+		Reader:       reads,
+		Config:       fixtureConfig(t),
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+	})
+	if err == nil {
+		t.Fatal("the counting reader answered a run and the engine returned no error")
+	}
+	if IsSelectionRefusal(err) {
+		t.Fatalf("a valid reference-pair selection was refused by the gate: %v", err)
+	}
+	if reads.calls != 1 {
+		t.Errorf("the accepted selection read the source %d time(s), want 1", reads.calls)
+	}
+}
+
+// TestSelectionRefusalsPrecedeVerificationOptionErrors pins Q-0009b-06's ordering on the core: the
+// selection request is answered before CheckVerifyOptions, so a missing resume prompt cannot mask a
+// selection this build will not run.
+func TestSelectionRefusalsPrecedeVerificationOptionErrors(t *testing.T) {
+	spec, bad := "0-", "3-1"
+	arms := []struct {
+		name   string
+		opts   ContinueOptions
+		target string
+		want   error
+	}{
+		{
+			name:   "non-reference-pair",
+			opts:   ContinueOptions{Ref: Ref{Provider: claudeCodeProvider, ID: claudeFixtureRef.ID}, Selection: &spec},
+			target: TargetClaude,
+			want:   ErrSelectionUnsupported,
+		},
+		{
+			name:   "malformed-on-reference-pair",
+			opts:   ContinueOptions{Ref: claudeFixtureRef, Selection: &bad},
+			target: TargetCodex,
+			want:   ErrBadSelection,
+		},
+	}
+	for _, arm := range arms {
+		t.Run(arm.name, func(t *testing.T) {
+			reads := &countingCoreReads{}
+			opts := arm.opts
+			opts.Target = arm.target
+			opts.Verify = VerifyResume
+			opts.ResumePrompt = ""
+			opts.Reader = reads
+			opts.Config = fixtureConfig(t)
+			opts.TargetBinary = missingTargetBinary
+			_, err := Continue(context.Background(), opts)
+			if !errors.Is(err, arm.want) {
+				t.Fatalf("error = %v, want %v", err, arm.want)
+			}
+			if strings.Contains(err.Error(), "resume") {
+				t.Errorf("the verification-option error answered before the selection request: %q", err)
+			}
+			if reads.calls != 0 {
+				t.Errorf("the refused run read the source %d time(s)", reads.calls)
+			}
+		})
+	}
+}
+
+// TestTheRouteTablePinsTheReferencePair designates the reference pair once, where the acceptances and
+// refusals read it: the Codex route carries the Claude source label as its reference, every other route
+// carries none, and only the Codex route has a selection lowering.
 func TestTheRouteTablePinsTheReferencePair(t *testing.T) {
 	for _, target := range Targets() {
 		route, err := targetRouteFor(target)
@@ -111,6 +234,12 @@ func TestTheRouteTablePinsTheReferencePair(t *testing.T) {
 		}
 		if route.ReferenceSource != want {
 			t.Errorf("the %s route's reference source = %q, want %q", target, route.ReferenceSource, want)
+		}
+		if target == TargetCodex && route.ConvertSelected == nil {
+			t.Errorf("the Codex route has no selection lowering")
+		}
+		if target != TargetCodex && route.ConvertSelected != nil {
+			t.Errorf("the %s route has a selection lowering before its own increment", target)
 		}
 	}
 }
@@ -131,7 +260,7 @@ func TestTheEngineLeavesARunWithoutFlagsAlone(t *testing.T) {
 		TargetHome:   t.TempDir(),
 		TargetBinary: missingTargetBinary,
 	})
-	if errors.Is(err, ErrSelectionUnsupported) {
+	if errors.Is(err, ErrSelectionUnsupported) || errors.Is(err, ErrBadSelection) {
 		t.Fatalf("a run without selection flags was refused by the selection gate: %v", err)
 	}
 	if reads.calls == 0 {
@@ -148,7 +277,7 @@ func TestTheEngineLeavesARunWithoutFlagsAlone(t *testing.T) {
 		TargetBinary: missingTargetBinary,
 		DryRun:       true,
 	})
-	if errors.Is(err, ErrSelectionUnsupported) {
+	if errors.Is(err, ErrSelectionUnsupported) || errors.Is(err, ErrBadSelection) {
 		t.Fatalf("a run with a typed-nil reader was refused by the selection gate: %v", err)
 	}
 	if err != nil {
@@ -157,5 +286,23 @@ func TestTheEngineLeavesARunWithoutFlagsAlone(t *testing.T) {
 	if result.Conversion.State != ConversionStateConverted {
 		t.Errorf("a run with a typed-nil reader reported conversion state %q, want %q",
 			result.Conversion.State, ConversionStateConverted)
+	}
+}
+
+// TestIsSelectionRefusalClassifiesOnlyRequestErrors pins the CLI's exit-code class: only a pair-gate or
+// grammar request refusal is a usage error; the read-dependent refusals (strict split, result order,
+// uncharacterized read, unrepresentable record) are failed conversions.
+func TestIsSelectionRefusalClassifiesOnlyRequestErrors(t *testing.T) {
+	for _, err := range []error{ErrSelectionUnsupported, ErrBadSelection} {
+		if !IsSelectionRefusal(err) {
+			t.Errorf("IsSelectionRefusal(%v) = false, want true", err)
+		}
+	}
+	for _, err := range []error{
+		ErrSelectionSourceUnsupported, ErrStrictSelection, ErrUnrepresentableOrder, ErrUnrepresentableSelection,
+	} {
+		if IsSelectionRefusal(err) {
+			t.Errorf("IsSelectionRefusal(%v) = true, want false (a read-dependent refusal)", err)
+		}
 	}
 }

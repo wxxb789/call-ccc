@@ -2,7 +2,7 @@
 
 Increment branch `feat/0009c-selection-closure` at base `0e32b01a5dbabbc8d1041c5d78297f6b77f50363`; the
 increment is **uncommitted** by instruction (the operator does the mechanical git work). Contract:
-[`docs/goals/0009c-selection-closure.md`](../goals/0009c-selection-closure.md); plan:
+[`docs/goals/archive/0009c-selection-closure.md`](../goals/archive/0009c-selection-closure.md); plan:
 [`docs/plans/0009c-selection-closure.md`](../plans/0009c-selection-closure.md) (its "where the
 implementation departed" section records the choices the accepted plan left open); citations:
 [`0009c-citations.tsv`](0009c-citations.tsv). Host `linux x64`, Go `1.27.4` (the gate's own line names it),
