@@ -66,10 +66,10 @@ scripts/            harness entry points (gate, knobs, carry importer, parity, c
                     codex-native-check, codex-selected-native-check (0009d's selected arm),
                     claude-native-check (whose --selection arm is 0021's), pi-native-check
                     (whose --selection arm is 0018's),
-                    omp-native-check (whose --selection arm is 0019's) and opencode-native-check
+                    omp-native-check (whose --selection arm is 0019's), opencode-native-check
                     (whose two directions are 0007's claude-to-opencode and 0008's opencode-to-codex,
-                    and whose --selection arm is 0020's): the native verifications, deliberately not
-                    gate steps)
+                    and whose --selection arm is 0020's) and dsh-native-check (goal 0014's ACP load
+                    and fresh-turn arm): the native verifications, deliberately not gate steps)
 ```
 
 Inherited AgentsView packages keep their upstream paths and stay where upstream put them. The carry is

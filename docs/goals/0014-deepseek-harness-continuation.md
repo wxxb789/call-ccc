@@ -1,6 +1,6 @@
 # 0014 — Continue conversations into and out of DeepSeek Harness
 
-**Status:** Ready  
+**Status:** **Implemented on `wxxb789/call-ccc-0014`; awaiting operator acceptance.**  
 **Prerequisite:** [0002 — Continue a Claude Code session in Codex](archive/0002-claude-to-codex-continuation.md). Independent of 0003–0013 and 0015–0017.
 
 ## Intended advance

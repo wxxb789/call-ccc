@@ -1,0 +1,27 @@
+# 0014's acceptance surface: one row per obligation a gate-runnable Go test discharges.
+# rule_id	test	package	artifact
+# A: source direction through the inherited reader; B: target writer; C: install/structure; D: native
+# protocol arms; E: runtime/version discipline. The native arms themselves (scripts/dsh-native-check.py,
+# the DSH -> Codex Codex-app-server load) are verification scripts, not gate steps, so they have no row
+# here; their evidence is docs/evidence/0014-deepseek-harness-continuation.md §3-§5.
+rule_id	test	package	artifact
+A1	TestDSHFixturesReadThroughTheInheritedProvider	./internal/ccc	§1 source read: identity, cwd, dialogue, model, call and result
+A2	TestDSHConversationConvertsToANativeCodexSession	./internal/ccc	§1 source direction: DSH -> Codex install + inherited Codex read-back
+B1	TestDSHSessionWritesTheGenerationZeroLog	./internal/ccc	§1 writer: generation-0 header, path, contiguous seqs, surface metadata, balanced envelope
+B2	TestDSHSessionCarriesDialogueAndToolPairsInOneStep	./internal/ccc	§1 writer: dialogue and call/result pairing in one step
+B3	TestDSHSessionRefusesASourceWithoutAWorkingDirectory	./internal/ccc	§1 writer refusal: no recorded cwd
+B4	TestDSHSessionDoesNotRevivePreCompactionHistory	./internal/ccc	§1 writer: boundary and pre-history omitted and counted
+B5	TestDSHSessionOmitsACallWithNoWritableResult	./internal/ccc	§1 writer: call with no writable result omitted, never left dangling
+C1	TestDSHStructureReadBackVerifiesTheInstalledLog	./internal/ccc	§1 structure: installed log read through the inherited DSH reader; a tampered document refuses
+C2	TestDSHInstallNeverReplacesASession	./internal/ccc	§1 install: exclusive, non-destructive
+C3	TestDSHProjectDirMatchesTheHarnessSpelling	./internal/ccc	§1 path: project key and id-segment spelling
+D1	TestDSHACPClientFramesRequestsAndCollectsNotifications	./internal/ccc	§1 protocol client: framing, notifications, assistant text
+D2	TestVerifyDSHLoadResolvesTheInstalledSessionAndItsControl	./internal/ccc	§1 load arm: scratch copy, model env removed, unknown-id control, installed bytes untouched
+D3	TestVerifyDSHLoadRefusesAControlThatResumes	./internal/ccc	§1 load arm: a control that resumes refuses the verdict
+D4	TestVerifyDSHResumeRunsOneTurnAndReportsItsGrowth	./internal/ccc	§1 resume arm: stop reason, turn output, session growth
+D5	TestVerifyDSHResumeNeedsAPromptAndAFailedTurnDoesNotVerify	./internal/ccc	§1 resume refusals: no prompt, failed turn
+E1	TestDSHGenerationFourSourceDoesNotChangeTheWrittenGeneration	./internal/ccc	§1 family discipline: generation-4 read, generation-0 write
+E2	TestDSHVersionPattern	./internal/ccc	§1 probe reads the release line
+E3	TestProbeDSHBinaryReportsAMissingBinary	./internal/ccc	§1 missing harness is an answer, not an error
+E4	TestDSHLoadEnvironmentRemovesEveryModelPath	./internal/ccc	§1 load environment removes model-reaching names
+E5	TestTrimWindowsVerbatimPath	./internal/ccc	§1 Codex loader path identity across the \\?\ spelling

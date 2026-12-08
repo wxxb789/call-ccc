@@ -121,7 +121,10 @@ secret corpora). Reports the exact scope and file count.
   `scripts/opencode-native-check.py --selection` (goal 0020's selected OpenCode arm), and
   `scripts/claude-native-check.py --selection` (goal 0021's selected Claude Code arm, whose markers are
   read from the installed transcript's own decoded records and whose conversion and `ccc inspect` read
-  isolate `AGENTSVIEW_DATA_DIR` to the run's scratch tree). The Pi/OMP/OpenCode selected arms read
+  isolate `AGENTSVIEW_DATA_DIR` to the run's scratch tree), and `scripts/dsh-native-check.py` (goal
+  0014's DeepSeek Harness load and fresh-turn arm, which drives the harness's own ACP profile —
+  `session/resume`, then `session/prompt` — with telemetry off and an isolated `DSH_HOME`). The
+  Pi/OMP/OpenCode selected arms read
   their marker expectations from the harness's own loader answer (`get_messages`, or OpenCode's
   `session export`) through `scripts/native_check_common.py`, and every selected arm reads the report
   through the shared `check_selection_report`. These are target-side native verification harnesses

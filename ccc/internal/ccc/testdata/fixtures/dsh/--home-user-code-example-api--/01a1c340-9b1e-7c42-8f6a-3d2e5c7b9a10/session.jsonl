@@ -1,0 +1,13 @@
+{"createdAt":1794938100000,"cwd":"/home/user/code/example-api","delegationDepth":0,"id":"01a1c340-9b1e-7c42-8f6a-3d2e5c7b9a10","type":"session","version":0}
+{"data":{"turn":1},"seq":0,"time":1794938100010,"type":"turn/start"}
+{"data":{"step":1,"turn":1},"seq":1,"time":1794938100011,"type":"step/start"}
+{"data":{"content":[{"text":"Summarize the retry policy in internal/retry/policy.go.","type":"text"}],"id":"u1","role":"user","source":{"kind":"user"}},"seq":2,"surfaceOp":"append","time":1794938100012,"type":"user/message"}
+{"data":{"message":{"content":[{"text":"I will read the retry policy first.","type":"text"}],"id":"a1","role":"assistant","source":{"kind":"model","model":"example-model-2","provider":"example-proxy"}},"step":1,"turn":1},"seq":3,"surfaceOp":"append","time":1794938100020,"type":"assistant/message"}
+{"data":{"step":1,"turn":1},"seq":4,"time":1794938100021,"type":"step/end"}
+{"data":{"step":2,"turn":1},"seq":5,"time":1794938100022,"type":"step/start"}
+{"data":{"message":{"content":[{"arguments":"{\"file_path\":\"/home/user/code/example-api/internal/retry/policy.go\"}","id":"call-1","name":"read","type":"tool-call"}],"id":"a2","role":"assistant","source":{"kind":"model","model":"example-model-2","provider":"example-proxy"}},"step":2,"turn":1},"seq":6,"surfaceOp":"append","time":1794938100023,"type":"assistant/message"}
+{"data":{"arguments":"{\"file_path\":\"/home/user/code/example-api/internal/retry/policy.go\"}","callId":"call-1","name":"read","step":2,"turn":1},"seq":7,"time":1794938100024,"type":"tool/call"}
+{"data":{"message":{"content":[{"content":[{"text":"package retry\n\nconst MaxAttempts = 4\n","type":"text"}],"toolCallId":"call-1","type":"tool-result"}],"id":"tr1","role":"user","source":{"callId":"call-1","kind":"tool"}},"step":2,"turn":1},"seq":8,"surfaceOp":"append","time":1794938100025,"type":"tool/result"}
+{"data":{"message":{"content":[{"text":"The attempt limit is four.","type":"text"}],"id":"a3","role":"assistant","source":{"kind":"model","model":"example-model-2","provider":"example-proxy"}},"step":2,"turn":1},"seq":9,"surfaceOp":"append","time":1794938100030,"type":"assistant/message"}
+{"data":{"step":2,"turn":1},"seq":10,"time":1794938100031,"type":"step/end"}
+{"data":{"reason":{"kind":"completed"},"turn":1},"seq":11,"time":1794938100032,"type":"turn/end"}

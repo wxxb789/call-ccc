@@ -49,6 +49,11 @@ var (
 	// the rewritable title slot line, the harness's `custom` notices, and the `runtime` metadata every
 	// entry it writes carries. Its own fact is the retry cap, the same one the Pi fixture records.
 	ompFixtureRef = Ref{Provider: "omp", ID: "01a1c338-9e4f-7c21-8f3d-2b6a05e1d7a4"}
+
+	// The DeepSeek Harness fixtures: a version-0 log and a version-4 log, read through the inherited
+	// reader by their own ids.
+	dshFixtureRef   = Ref{Provider: "deepseek-harness", ID: "01a1c340-9b1e-7c42-8f6a-3d2e5c7b9a10"}
+	dshV4FixtureRef = Ref{Provider: "deepseek-harness", ID: "watch-id"}
 	// ompHistoryFixtureRef is the second OMP session: a compaction boundary whose summary stands in for the
 	// turns before it, a branch the conversation left -- and, on the leaf path, the harness's own
 	// `custom` notice, a record kind the read does not carry and the harness's own documentation places
@@ -139,10 +144,11 @@ func fixtureConfig(t *testing.T) config.Config {
 	cfg.DataDir = dir
 	cfg.DBPath = filepath.Join(dir, "sessions.db")
 	cfg.AgentDirs = map[parser.AgentType][]string{
-		parser.AgentClaude: {filepath.Join(root, "claude")},
-		parser.AgentCodex:  {filepath.Join(root, "codex")},
-		parser.AgentPi:     {filepath.Join(root, "pi")},
-		parser.AgentOMP:    {filepath.Join(root, "omp")},
+		parser.AgentClaude:          {filepath.Join(root, "claude")},
+		parser.AgentCodex:           {filepath.Join(root, "codex")},
+		parser.AgentPi:              {filepath.Join(root, "pi")},
+		parser.AgentOMP:             {filepath.Join(root, "omp")},
+		parser.AgentDeepSeekHarness: {filepath.Join(root, "dsh")},
 	}
 	cfg.DisabledAgents = nil
 	return cfg

@@ -29,7 +29,7 @@ import (
 const usage = `ccc — continue one agent session in another, through AgentsView's own reader
 
 usage:
-  ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode [options]
+  ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode|dsh [options]
   ccc inspect <provider>:<session-id-or-path> [--json] [--data-dir DIR]
   ccc help
 
@@ -58,11 +58,14 @@ usage:
       ccc continue claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 --to omp     # Claude Code → Oh My Pi
       ccc continue claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 --to opencode # Claude Code → OpenCode
       ccc continue opencode:ses_5f2a1c47d9e34b6a8f0c1d2e3b4a5c6d --to codex # OpenCode → Codex (its store)
+      ccc continue deepseek-harness:01a1c340-9b1e-7c42-8f6a-3d2e5c7b9a10 --to codex # DeepSeek Harness → Codex
+      ccc continue claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 --to dsh  # Claude Code → DeepSeek Harness
   and the result says which command resumes it (for Codex: CODEX_HOME=<dir> codex resume <session-id>;
   for Claude Code: cd <dir> && CLAUDE_CONFIG_DIR=<dir> claude --resume <session-id>; for Pi:
   cd <dir> && PI_CODING_AGENT_DIR=<dir> pi --session <session-id>; for Oh My Pi:
   cd <dir> && PI_CODING_AGENT_DIR=<dir> omp --resume <session-id>; for OpenCode:
-  cd <dir> && XDG_DATA_HOME=<data root> opencode run --standalone --session <session-id> — Claude Code
+  cd <dir> && XDG_DATA_HOME=<data root> opencode run --standalone --session <session-id>; for DeepSeek
+  Harness: cd <dir> && DSH_HOME=<dir> dsh --profile acp — Claude Code
   and Pi find a session through the directory they are run from, while Oh My Pi resolves an id from any
   directory and refuses one whose recorded directory it cannot find, and OpenCode resolves an id from
   any directory but refuses one whose recorded directory it cannot find), naming the data directory the
@@ -71,7 +74,9 @@ usage:
   need not define. An Oh My Pi command names neither either, for the same reason -- but the session it
   was installed as records the *target home's* own model, asked of that harness, because its loader
   restores a session's model when it opens one and refuses a session recording a model the home cannot
-  resolve.
+  resolve. DeepSeek Harness has no resume flag in the profiles it ships: its native resume is the ACP
+  interface its printed command starts (session/resume, then session/prompt), and the report's format
+  limits say so.
 
   A conversion is a snapshot of the source at one moment: it reads the source as it is and writes a new
   session, so converting the same source again after it has grown writes another new session -- never a
@@ -92,7 +97,7 @@ usage:
   only.
 
 continuation options:
-  --to NAME          target harness to write (codex, claude, pi, omp, opencode)
+  --to NAME          target harness to write (codex, claude, pi, omp, opencode, dsh)
   --json             write the result as one JSON object on stdout (diagnostics stay on stderr)
   --dry-run          convert and verify without writing anything into the target's data directory
   --select SPEC      carry only the records an ordinal specification names (claude:… --to codex,
@@ -110,9 +115,10 @@ continuation options:
   --target-home DIR  that harness's data directory (codex: $CODEX_HOME, else ~/.codex; claude:
                      $CLAUDE_CONFIG_DIR, else ~/.claude; pi: $PI_CODING_AGENT_DIR, else ~/.pi/agent;
                      omp: $PI_CODING_AGENT_DIR, else ~/.omp/agent; opencode: $XDG_DATA_HOME/opencode,
-                     else ~/.local/share/opencode), and a directory whose base name is not opencode is
+                     else ~/.local/share/opencode; dsh: $DSH_HOME, else ~/.dsh), and a directory whose
+                     base name is not opencode is
                      read as the XDG data root whose opencode directory holds the harness's sessions
-  --target-binary P  that harness's executable (default: codex, claude, pi, omp or opencode, on PATH). The Claude Code
+  --target-binary P  that harness's executable (default: codex, claude, pi, omp, opencode or dsh, on PATH). The Claude Code
                      resume commands name the path the probe found for it -- the program this run asked
                      and verified -- else the spelling given here, where a spelling that names a path is
                      resolved against this directory, because that invocation runs from the session's
@@ -123,7 +129,8 @@ continuation options:
                      so a bare name is the caller's own PATH lookup. An OpenCode command names the path
                      the probe found too, for the same reason as Pi's and Oh My Pi's -- and because that
                      target's installation is the harness's own importer, so the run cannot report an
-                     installation without the program itself.
+                     installation without the program itself. A DeepSeek Harness command names the
+                     probed path too: it starts that program in the session's own working directory.
   --data-dir DIR     read the AgentsView archive in DIR (%s/sessions.db) when the source file itself
                      cannot answer the reference
   --verify LEVEL     none, load (default) or resume: load asks the target harness's own loader to
@@ -133,7 +140,9 @@ continuation options:
                      state and messages, plus an unknown-id control; Oh My Pi: the harness in its own
                      RPC mode with --resume, asked for the session state and messages, plus an
                      unknown-id control; OpenCode: its own reader, the 'session export' command, with a
-                     scratch configuration and no model turn, plus an unknown-id control); resume runs
+                     scratch configuration and no model turn, plus an unknown-id control; DeepSeek
+                     Harness: its ACP profile's session/resume request against a throw-away copy, with
+                     no model variables in its environment and an unknown-id control); resume runs
                      one real turn in it and needs --resume-prompt
   --resume-prompt T  the turn --verify resume runs; call/ccc never writes a prompt of its own into a
                      session
@@ -451,7 +460,7 @@ func writeHuman(out io.Writer, inspection ccc.Inspection) {
 
 // continueUsage is the usage `ccc continue` prints for `-h`, for a usage error and for a missing
 // operand.
-const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode [--json] [--dry-run]\n" +
+const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode|dsh [--json] [--dry-run]\n" +
 	"                         [--select SPEC] [--strict-selection]\n" +
 	"                         [--target-home DIR] [--target-binary PATH] [--data-dir DIR]\n" +
 	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n" +
@@ -467,7 +476,7 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("continue", flag.ContinueOnError)
 	asJSON := flags.Bool("json", false, "write the result as JSON")
 	dryRun := flags.Bool("dry-run", false, "convert without installing")
-	target := flags.String("to", "", "target harness to write")
+	target := flags.String("to", "", "target harness to write (codex, claude, pi, omp, opencode, dsh)")
 	selectFlag := flags.String("select", "", "ordinal regions a selection will name (claude → codex/pi/omp/opencode, codex → claude)")
 	strictSelection := flags.Bool("strict-selection", false, "the strict arm of a selection")
 	targetHome := flags.String("target-home", "", "the target harness's data directory")
