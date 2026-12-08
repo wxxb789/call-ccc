@@ -31,9 +31,17 @@ is marked.
   Codex's own reader refused the omitted field (see §4).
 - **`ccc/cmd/ccc/main.go`** — the process directory as the fallback, the source's registry display name in
   the human block, and the help text's `vscode-copilot` paragraph and example.
-- **`scripts/vscode-copilot-native-check.py`** (new, 430L) — the re-runnable native arm.
-- **`scripts/tests/test_vscode_copilot_native_check.py`** (new, 141L) — the arm's pure readers under
-  `selftest`.
+- **`ccc/internal/ccc/readeroracle/`** (new, 55L + 228L) — the native arm's expectation oracle: a command
+  that prints the inherited reader's own `Conversation` for one source session as JSON, plus the Go cases
+  that pin its answer for the committed fixture and for the three shapes the arm must not decide for
+  itself (a hidden invocation no visible invocation shares an id with, duplicate visible invocations
+  sharing one nonempty `toolCallId`, and a response split into text parts).
+- **`scripts/vscode-copilot-native-check.py`** (new, 474L) — the re-runnable native arm; every source
+  expectation is the answer `readeroracle` printed for the copied session, so the harness decodes no
+  editor format of its own.
+- **`scripts/tests/test_vscode_copilot_native_check.py`** (new, 228L) — the arm's pure readers under
+  `selftest`: the derivation from the reader's answer, the report's loss rows, the installed records, and
+  the printed invocation's shell reading.
 - **`ccc/internal/ccc/{codex_target,codex_selection,continue,continue_growth,fixtures}_test.go`** — the
   writer's cwd and repeated-id cases, plus the existing hand-built Codex inputs that recorded no cwd now
   carry one (the writer refuses a document it cannot express); **`codex_verify_test.go`** pins the
@@ -47,28 +55,29 @@ No carried AgentsView file changed: the read is the inherited provider's (`parit
 
 ## 2. Offline checks — the full local gate
 
-Quoted from a run of this increment's final tree (the Stage 4b review fixes re-ran the gate after their
-edits; the earlier stages' runs printed the same verdicts):
+Quoted from a run of this increment's final tree (Stage 5b added the expectation oracle and re-ran the
+gate after its edits; the earlier stages' runs printed the same verdicts):
 
 ```
 gate: <repo>
 gate: go=<go tool> module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3671 file(s) gofmt-clean
+  PASS     gofmt       3673 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
-  PASS     test        3 package(s) ok (in ccc)
+  PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at <upstream cache> is not a clean checkout of the pin, and this run does not delete a directory it did not create: <upstream cache> is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove <upstream cache> (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
-  PASS     selftest    Ran 573 tests in 79.017s (rc=0)
+  PASS     selftest    Ran 579 tests in 78.577s (rc=0)
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     secrets     no leaks found in 304 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     secrets     no leaks found in 306 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
 The two steps this record does not quote (`parity`, `citations`) both printed `PASS`. The citations run
-verified every row of every manifest, `docs/evidence/0016-citations.tsv` included (10 row(s)); its line is
-omitted here because the gate renders that detail as one elided line and this record does not restate a
-cut it cannot reproduce. `portability` is the optional, networked step: it did not run because the cached
-upstream checkout is at another revision, and this run does not delete a directory it did not create.
+verified every row of every manifest, `docs/evidence/0016-citations.tsv` included (15 row(s)); its line is
+one long summary of every manifest, so this record states the row count instead of restating it. The
+parity line's detail is a tail the gate itself elides (`… |`), which this record does not reproduce.
+`portability` is the optional, networked step: it did not run because the cached upstream checkout is at
+another revision, and this run does not delete a directory it did not create.
 `git ls-files --eol` over `ccc/`, `scripts/` and `docs/` answers `i/lf` for every new or modified text
 file; the only non-`i/lf` entries are the two committed *unterminated* growth fragments, which do not end
 in a line feed by design.
@@ -99,7 +108,11 @@ vscode-copilot:aa11bb22-cc33-4dd4-ee55-ff6677889900
 - **Hidden invocations.** Each of the two tool-bearing requests persists *two* `toolInvocationSerialized`
   items under one `toolCallId` (a hidden placeholder, then the visible invocation the editor rendered).
   The read answers one call per record — the visible one — so the conversion never writes the
-  intermediate duplicate (§4).
+  intermediate duplicate (§4). `TestReaderOracleAnswersTheCommittedFixture` pins that answer, and the
+  oracle's shape cases pin the other two: a hidden invocation that no visible invocation shares an id
+  with is kept, and two visible invocations sharing one nonempty `toolCallId` are deduplicated to the
+  first (`TestReaderOracleKeepsAHiddenInvocationWithNoVisibleSibling`,
+  `TestReaderOracleDeduplicatesVisibleInvocationsSharingAnID`).
 - **Growing responses.** The same document as a JSONL operation log (kind 0 snapshot, kind 1 set, kind 2
   pushes, the first request's response array grown in two pushes) is read through the same provider and
   answers the same conversation record for record
@@ -152,8 +165,8 @@ vscode-copilot:aa11bb22-cc33-4dd4-ee55-ff6677889900
   written in the read's order under the source's id (`repeated_tool_ids`, carried-with-caveat); no call is
   merged and no id is rewritten. Measured: Codex loads and resumes a rollout holding two calls with one
   id. `TestCodexRolloutKeepsRepeatedToolIDsApart` pins it.
-- **Evidence in the installed file.** The conversion's items were checked against the *fixture's own
-  bytes* and the *installed file's own records* rather than against its report
+- **Evidence in the installed file.** The conversion's items were checked against the *inherited
+  reader's answer for the fixture* and the *installed file's own records* rather than against its report
   (`TestVSCodeCopilotSourceContinuesIntoCodexWithItsOwnEvidence`): three prompts, the plain answer, and
   both calls with the document's own `toolCallId` and commands.
 - **Source intact.** The read's boundary is the document's own sha256 (2656 bytes, taken before and after
@@ -163,37 +176,40 @@ vscode-copilot:aa11bb22-cc33-4dd4-ee55-ff6677889900
 ## 5. Codex loads the installed session and continues from it
 
 `python scripts/vscode-copilot-native-check.py --codex <codex.exe> --resume-prompt '…'` copied the
-fixture into a throw-away editor storage root, converted it into a throw-away `CODEX_HOME` seeded with
-the host's non-credential model settings, read it back, and drove Codex's own app server. Every check
-passed. The quote below carries the scratch directory, the repository and the Codex path as
-`<scratch>`/`<repo>`/`<codex.exe>`, and two long details (the loss rows, and the installed file's own
-texts and calls) are cut at the check's names; the report's `conversion.losses[]` and the installed file
-carry them whole:
+fixture into a throw-away editor storage root, asked `internal/ccc/readeroracle` what the inherited
+reader answers for that copy, converted it into a throw-away `CODEX_HOME` seeded with the host's
+non-credential model settings, read it back, and drove Codex's own app server. Every check passed; every
+expectation the conversion was judged against is the reader's own answer, and nothing in the harness
+decoded the editor's document. The quote below carries the scratch directory, the repository and the
+Codex path as `<scratch>`/`<repo>`/`<codex.exe>`, and two long details (the loss rows, and the installed
+file's own texts and calls) are cut at the check's names; the report's `conversion.losses[]` and the
+installed file carry them whole:
 
 ```
-PASS: ccc builds
+PASS: ccc and its inherited reader's oracle build
+PASS: the inherited reader answers the copied source session — exit 0, 3 prompt(s), 2 call(s), 2 record(s) with calls
 PASS: the source is the editor's own chat session, read by its inherited provider — provider=vscode-copilot agent=VSCode Copilot counts={"messages": 6, "user_messages": 3, "assistant_messages": 3, "system_messages": 0, "tool_messages": 0, "system_records": 0, "sidechain_messages": 0, "compact_boundaries": 0, "tool_calls": 2, "tool_results": 0}
 PASS: the conversion converts, installs and reads the session back — exit 0, carried={"messages": 4, "user_messages": 3, "assistant_messages": 1, "tool_calls": 2, "tool_results": 0, "compaction_boundaries": 0, "turns": 3, "bytes": 2920}
-PASS: the report prints the command that resumes the installed session — resume: CODEX_HOME='<scratch>\codex-home' '<codex.exe>' resume 01a2563b-2ce7-7242-a5de-f4158f68f358
+PASS: the report prints the command that resumes the installed session — resume: CODEX_HOME='<scratch>\codex-home' '<codex.exe>' resume 01a25662-d39a-781b-911c-2f5e20f77557
 PASS: the source's own losses are counted, not presented as carried
-PASS: the installed rollout is one JSON object per line — rollout-2026-05-08T09-13-20-01a2563b-2ce7-7242-a5de-f4158f68f358.jsonl: 3759 bytes, 15 record(s)
-PASS: the installed session records a working directory the source never had — the source document records no cwd; the file records '<repo>'
-PASS: the installed file holds the source's prompts, its plain answer and both calls
+PASS: the installed rollout is one JSON object per line — rollout-2026-05-08T09-13-20-01a25662-d39a-781b-911c-2f5e20f77557.jsonl: 3759 bytes, 15 record(s)
+PASS: the installed session records a working directory the source never had — the read records no source cwd; the file records '<repo>'
+PASS: the installed file holds the read's prompts, its plain answers and its calls
 PASS: the inherited reader reads the installed file back as what was written
-PASS: the target harness's own loader opens the installed session — thread/resume -> 01a2563b-2ce7-7242-a5de-f4158f68f358 cwd=<repo>
+PASS: the target harness's own loader opens the installed session — thread/resume -> 01a25662-d39a-781b-911c-2f5e20f77557 cwd=<repo>
 PASS: the harness's own view holds the conversation the source recorded — 4 item(s): ["agentMessage", "userMessage"]
-PASS: a real turn continues from the installed session — exit 0, session 3759 -> 118941 bytes
+PASS: a real turn continues from the installed session — exit 0, session 3759 -> 123096 bytes
 PASS: this build writes no VS Code chat session back into the editor — exit 2: ccc: this build writes codex, claude, pi, omp, opencode, dsh, not "vscode-copilot"
 PASS: the editor's chat session and its workspace manifest did not move — 2 file(s) under the copied editor storage, unchanged by digest
 PASS: the committed fixture did not move — 2 file(s) under ccc\internal\ccc\testdata\fixtures\vscode-copilot
 
-15 check(s) passed, 0 failed, 0 skipped
+16 check(s) passed, 0 failed, 0 skipped
 ```
 
 The loaded session's own view, as the harness answered `thread/read`:
 
 ```
-thread 01a2563b-2ce7-7242-a5de-f4158f68f358 provider=custom cwd=<repo>
+thread 01a25662-d39a-781b-911c-2f5e20f77557 provider=custom cwd=<repo>
   turn rollout-2
     userMessage: Which file holds the retry cap, and what is the cap?
   turn rollout-5
@@ -207,11 +223,11 @@ The fresh turn, quoted from the run's own output:
 
 ```
 the turn's own output (the target's answer, as the harness printed it):
-    The earlier lookup pointed to `internal/retry/config.go`, and my earlier answer gave a limit of **four attempts**. The workspace search was blocked, so both details remain unverified.
+    I previously said **four attempts**, but that was unverified. The earlier lookup for `internal/retry/config.go` didn’t complete, and the workspace blocked the follow-up search, so I can’t confirm either the file or the attempt limit.
 ```
 
-What that answers: the resumed session continued from the *converted* history (it refers to "my earlier
-answer" and to the converted assistant record's claim of four attempts); the blocked workspace search is
+What that answers: the resumed session continued from the *converted* history (it refers to its earlier
+answer of four attempts, which is the converted assistant record's claim); the blocked workspace search is
 its own new turn's read-only sandbox, not a missing part of the source.
 
 ## 6. The CLI surface
@@ -267,6 +283,11 @@ arm's own check).
 - **Counted, not guessed:** two assistant answers travel as tool evidence only (`unresolved_dialogue`),
   because the reader builds their `Content` from the call's rendering; the conversion says so rather than
   writing that rendering as the model's words.
+- **The expectation oracle is a reader, not a second parser.** `internal/ccc/readeroracle` prints
+  `internal/ccc`'s `SourceReader` answer for one reference as JSON; it decodes no format itself, and its
+  answer for the committed fixture and for the three shapes above is pinned by rows E1-E5 (gate-run Go
+  tests). The native arm derives its expectations from that answer alone; its own Python cases under
+  `selftest` cover the derivation and the report readers.
 - **The app server's teardown is bounded (measured).** Codex 0.174.0's app server starts helpers of its
   own that inherit the pipes this build gives it (measured: a `git rev-parse` from its workspace
   detection, left *suspended* when the server died), and `exec.Cmd.Wait` then does not return after the

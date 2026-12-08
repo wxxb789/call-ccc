@@ -55,9 +55,11 @@ only the id cannot say which call it answers.
    dialogue), a temp JSONL op log built from the same document (the growing form), the Codex conversion
    (carried counts, `session_cwd`, `unresolved_dialogue` for the tool-bearing answer, `repeated_tool_ids`,
    the installed file's own records), source immutability, and the Codex writer's cwd cases.
-5. Native arm: `scripts/vscode-copilot-native-check.py` builds `ccc`, copies the fixture into a scratch VS
-   Code root, converts it into a scratch `CODEX_HOME`, reads it back, drives Codex's app server
-   (`thread/resume` + `thread/read`) and, with `--resume-prompt`, runs one real turn.
+5. Native arm: `scripts/vscode-copilot-native-check.py` builds `ccc` and `internal/ccc/readeroracle`, copies
+   the fixture into a scratch VS Code root, takes every source expectation from the inherited reader's own
+   answer for that copy (the oracle decodes no format; it prints `SourceReader`'s conversation), converts
+   it into a scratch `CODEX_HOME`, reads it back, drives Codex's app server (`thread/resume` +
+   `thread/read`) and, with `--resume-prompt`, runs one real turn.
 6. Documents: this plan, the evidence record, the citation manifest, the goal's status row, and the
    binding rule in `docs/runtime-invariants.md`.
 

@@ -52,6 +52,9 @@ internal/ccc/opencodefixture  the store a test builds when it needs one the inhe
                     inside the harness's own SQLite store)
 internal/ccc/oraclegen  the frozen Codex conversion oracle's only producer (goal 0009a/0009f); it
                     writes into an explicit -root and refuses an existing baseline
+internal/ccc/readeroracle  the inherited reader's answer for one source session, printed as JSON for
+                    the native checks; it decodes no format itself and reads through internal/ccc's
+                    SourceReader, so a check's expectation is the reader's and not a second parse
 internal/ccc/testdata/fixtures  committed native-shaped sessions, written by internal/ccc/fixturegen
                     (fixtures/opencode/ holds the harness's own export document for one session, the
                     source direction's fixture: that provider's session is a row in a store only the

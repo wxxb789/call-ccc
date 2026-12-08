@@ -2,10 +2,15 @@
 """Regression tests for the pure readers in ``scripts/vscode-copilot-native-check.py`` (goal 0016).
 
 The native check needs the Codex binary, so the gate never runs it. These cases exercise the half that
-decides what it asserts: the expectations are read out of the committed chat-session document rather than
-out of a conversion's own report, and the report readers only recognise the shapes the route writes. Each
-reading is driven through the shipped file's own bytes, so a check that stops reading its subject fails
-here instead of passing vacuously.
+decides what it asserts: the expectations are the inherited reader's own answer for the source session
+(``ccc/internal/ccc/readeroracle`` prints it), never a second reading of the editor's format in Python.
+The reader's treatment of the three shapes the check must survive -- a hidden invocation with no visible
+sibling, a duplicate visible invocation sharing one nonempty ``toolCallId``, and a response split into
+text parts -- is pinned in Go beside that command
+(``ccc/internal/ccc/readeroracle/main_test.go``, against
+``agentsview/internal/parser/vscode_copilot.go``). The cases here pin that the expectations are derived
+from the answer those shapes produce, and that the report readers only recognise the shapes the route
+writes.
 """
 
 from __future__ import annotations
@@ -18,8 +23,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
-FIXTURE = (ROOT / "ccc" / "internal" / "ccc" / "testdata" / "fixtures" / "vscode-copilot"
-           / "workspaceStorage" / "0a1b2c3d4e5f" / "chatSessions")
 
 
 def load_native_check():
@@ -32,53 +35,137 @@ def load_native_check():
 
 NATIVE_CHECK = load_native_check()
 
+PROMPTS = ["Which file holds the retry cap, and what is the cap?",
+           "And how many attempts does the policy allow?",
+           "Which test covers that cap?"]
+CAP_COMMAND = "grep -n maxBackoffSeconds internal/retry/config.go"
+TESTS_COMMAND = "grep -n maxAttempts internal/retry/policy_test.go"
 
-def fixture_document() -> dict:
-    path = FIXTURE / f"{NATIVE_CHECK.SOURCE_SESSION}.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+
+def call(call_id: str, command: str = "") -> dict:
+    """One tool call as the reader answers it: its id, and the input object it built."""
+    input_json = json.dumps({"command": command}) if command else "{}"
+    return {"tool_use_id": call_id, "name": "copilot_runInTerminal", "input_json": input_json}
 
 
-class FixtureEvidenceCheck(unittest.TestCase):
-    def test_the_expectations_are_the_documents_own_bytes(self) -> None:
-        # The constants the check searches for are the document's own, so a fixture that moves fails the
-        # native check's first reading instead of quietly comparing a conversion with itself.
-        document = fixture_document()
-        self.assertEqual(document["sessionId"], NATIVE_CHECK.SOURCE_SESSION)
-        evidence = NATIVE_CHECK.fixture_evidence(document)
-        self.assertEqual(len(evidence["prompts"]), 3)
-        self.assertEqual(evidence["hidden_invocations"], 2)
+def conversation(messages: list[dict], **source) -> dict:
+    """One reader answer, with the source block the checks read and the fidelity they refuse."""
+    return {"source": {"provider": NATIVE_CHECK.SOURCE_PROVIDER, "cwd": "", **source},
+            "messages": messages, "fidelity": {"malformed_lines": 0}}
+
+
+class ReaderEvidenceCheck(unittest.TestCase):
+    def test_the_reads_answer_supplies_every_expectation(self) -> None:
+        # The committed fixture's answer: three prompts, the second request's plain answer, and the first
+        # and third requests' calls, which share one call id across two records.
+        answer = conversation([
+            {"ordinal": 0, "role": "user", "content": PROMPTS[0]},
+            {"ordinal": 1, "role": "assistant", "content": "[Bash: copilot_runInTerminal]",
+             "tool_calls": [call("toolu_retry_cap", CAP_COMMAND)]},
+            {"ordinal": 2, "role": "user", "content": PROMPTS[1]},
+            {"ordinal": 3, "role": "assistant",
+             "content": "Four attempts, and thirty seconds of backoff between them."},
+            {"ordinal": 4, "role": "user", "content": PROMPTS[2]},
+            {"ordinal": 5, "role": "assistant", "content": "[Bash: copilot_runInTerminal]",
+             "tool_calls": [call("toolu_retry_cap", TESTS_COMMAND)]},
+        ], project="example-api")
+        evidence = NATIVE_CHECK.reader_evidence(answer)
+        self.assertEqual(evidence["prompts"], PROMPTS)
+        self.assertEqual(evidence["answers"],
+                         ["Four attempts, and thirty seconds of backoff between them."])
         self.assertEqual(evidence["call_ids"], ["toolu_retry_cap", "toolu_retry_cap"])
-        self.assertEqual(evidence["commands"],
-                         ["grep -n maxBackoffSeconds internal/retry/config.go",
-                          "grep -n maxAttempts internal/retry/policy_test.go"])
-        self.assertEqual(evidence["answers"], ["Four attempts, and thirty seconds of backoff between them."])
+        self.assertEqual(evidence["commands"], [CAP_COMMAND, TESTS_COMMAND])
+        self.assertEqual(evidence["tool_bearing_messages"], 2)
+        self.assertEqual(evidence["repeated_tool_ids"], 1)
+        self.assertEqual(evidence["malformed_lines"], 0)
         self.assertTrue(evidence["records_no_cwd"],
-                        "the fixture is a chat session: it must not record a working directory")
+                        "the chat-session document records no working directory")
 
-    def test_an_empty_session_answers_no_evidence(self) -> None:
-        # The reading has to have a subject: a document with no requests yields nothing, and the case above
-        # is only meaningful while a real document yields something.
-        evidence = NATIVE_CHECK.fixture_evidence({"version": 3, "sessionId": "x", "requests": []})
+    def test_a_hidden_invocation_with_no_visible_sibling_is_an_expected_call(self) -> None:
+        # The document holds one invocation whose presentation is "hidden" and no visible invocation
+        # under its id. The carried reader keeps it (its hidden-drop test needs a visible sibling), so
+        # the answer holds the call and the check must expect it -- dropping every hidden invocation
+        # would expect no call and judge the conversion against a source it never read.
+        answer = conversation([
+            {"ordinal": 0, "role": "user", "content": "which file?"},
+            {"ordinal": 1, "role": "assistant", "content": "[Bash: copilot_runInTerminal]",
+             "tool_calls": [call("toolu_hidden", "ls")]},
+        ])
+        evidence = NATIVE_CHECK.reader_evidence(answer)
+        self.assertEqual(evidence["call_ids"], ["toolu_hidden"])
+        self.assertEqual(evidence["commands"], ["ls"])
+        self.assertEqual(evidence["tool_bearing_messages"], 1)
+        self.assertEqual(evidence["repeated_tool_ids"], 0)
+
+    def test_a_duplicate_visible_invocation_is_one_call_in_the_read(self) -> None:
+        # The document holds two visible invocations sharing one nonempty toolCallId. The carried reader
+        # deduplicates them by that id and keeps the first, so the answer holds one call; reading the
+        # document here would expect two and make the check disagree with the reader it verifies.
+        answer = conversation([
+            {"ordinal": 0, "role": "user", "content": "which file?"},
+            {"ordinal": 1, "role": "assistant", "content": "[Bash: copilot_runInTerminal]",
+             "tool_calls": [call("toolu_dup", "first")]},
+        ])
+        evidence = NATIVE_CHECK.reader_evidence(answer)
+        self.assertEqual(evidence["call_ids"], ["toolu_dup"])
+        self.assertEqual(evidence["commands"], ["first"])
+        self.assertEqual(evidence["repeated_tool_ids"], 0)
+
+    def test_a_multi_part_plain_response_is_the_whole_answer_in_the_read(self) -> None:
+        # The document's response is several markdown parts; the carried reader joins and trims them, so
+        # the answer is the whole text and an expectation taken from one part alone would assert a
+        # fragment.
+        answer = conversation([
+            {"ordinal": 0, "role": "user", "content": "and then?"},
+            {"ordinal": 1, "role": "assistant",
+             "content": "Four attempts, and thirty seconds between them."},
+        ])
+        self.assertEqual(NATIVE_CHECK.reader_evidence(answer)["answers"],
+                         ["Four attempts, and thirty seconds between them."])
+
+    def test_an_input_object_without_a_command_keeps_the_command_list_aligned(self) -> None:
+        # A call whose reader input records a message rather than a command still occupies its place in
+        # the list: pairing commands with calls by position would otherwise check the wrong argument.
+        answer = conversation([
+            {"ordinal": 0, "role": "user", "content": "which file?"},
+            {"ordinal": 1, "role": "assistant", "content": "[Bash: copilot_runInTerminal]",
+             "tool_calls": [call("toolu_one", CAP_COMMAND),
+                            {"tool_use_id": "toolu_two", "name": "copilot_runInTerminal",
+                             "input_json": json.dumps({"message": "listed the directory"})}]},
+        ])
+        self.assertEqual(NATIVE_CHECK.reader_evidence(answer)["commands"], [CAP_COMMAND, ""])
+
+    def test_a_source_that_records_a_directory_is_not_the_no_cwd_fact(self) -> None:
+        answer = conversation([], cwd="/work/example-api")
+        self.assertFalse(NATIVE_CHECK.reader_evidence(answer)["records_no_cwd"])
+
+    def test_a_read_that_lost_lines_is_not_an_expectation(self) -> None:
+        answer = conversation([])
+        answer["fidelity"]["malformed_lines"] = 2
+        self.assertEqual(NATIVE_CHECK.reader_evidence(answer)["malformed_lines"], 2)
+
+    def test_an_empty_answer_supplies_nothing(self) -> None:
+        # The reading has to have a subject: an answer with no messages yields nothing, and the cases
+        # above are only meaningful while a real answer yields something.
+        evidence = NATIVE_CHECK.reader_evidence({})
         self.assertEqual(evidence["prompts"], [])
-        self.assertEqual(evidence["call_ids"], [])
         self.assertEqual(evidence["answers"], [])
+        self.assertEqual(evidence["call_ids"], [])
+        self.assertEqual(evidence["commands"], [])
+        self.assertEqual(evidence["tool_bearing_messages"], 0)
 
-    def test_a_plain_answer_is_all_of_its_text_parts(self) -> None:
-        # The carried reader joins a response's plain text parts and trims the result, so the expectation
-        # must be the whole answer: taking the last part alone would assert a fragment.
-        document = {"requests": [{"message": {"text": "and then?"}, "response": [
-            {"kind": "", "value": "Four attempts, "},
-            {"kind": "textEditGroup"},
-            {"kind": None, "value": "and thirty seconds between them."},
-        ]}]}
-        evidence = NATIVE_CHECK.fixture_evidence(document)
-        self.assertEqual(evidence["answers"], ["Four attempts, and thirty seconds between them."])
+    def test_an_input_that_is_not_one_json_object_records_no_command(self) -> None:
+        self.assertEqual(NATIVE_CHECK.argument_command("not json"), "")
+        self.assertEqual(NATIVE_CHECK.argument_command("null"), "")
+        self.assertEqual(NATIVE_CHECK.argument_command(json.dumps({"message": "no command"})), "")
 
-    def test_a_response_with_blank_text_parts_answers_nothing(self) -> None:
-        document = {"requests": [{"message": {"text": "and then?"}, "response": [
-            {"kind": "", "value": " "},
-        ]}]}
-        self.assertEqual(NATIVE_CHECK.fixture_evidence(document)["answers"], [])
+
+class FixtureCheck(unittest.TestCase):
+    def test_the_committed_fixture_is_where_the_check_copies_it_from(self) -> None:
+        document, manifest = NATIVE_CHECK.fixture_paths(ROOT)
+        self.assertTrue(document.is_file(), f"{document} is missing")
+        self.assertTrue(manifest.is_file(), f"{manifest} is missing")
+        self.assertEqual(document.stem, NATIVE_CHECK.SOURCE_SESSION)
 
 
 class ReportReaderCheck(unittest.TestCase):

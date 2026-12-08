@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Native verification for the VS Code Copilot → Codex route (goal 0016).
 
-Builds ``ccc``, copies the committed VS Code Copilot fixture into a throw-away editor storage root,
-converts the copy into an isolated ``CODEX_HOME``, reads the installed rollout back through ``ccc inspect``
-and the inherited reader, opens it through Codex's own app server (``thread/resume`` + ``thread/read``),
-optionally runs one real turn, and asserts the source chat session's bytes did not move.
+Builds ``ccc`` and the inherited reader's oracle, copies the committed VS Code Copilot fixture into a
+throw-away editor storage root, asks the inherited reader what the copy holds, converts the copy into an
+isolated ``CODEX_HOME``, reads the installed rollout back through ``ccc inspect`` and the inherited reader,
+opens it through Codex's own app server (``thread/resume`` + ``thread/read``), optionally runs one real
+turn, and asserts the source chat session's bytes did not move.
+
+Every expectation about the source is the reader's own answer for it. This harness decodes no editor
+format: the reader is that format's one owner (agentsview/internal/parser/vscode_copilot.go), so a second
+reading in Python could only disagree with the expectation this check compares against.
 
 Not a gate step: requires the Codex binary and the Go toolchain.
 
@@ -50,6 +55,7 @@ WORKSPACE = "0a1b2c3d4e5f"
 FIXTURE_ROOT = Path("ccc", "internal", "ccc", "testdata", "fixtures")
 GO_TAGS = "fts5"
 BINARY = Path("bin", "ccc-vscode-native-check")
+READER_BINARY = Path("bin", "ccc-vscode-reader-oracle")
 COPY_ROOT = Path("vscode-user")
 
 
@@ -59,45 +65,60 @@ def fixture_paths(repo: Path) -> tuple[Path, Path]:
     return root / "chatSessions" / f"{SOURCE_SESSION}.json", root / "workspace.json"
 
 
-def fixture_evidence(document: dict) -> dict:
-    """What the committed document says, derived from its own bytes rather than from a conversion.
+def argument_command(input_json: str) -> str:
+    """The command the reader's own input object records for a call, or "" when it records none."""
+    try:
+        value = json.loads(input_json)
+    except json.JSONDecodeError:
+        return ""
+    command = value.get("command") if isinstance(value, dict) else None
+    return command if isinstance(command, str) else ""
 
-    Every expectation the checks below assert is read out of the session the editor wrote: the prompts,
-    the plain answer, and each invocation's recorded call id and command. A writer or a report that agreed
-    with itself over a mangled value could not pass them.
+
+def reader_evidence(conversation: dict) -> dict:
+    """The expected facts, as the inherited reader answered them for the source session.
+
+    ``scripts/vscode-copilot-native-check.py`` asks ``internal/ccc/readeroracle`` for the read and then
+    derives what the conversion must carry from this answer alone: the prompts, the plain answers, every
+    call in the read's order with the command the reader itself extracted, how many records carry calls,
+    and how many call ids repeat. A second reading of the editor's document in this language would decide
+    how a hidden invocation and a duplicate visible one are treated, which is exactly the disagreement
+    between this harness and ``agentsview/internal/parser/vscode_copilot.go`` that a native check must not
+    have: the reader owns that answer.
     """
-    prompts, answers, commands, call_ids, hidden = [], [], [], [], 0
-    for request in document.get("requests") or []:
-        text = (request.get("message") or {}).get("text")
-        if isinstance(text, str) and text:
-            prompts.append(text)
-        response = request.get("response") or []
-        texts = [item.get("value") for item in response
-                 if isinstance(item, dict) and item.get("kind") in ("", None)
-                 and isinstance(item.get("value"), str)]
-        invocations = [item for item in response if isinstance(item, dict)
-                       and item.get("kind") == "toolInvocationSerialized"]
-        if invocations:
-            hidden += sum(1 for item in invocations if item.get("presentation") == "hidden")
-            visible = [item for item in invocations if item.get("presentation") != "hidden"]
-            for item in visible:
-                call_ids.append(item.get("toolCallId"))
-                command = ((item.get("toolSpecificData") or {}).get("command"))
-                if isinstance(command, str) and command:
-                    commands.append(command)
-        elif texts:
-            # The carried reader joins every plain text part of a response and trims the result; a fragment
-            # here would let a writer that dropped the rest of the answer pass this check.
-            answer = "".join(texts).strip()
-            if answer:
-                answers.append(answer)
+    source = conversation.get("source") or {}
+    prompts, answers, call_ids, commands = [], [], [], []
+    tool_bearing = 0
+    for message in conversation.get("messages") or []:
+        if not isinstance(message, dict):
+            continue
+        content = str(message.get("content") or "")
+        calls = [call for call in message.get("tool_calls") or [] if isinstance(call, dict)]
+        if message.get("role") == "user" and content:
+            prompts.append(content)
+        elif calls:
+            tool_bearing += 1
+            for call in calls:
+                call_ids.append(str(call.get("tool_use_id") or ""))
+                commands.append(argument_command(str(call.get("input_json") or "")))
+        elif message.get("role") == "assistant" and content:
+            answers.append(content)
+    seen: set[str] = set()
+    repeated = 0
+    for call_id in call_ids:
+        if call_id:
+            repeated += call_id in seen
+            seen.add(call_id)
+    fidelity = conversation.get("fidelity") or {}
     return {
         "prompts": prompts,
         "answers": answers,
         "commands": commands,
         "call_ids": call_ids,
-        "hidden_invocations": hidden,
-        "records_no_cwd": "cwd" not in json.dumps(document),
+        "repeated_tool_ids": repeated,
+        "tool_bearing_messages": tool_bearing,
+        "records_no_cwd": not str(source.get("cwd") or ""),
+        "malformed_lines": int(fidelity.get("malformed_lines") or 0),
     }
 
 
@@ -235,7 +256,6 @@ def main(argv: list[str] | None = None) -> int:
         print("go is not on PATH: this harness builds ccc with the Go toolchain", file=sys.stderr)
         return 2
 
-    evidence = fixture_evidence(json.loads(document.read_text(encoding="utf-8")))
     scratch = Path(tempfile.mkdtemp(prefix="ccc-vscode-copilot-check-"))
     source_root = scratch / COPY_ROOT
     copied = copy_source(document, manifest, source_root)
@@ -244,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     seeded = "" if args.codex_home else seed_home(home, args)
     environment = ccc_environment(scratch, source_root)
     binary = repo / BINARY
+    reader = repo / READER_BINARY
 
     print(f"repo:        {repo}")
     print(f"codex:       {codex}")
@@ -258,8 +279,30 @@ def main(argv: list[str] | None = None) -> int:
     source_before = tree_digest(source_root)
     try:
         build = run([go, "build", f"-tags={GO_TAGS}", "-o", str(binary), "./cmd/ccc"], cwd=repo / "ccc")
-        record("ccc builds", build.returncode == 0, (build.stderr or build.stdout).strip()[-400:])
-        if build.returncode != 0:
+        reader_build = run([go, "build", f"-tags={GO_TAGS}", "-o", str(reader),
+                            "./internal/ccc/readeroracle"], cwd=repo / "ccc")
+        built = build.returncode == 0 and reader_build.returncode == 0
+        record("ccc and its inherited reader's oracle build", built,
+               ((build if build.returncode != 0 else reader_build).stderr or "").strip()[-400:])
+        if not built:
+            return 1
+
+        answered = run([str(reader), "--provider", SOURCE_PROVIDER, "--session", SOURCE_SESSION],
+                       cwd=repo, env=environment)
+        try:
+            conversation = json.loads(answered.stdout)
+        except json.JSONDecodeError:
+            conversation = {}
+        evidence = reader_evidence(conversation)
+        reader_problems = (answered.stderr or "").strip()
+        record("the inherited reader answers the copied source session",
+               answered.returncode == 0
+               and bool(evidence["prompts"]) and bool(evidence["call_ids"])
+               and evidence["malformed_lines"] == 0,
+               f"exit {answered.returncode}, {len(evidence['prompts'])} prompt(s), "
+               f"{len(evidence['call_ids'])} call(s), {evidence['tool_bearing_messages']} "
+               f"record(s) with calls" + (f": {reader_problems[-400:]}" if reader_problems else ""))
+        if not evidence["prompts"] or not evidence["call_ids"]:
             return 1
 
         inspected = run([str(binary), "inspect", f"{SOURCE_PROVIDER}:{SOURCE_SESSION}", "--json",
@@ -309,8 +352,8 @@ def main(argv: list[str] | None = None) -> int:
         record("the source's own losses are counted, not presented as carried",
                all(losses.get(name, {}).get("count") == count for name, count in [
                    ("session_cwd", 1),
-                   ("repeated_tool_ids", len(evidence["call_ids"]) - 1),
-                   ("unresolved_dialogue", len(evidence["call_ids"])),
+                   ("repeated_tool_ids", evidence["repeated_tool_ids"]),
+                   ("unresolved_dialogue", evidence["tool_bearing_messages"]),
                ])
                and losses.get("unresolved_dialogue", {}).get("disposition") == "omitted"
                and losses.get("session_cwd", {}).get("disposition") == "carried-with-caveat"
@@ -328,12 +371,12 @@ def main(argv: list[str] | None = None) -> int:
                f"{installed.name}: {installed.stat().st_size} bytes, {len(records)} record(s)")
         record("the installed session records a working directory the source never had",
                evidence["records_no_cwd"] and cwd == str(repo),
-               f"the source document records no cwd; the file records {cwd!r}")
-        record("the installed file holds the source's prompts, its plain answer and both calls",
+               f"the read records no source cwd; the file records {cwd!r}")
+        record("the installed file holds the read's prompts, its plain answers and its calls",
                all(prompt in texts for prompt in evidence["prompts"])
                and all(answer in texts for answer in evidence["answers"])
                and [call_id for call_id, _ in calls] == evidence["call_ids"]
-               and all(command in arguments for command, (_, arguments)
+               and all((not command) or command in arguments for command, (_, arguments)
                        in zip(evidence["commands"], calls)),
                f"texts={json.dumps(texts)} calls={json.dumps([list(call) for call in calls])}")
 
@@ -420,6 +463,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if failures else 0
     finally:
         binary.unlink(missing_ok=True)
+        reader.unlink(missing_ok=True)
         if args.keep:
             print(f"kept {scratch} and {home}")
         else:

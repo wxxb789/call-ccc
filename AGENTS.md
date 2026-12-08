@@ -31,7 +31,8 @@ Increment records live in [`docs/plans/`](docs/plans/) (pre-implementation plan)
 - `ccc/` — this repository's Go module (`go.kenn.io/agentsview/ccc`, single `replace` to `../agentsview`):
   - `ccc/cmd/ccc/` — thin CLI (argument handling and presentation only).
   - `ccc/internal/ccc/` — continuation core, route table (`targets.go`), shared machinery (`writer_shared.go`, `source_tree.go`, `route_shared.go`, `pi_rpc.go`), selection/closure (`selection.go`), binding (`binding.go`), dialogue provenance (`dialogue_provenance.go`), target writers/wire/losses/installers/verifiers,
-  `opencodefixture/`, the frozen Codex oracle's producer (`oraclegen/`), and `testdata/{fixtures,growth,oracle}/` (the last frozen by `scripts/oracle-lock.txt`).
+  `opencodefixture/`, the frozen Codex oracle's producer (`oraclegen/`), the native checks' reader oracle
+  (`readeroracle/`, the inherited reader's answer for one session printed as JSON), and `testdata/{fixtures,growth,oracle}/` (the last frozen by `scripts/oracle-lock.txt`).
 - `scripts/` — gate, knobs (`gate-*.txt`), upstream importer/parity/compare, citation runner, native checks, and `scripts/tests/` (stdlib-only Python >= 3.11).
 - `docs/` — core design, goals (archived to `docs/goals/archive/` upon merge), plans, evidence, decisions (`docs/decisions/OPEN-QUESTIONS.md`).
 

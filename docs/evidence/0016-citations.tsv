@@ -1,13 +1,15 @@
 # 0016's acceptance surface: one row per obligation a gate-runnable Go test discharges.
 # rule_id	test	package	artifact
-# A: the source read; B: the Codex conversion and its writer rules; C: the refusal; D: the CLI surface.
+# A: the source read; B: the Codex conversion and its writer rules; C: the refusal; D: the CLI surface;
+# E: the native check's expectation oracle (the inherited reader's own answer, and the wire shape it prints).
 # Deliberately left out, with reasons:
 # The native arms -- Codex's own `thread/resume`/`thread/read` over the installed rollout and one real turn --
 #   need the Codex binary, so they are not gate steps. Their run is recorded verbatim in
 #   docs/evidence/0016-vscode-copilot-source-continuation.md §5 and scripts/vscode-copilot-native-check.py is
-#   the re-runnable arm. That arm's pure readers (the fixture-derived expectations, the report's loss rows,
-#   the installed records, the printed invocation's shell reading) are Python cases under scripts/tests/
-#   (selftest); this four-column form holds Go tests only.
+#   the re-runnable arm. Its expectation oracle is Go and gate-run (rows E1-E5); the arm's Python readers
+#   (the derivation from that answer, the report's loss rows, the installed records, the printed
+#   invocation's shell reading) are Python cases under scripts/tests/ (selftest); this four-column form
+#   holds Go tests only.
 # The source format itself (a chat-sessions document with no working directory) is the inherited
 #   provider's own subject, not this build's: no row claims its parser.
 rule_id	test	package	artifact
@@ -21,3 +23,8 @@ B4	TestContinueAsksTheCodexConfigProbeFromTheDirectoryTheSessionRecords	./intern
 C1	TestVSCodeCopilotSourceRefusesWithoutADirectoryToRecord	./internal/ccc	§4 the product path refuses before a file when no directory stands in
 D1	TestContinueFromAVSCodeCopilotSessionNamesItsSourceAndRecordsTheCallersDirectory	./cmd/ccc	§6 the CLI: source id and display name, target id, printed resume, losses in the human block
 D2	TestHelpDistinguishesTheVSCodeCopilotSource	./cmd/ccc	§6 help: where the sessions live, the three Copilot sources kept distinct, no VS Code target
+E1	TestReaderOracleAnswersTheCommittedFixture	./internal/ccc/readeroracle	§5 the native arm's expectations: the reader's answer for the committed fixture, its prompts, its plain answer and its two calls
+E2	TestReaderOracleKeepsAHiddenInvocationWithNoVisibleSibling	./internal/ccc/readeroracle	§5 the reader retains a hidden invocation that no visible invocation shares an id with
+E3	TestReaderOracleDeduplicatesVisibleInvocationsSharingAnID	./internal/ccc/readeroracle	§5 the reader deduplicates visible invocations by nonempty id and keeps the first
+E4	TestReaderOracleJoinsAPlainResponsesTextParts	./internal/ccc/readeroracle	§5 the reader joins a plain response's text parts into the whole answer
+E5	TestReaderOracleWritesTheDocumentTheNativeCheckParses	./internal/ccc/readeroracle	§5 the oracle's wire shape (source.cwd, messages[].role/content/tool_calls[], fidelity.malformed_lines) the check parses
