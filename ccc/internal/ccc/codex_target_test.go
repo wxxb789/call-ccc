@@ -1483,7 +1483,7 @@ func TestCodexRolloutReportsTheSourceLinesItsReadCouldNotProduce(t *testing.T) {
 // recorded instant precedes the instant already written is stamped with that instant, and the report
 // counts each written timestamp it was substituted on (substituted_record_instants), so the written
 // record cannot read as the source's own answer for its instant. The shared helper this pins is
-// entryClock (route_shared.go), which the Claude, Pi and OMP writers drive the same way; this route is
+// entryClock (writer_shared.go), which the Claude, Pi and OMP writers drive the same way; this route is
 // where the clock's own regression scenario already stands, and its writer stamps one record as several
 // entries, so the per-written-timestamp shape of the count is visible here too.
 func TestCodexRolloutStampsRecordsInOneOrderedRun(t *testing.T) {

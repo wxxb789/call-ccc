@@ -160,7 +160,7 @@ type boundSource interface {
 // keepAll is the pass every conversion runs between the read and its target writer: it keeps every
 // record, freezes the document as the read returned it, and materialises the read's own answers under
 // handles minted here. It changes nothing else: an unflagged conversion's bytes are the writer's own, and
-// the writer's line lowering (route_shared.go's unflaggedLoweredLine) is not consulted here.
+// the writer's line lowering (source_tree.go's unflaggedLoweredLine) is not consulted here.
 func keepAll(conversation Conversation) sourceBinding {
 	binding := sourceBinding{
 		document:      frozenConversation(conversation),

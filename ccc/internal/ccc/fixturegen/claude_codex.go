@@ -1,0 +1,373 @@
+package main
+
+import (
+	"path"
+
+	"go.kenn.io/agentsview/internal/testjsonl"
+)
+
+const (
+	claudeSessionID = "9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10"
+	claudeProject   = "-home-user-code-example-api"
+	claudeVersion   = "1.0.30"
+
+	claudeToolingSessionID = "b6d93f07-2f5c-4a11-8e0d-3c7a91d4b2ef"
+	claudeToolingProject   = "-home-user-code-tooling"
+	claudeToolingCwd       = "/home/user/code/tooling"
+
+	claudeGrowthUserUUID      = "bbbbbbbb-0000-4000-8000-000000000011"
+	claudeGrowthAssistantUUID = "bbbbbbbb-0000-4000-8000-000000000012"
+
+	truncatedLine    = `{"type":"assistant","timestamp":"2026-05-04T09:18:00.000Z","message":{"content":[{"type":"text","text":"Reading the ret`
+	claudeGrowthTail = `{"type":"assistant","timestamp":"2026-05-04T09:20:04.000Z","message":{"content":[{"type":"text","text":"The retry budget is 120 sec`
+
+	codexSessionID      = "0c8e5f21-3d6a-4b7c-9f10-2ab4cd6ef812"
+	codexRollout        = "rollout-2026-05-04T09-15-00-" + codexSessionID
+	codexCwd            = "/home/user/code/example-api"
+	codexPatchSessionID = "5b2d7c14-6e8a-4f31-b0c5-9d7e21a4c8fe"
+	codexPatchRollout   = "rollout-2026-05-06T10-30-00-" + codexPatchSessionID
+	codexPatchCwd       = "/home/user/code/patchwork"
+	codexPatchCallID    = "call_02Example000000000000000000"
+	codexPatchBody      = "*** Begin Patch\n" +
+		"*** Update File: internal/retry/config.go\n" +
+		"*** Update File: internal/retry/policy.go\n" +
+		"*** End Patch"
+
+	codexGrowthTail = `{"payload":{"content":[{"text":"Which file holds the retry budget?","type":"input_text"}],"role":"user"},"timestamp":"2026-05-04T09:16:20.000Z","type":"response_item`
+)
+
+func claudeCwd() string { return "/home/user/code/example-api" }
+
+func claudeSession() string {
+	toolCall := []map[string]any{{
+		"type": "tool_use",
+		"id":   "toolu_01Example0000000000000000",
+		"name": "Read",
+		"input": map[string]any{
+			// path.Join (not filepath.Join) keeps wire paths POSIX on every host OS.
+			"file_path": path.Join(claudeCwd(), "internal/retry/policy.go"),
+		},
+	}}
+	builder := testjsonl.NewSessionBuilder().
+		AddRaw(claudeVersionedUser(
+			"Summarize the retry policy in internal/retry/policy.go.", "2026-05-04T09:15:00.000Z")).
+		AddClaudeAssistantWithUUID(
+			"2026-05-04T09:15:04.000Z",
+			"I will read the retry policy first.",
+			"aaaaaaaa-0000-4000-8000-000000000001",
+			"",
+		).
+		AddRaw(claudeToolUse(toolCall, "2026-05-04T09:15:06.000Z", "")).
+		AddRaw(testjsonl.ClaudeToolResultUserJSON(
+			"toolu_01Example0000000000000000",
+			"package retry\n\nconst MaxAttempts = 4\n",
+			"2026-05-04T09:15:06.500Z",
+		)).
+		AddClaudeAssistantWithUUID(
+			"2026-05-04T09:15:09.000Z",
+			"Four attempts with exponential backoff, capped at 30s between attempts.",
+			"aaaaaaaa-0000-4000-8000-000000000002",
+			"aaaaaaaa-0000-4000-8000-000000000001",
+		).
+		AddClaudeMetaUser(
+			"2026-05-04T09:16:00.000Z",
+			"Summary: the retry policy caps attempts at four and backs off exponentially.",
+			false, true,
+		).
+		AddClaudeUserWithSessionID(
+			"2026-05-04T09:16:30.000Z",
+			"Now check where the backoff cap is configured.",
+			claudeSessionID,
+			claudeCwd(),
+		).
+		AddClaudeAssistantUsage(
+			"2026-05-04T09:16:36.000Z",
+			"The cap is configured in internal/retry/config.go as maxBackoffSeconds.",
+			testjsonl.ClaudeAssistantUsage{
+				MessageID:    "msg_01Example000000000000000001",
+				RequestID:    "req_01Example000000000000000001",
+				Model:        "claude-sonnet-4-5",
+				InputTokens:  4210,
+				OutputTokens: 96,
+			},
+		).
+		AddRaw(truncatedLine)
+	return builder.String()
+}
+
+func claudeToolingSession() string {
+	readCall := []map[string]any{{
+		"type": "tool_use",
+		"id":   "toolu_01Tooling00000000000000001",
+		"name": "Read",
+		"input": map[string]any{
+			"file_path": path.Join(claudeToolingCwd, "internal/retry/policy.go"),
+		},
+	}}
+	bashCall := []map[string]any{{
+		"type": "tool_use",
+		"id":   "toolu_01Tooling00000000000000002",
+		"name": "Bash",
+		"input": map[string]any{
+			"command":     "grep -rn maxBackoffSeconds internal/retry",
+			"description": "find where the backoff cap is configured",
+		},
+	}}
+	jsonCall := []map[string]any{{
+		"type": "tool_use",
+		"id":   "toolu_01Tooling00000000000000003",
+		"name": "Bash",
+		"input": map[string]any{
+			"command":     "python3 -c 'import json; print(json.dumps(\"maxBackoffSeconds\"))'",
+			"description": "confirm the constant's name as JSON",
+		},
+	}}
+	builder := testjsonl.NewSessionBuilder().
+		AddRaw(claudeToolingUser(
+			"Check the retry policy and tell me the attempt limit.", "2026-05-05T10:00:00.000Z")).
+		AddRaw(claudeThinkingAssistant(
+			"2026-05-05T10:00:03.000Z",
+			"Reading the policy before answering.",
+			"I will read the policy file first.",
+			"bbbbbbbb-0000-4000-8000-000000000001",
+		)).
+		AddRaw(claudeToolUse(readCall, "2026-05-05T10:00:05.000Z", "bbbbbbbb-0000-4000-8000-000000000002")).
+		AddRaw(testjsonl.ClaudeToolResultUserJSON(
+			"toolu_01Tooling00000000000000001",
+			"package retry\n\nconst MaxAttempts = 4\n",
+			"2026-05-05T10:00:05.500Z",
+		)).
+		AddRaw(testjsonl.ClaudeAssistantJSON(
+			[]map[string]any{{"type": "text", "text": "The attempt limit is four."}},
+			"2026-05-05T10:00:07.000Z",
+		)).
+		AddRaw(claudeToolUse(bashCall, "2026-05-05T10:00:08.000Z", "bbbbbbbb-0000-4000-8000-000000000003")).
+		AddRaw(claudeErrorToolResult(
+			"toolu_01Tooling00000000000000002",
+			"Error: no such file or directory",
+			"2026-05-05T10:00:08.500Z",
+		)).
+		AddRaw(claudeSidechain(
+			"2026-05-05T10:00:09.000Z",
+			"The backoff cap is a constant in internal/retry/config.go.",
+		)).
+		AddRaw(claudeReasoningOnlyAssistant(
+			"2026-05-05T10:00:09.500Z",
+			"Naming it from the constant rather than from memory.",
+			"bbbbbbbb-0000-4000-8000-000000000005",
+		)).
+		AddRaw(claudeSystemRecord("2026-05-05T10:00:10.000Z")).
+		AddRaw(claudeToolingUser(
+			"Then name the file that holds the cap.", "2026-05-05T10:00:12.000Z")).
+		AddRaw(claudeToolUse(jsonCall, "2026-05-05T10:00:12.500Z", "bbbbbbbb-0000-4000-8000-000000000006")).
+		AddRaw(claudeSystemReminderToolResult(
+			"toolu_01Tooling00000000000000003",
+			`"maxBackoffSeconds"`,
+			"2026-05-05T10:00:12.750Z",
+			"bbbbbbbb-0000-4000-8000-000000000007",
+			"bbbbbbbb-0000-4000-8000-000000000006",
+		)).
+		AddRaw(testjsonl.ClaudeAssistantJSON(
+			[]map[string]any{{"type": "text", "text": "internal/retry/config.go, as maxBackoffSeconds."}},
+			"2026-05-05T10:00:13.000Z",
+		))
+	return builder.String()
+}
+
+func claudeGrowthTurn() string {
+	builder := testjsonl.NewSessionBuilder().
+		AddClaudeUserWithUUID(
+			"2026-05-04T09:20:00.000Z",
+			growthQuestion,
+			claudeGrowthUserUUID,
+			"",
+			claudeCwd(),
+		).
+		AddClaudeAssistantWithUUID(
+			"2026-05-04T09:20:04.000Z",
+			growthAnswer,
+			claudeGrowthAssistantUUID,
+			claudeGrowthUserUUID,
+		)
+	return builder.String()
+}
+
+func claudeToolingUser(text, timestamp string) string {
+	return marshal(map[string]any{
+		"type":      "user",
+		"timestamp": timestamp,
+		"version":   claudeVersion,
+		"sessionId": claudeToolingSessionID,
+		"cwd":       claudeToolingCwd,
+		"message":   map[string]any{"content": text},
+	})
+}
+
+func claudeThinkingAssistant(timestamp, thinking, text, uuid string) string {
+	return marshal(map[string]any{
+		"type":      "assistant",
+		"timestamp": timestamp,
+		"uuid":      uuid,
+		"message": map[string]any{
+			"model": "claude-sonnet-4-5",
+			"content": []map[string]any{
+				{"type": "thinking", "thinking": thinking, "signature": "sig-tooling"},
+				{"type": "text", "text": text},
+			},
+		},
+	})
+}
+
+func claudeReasoningOnlyAssistant(timestamp, thinking, uuid string) string {
+	return marshal(map[string]any{
+		"type":      "assistant",
+		"timestamp": timestamp,
+		"uuid":      uuid,
+		"message": map[string]any{
+			"model": "claude-sonnet-4-5",
+			"content": []map[string]any{
+				{"type": "thinking", "thinking": thinking, "signature": "sig-reasoning-only"},
+			},
+		},
+	})
+}
+
+func claudeErrorToolResult(toolUseID, resultContent, timestamp string) string {
+	return marshal(map[string]any{
+		"type":      "user",
+		"timestamp": timestamp,
+		"message": map[string]any{
+			"content": []map[string]any{{
+				"type":        "tool_result",
+				"tool_use_id": toolUseID,
+				"content":     resultContent,
+				"is_error":    true,
+			}},
+		},
+	})
+}
+
+func claudeSystemReminderToolResult(toolUseID, resultContent, timestamp, uuid, parentUUID string) string {
+	return marshal(map[string]any{
+		"type":       "user",
+		"timestamp":  timestamp,
+		"uuid":       uuid,
+		"parentUuid": parentUUID,
+		"message": map[string]any{
+			"content": []map[string]any{
+				{"type": "text", "text": "<system-reminder>the workspace state was restored</system-reminder>"},
+				{"type": "tool_result", "tool_use_id": toolUseID, "content": resultContent, "is_error": false},
+			},
+		},
+	})
+}
+
+func claudeSidechain(timestamp, text string) string {
+	return marshal(map[string]any{
+		"type":        "assistant",
+		"timestamp":   timestamp,
+		"isSidechain": true,
+		"uuid":        "bbbbbbbb-0000-4000-8000-000000000004",
+		"message": map[string]any{
+			"model":   "claude-sonnet-4-5",
+			"content": []map[string]any{{"type": "text", "text": text}},
+		},
+	})
+}
+
+func claudeSystemRecord(timestamp string) string {
+	return marshal(map[string]any{
+		"type":      "system",
+		"subtype":   "hook_result",
+		"timestamp": timestamp,
+		"content":   "Hook completed.",
+	})
+}
+
+func claudeToolUse(content any, timestamp, uuid string) string {
+	line := map[string]any{
+		"type":      "assistant",
+		"timestamp": timestamp,
+		"version":   claudeVersion,
+		"message": map[string]any{
+			"content": content,
+			"model":   "claude-sonnet-4-5",
+		},
+	}
+	if uuid != "" {
+		line["uuid"] = uuid
+	}
+	return marshal(line)
+}
+
+func claudeVersionedUser(text, timestamp string) string {
+	return marshal(map[string]any{
+		"type":      "user",
+		"timestamp": timestamp,
+		"version":   claudeVersion,
+		"sessionId": claudeSessionID,
+		"cwd":       claudeCwd(),
+		"message":   map[string]any{"content": text},
+	})
+}
+
+func codexSession() string {
+	return testjsonl.JoinJSONL(
+		testjsonl.CodexSessionMetaJSON(codexSessionID, codexCwd, "codex_cli_rs", "2026-05-04T09:15:00.000Z"),
+		testjsonl.CodexTurnContextJSON("gpt-5.2-codex", "2026-05-04T09:15:01.000Z"),
+		testjsonl.CodexMsgJSON("user", "Where is the retry cap configured?", "2026-05-04T09:15:02.000Z"),
+		testjsonl.CodexFunctionCallWithCallIDJSON(
+			"shell",
+			"call_01Example000000000000000000",
+			map[string]any{"command": "grep -rn maxBackoffSeconds internal/retry"},
+			"2026-05-04T09:15:05.000Z",
+		),
+		testjsonl.CodexFunctionCallOutputJSON(
+			"call_01Example000000000000000000",
+			"internal/retry/config.go:41: maxBackoffSeconds = 30",
+			"2026-05-04T09:15:06.000Z",
+		),
+		testjsonl.CodexMsgJSON("assistant", "It is set in internal/retry/config.go.", "2026-05-04T09:15:07.000Z"),
+		testjsonl.CodexTokenCountJSON("2026-05-04T09:15:08.000Z", 3820, 74, 1024),
+		codexCompacted(),
+		testjsonl.CodexMsgJSON("user", "And the attempt limit?", "2026-05-04T09:16:10.000Z"),
+		testjsonl.CodexMsgJSON("assistant", "Four attempts, in internal/retry/policy.go.", "2026-05-04T09:16:12.000Z"),
+	)
+}
+
+func codexPatchSession() string {
+	return testjsonl.JoinJSONL(
+		testjsonl.CodexSessionMetaJSON(codexPatchSessionID, codexPatchCwd, "codex_cli_rs", "2026-05-06T10:30:00.000Z"),
+		testjsonl.CodexTurnContextJSON("gpt-5.2-codex", "2026-05-06T10:30:01.000Z"),
+		testjsonl.CodexMsgJSON("user", "Raise the retry cap and the attempt limit in one patch.", "2026-05-06T10:30:02.000Z"),
+		testjsonl.CodexFunctionCallWithCallIDJSON(
+			"apply_patch",
+			codexPatchCallID,
+			map[string]any{"patch": codexPatchBody},
+			"2026-05-06T10:30:05.000Z",
+		),
+		testjsonl.CodexFunctionCallOutputJSON(
+			codexPatchCallID,
+			"Success. Updated the following files:\nM internal/retry/config.go\nM internal/retry/policy.go",
+			"2026-05-06T10:30:06.000Z",
+		),
+		testjsonl.CodexMsgJSON("assistant", "Both caps are patched.", "2026-05-06T10:30:07.000Z"),
+	)
+}
+
+func codexCompacted() string {
+	return marshal(map[string]any{
+		"type":      "compacted",
+		"timestamp": "2026-05-04T09:16:00.000Z",
+		"payload": map[string]any{
+			"message": "Compacted: the retry cap question was answered from internal/retry/config.go.",
+		},
+	})
+}
+
+func codexGrowthTurn() string {
+	return testjsonl.JoinJSONL(
+		testjsonl.CodexMsgJSON("user", growthQuestion, "2026-05-04T09:16:20.000Z"),
+		testjsonl.CodexMsgJSON("assistant", growthAnswer, "2026-05-04T09:16:24.000Z"),
+	)
+}

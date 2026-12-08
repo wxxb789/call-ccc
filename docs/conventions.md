@@ -34,15 +34,18 @@ Two directories, one sentence: inside `agentsview/` is upstream's (the carried t
 cmd/ccc/            the standalone CLI; no continuation-core types leak into it
 internal/ccc/       continuation core: conversation document, readers, archive access,
                     target writers and the route table (targets.go, codex_target.go,
-                    codex_install.go, codex_verify.go, claude_target.go, claude_install.go,
+                    codex_wire.go, codex_losses.go, codex_install.go, codex_verify.go,
+                    claude_target.go, claude_wire.go, claude_losses.go, claude_install.go,
                     claude_verify.go, pi_target.go, pi_wire.go, pi_losses.go, pi_install.go,
-                    pi_verify.go, omp_target.go, omp_install.go, omp_verify.go,
+                    pi_verify.go, pi_rpc.go, omp_target.go, omp_install.go, omp_verify.go,
                     opencode_target.go, opencode_schema.go, opencode_losses.go,
-                    opencode_install.go, opencode_verify.go, dsh_target.go, dsh_install.go,
-                    dsh_verify.go, continue.go, continue_report.go, source_boundary.go),
+                    opencode_install.go, opencode_verify.go, dsh_target.go, dsh_wire.go,
+                    dsh_losses.go, dsh_install.go, dsh_verify.go, continue.go,
+                    continue_report.go, source_boundary.go),
                     the selected lowerings (codex_selection.go, pi_selection.go,
                     omp_selection.go, opencode_selection.go, claude_selection.go),
-                    and the install/verify/probe machinery the routes share (route_shared.go)
+                    and the shared writer, tree-lowering, and install/verify/probe machinery
+                    (writer_shared.go, source_tree.go, route_shared.go)
 internal/ccc/parity the canonical dump and the oracle a pristine checkout runs too
 internal/ccc/opencodefixture  the store a test builds when it needs one the inherited OpenCode reader
                     can open (a fixture, not a writer of this build's: OpenCode sessions exist only
