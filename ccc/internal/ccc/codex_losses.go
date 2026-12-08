@@ -171,6 +171,15 @@ func (b *codexRolloutBuilder) losses() []Loss {
 				"call and its output by id, so one was generated from the message's own position",
 		},
 		{
+			Category:    "repeated_tool_ids",
+			Disposition: DispositionCarriedWithCaveat,
+			Count:       b.lossRepeatedToolIDs,
+			Detail: "the read answered one tool-use id more than once. Each is written as the " +
+				"separate call its own record holds, under the id the source recorded, so the target " +
+				"holds multiple calls with that id; a result that names only the id cannot say which " +
+				"of them it answers. Nothing is merged into one call and no id is rewritten",
+		},
+		{
 			Category:    "subagent_session_links",
 			Disposition: DispositionOmitted,
 			Count:       b.lossSubagentLinks,
@@ -240,6 +249,17 @@ func (b *codexRolloutBuilder) losses() []Loss {
 				"loader checks when the session is resumed; the value is a binding to the target's " +
 				"configuration, not a claim that a target model produced the conversation, and changing " +
 				"that configuration later makes the target refuse to resume it",
+		},
+		{
+			Category:    "session_cwd",
+			Disposition: DispositionCarriedWithCaveat,
+			Count:       flagCount(b.cwdSubstituted),
+			Detail: "the source recorded no working directory, and a Codex rollout's session metadata " +
+				"always records one: Codex 0.174.0's own reader treats a metadata record without it as " +
+				"no session metadata at all, so a rollout that omits it cannot be loaded or resumed " +
+				"(measured). The directory written is the one this conversion ran from -- a directory " +
+				"this build observed, not a fact the source records -- so a resumed turn starts where " +
+				"the conversion was asked to run rather than where the source's session was held",
 		},
 		{
 			Category:    "inactive_branch_records",

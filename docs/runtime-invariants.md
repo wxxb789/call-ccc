@@ -59,6 +59,9 @@ and the active goal remain the higher-order contract.
   (`ErrNoTargetCwd`). Oh My Pi uses its own spelling (`OMPProjectDir`: `-…` under home, `-tmp…` under
   temp, `--…--` elsewhere) and relocates Pi-spelled files itself. Pi/OMP resume commands explicitly
   set `PI_CODING_AGENT_SESSION_DIR` so printed commands, verified lookups, and installation agree.
+  The Codex route resolves no directory: a rollout's metadata always records one, so a source that
+  recorded none takes the conversion's own directory (`ContinueOptions.WorkingDir`) and reports
+  `session_cwd`, and a conversion with neither refuses (see *VS Code Copilot Source Rules*).
 
 ## Dialogue Provenance (`ccc/internal/ccc/dialogue_provenance.go`)
 
@@ -168,6 +171,32 @@ Every target writer reads message text through `dialogueOf`.
   - Committed fixture is an export document (`ccc/internal/ccc/testdata/fixtures/opencode/<id>.json`),
     materialised via `ccc/internal/ccc/opencodefixture` in Go tests and via `session import` in
     `scripts/opencode-native-check.py --direction opencode-to-codex`.
+
+## VS Code Copilot Source Rules (goal 0016)
+
+- **Source only (`vscode-copilot:<uuid>` or the document's path)**: read exclusively through the
+  inherited AgentsView provider for VS Code's `workspaceStorage/<hash>/chatSessions/<uuid>.json` and its
+  JSONL operation log (the growing form: a snapshot then property sets and array pushes), plus the
+  `globalStorage` windows. **No VS Code target exists**: nothing writes a chat session back into the
+  editor, and `--to vscode-copilot` is refused as an unsupported target.
+- **Distinct identity**: the provider id `vscode-copilot` (display name `VSCode Copilot`) is a different
+  source from the GitHub Copilot CLI (`copilot`, displayed `Copilot`) and Visual Studio Copilot
+  (`visualstudio-copilot`). No reader, parser or archive path is shared by name.
+- **What the read establishes**: no record answers a dialogue projection and no record carries a
+  reasoning trace; a hidden invocation that shares its `toolCallId` with the visible one is answered
+  once (the visible invocation the editor rendered), and the invocation's persisted display text and
+  terminal `command` become the call's input. A chat-session document records a workspace name, never a
+  working directory (`SourceIdentity.Cwd` is empty).
+- **Dialogue**: an assistant record that carries calls has its `Content` built from the call's own
+  rendering, so its text is `unresolved_dialogue` (omitted) and only the call travels; every text-only
+  record travels as the reader's `Content` under `unprojected_dialogue` (carried-with-caveat).
+- **Repeated tool ids**: the read can answer one `toolUseId` on two records. Both calls are written in
+  the read's order under the source's id and counted (`repeated_tool_ids`, carried-with-caveat); no id
+  is rewritten and no call is merged.
+- **Working directory**: a Codex rollout's `session_meta` always records one, so the Codex route writes
+  the directory the conversion ran from (`ContinueOptions.WorkingDir`, the CLI's process directory) when
+  the source recorded none, and reports it as `session_cwd` (carried-with-caveat). With neither, the
+  conversion refuses (`ErrNoTargetCwd`) before a file exists.
 
 ## Snapshots & Repeatable Handoffs
 

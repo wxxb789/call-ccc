@@ -66,8 +66,11 @@ type targetFactsInput struct {
 	Probe  harnessProbe
 	// SourceCwd is the working directory the source session recorded.
 	SourceCwd string
-	Timeout   time.Duration
-	Stderr    io.Writer
+	// FallbackCwd is the directory this run executes from, for a target whose probe or format needs one
+	// where the source recorded none.
+	FallbackCwd string
+	Timeout     time.Duration
+	Stderr      io.Writer
 }
 
 // targetFacts is what only the target harness could answer, in the report's own vocabulary: the version
@@ -107,8 +110,12 @@ type targetConvertInput struct {
 	// asked), so a writer whose format records the binding can state the answer rather than leaving its
 	// presence or absence to be read off a count.
 	ProviderDetail string
-	Now            time.Time
-	MaxToolNames   int
+	// FallbackCwd is the directory this run executes from. A target whose format requires a session
+	// working directory the source never recorded writes this one and reports it (session_cwd); no
+	// other route reads it.
+	FallbackCwd  string
+	Now          time.Time
+	MaxToolNames int
 }
 
 // targetInvocationInput names the harness the printed resume commands must name, and carries the probe
@@ -263,7 +270,7 @@ func codexRoute() targetRoute {
 		FormatLimits:    codexFormatLimits(),
 		SelectionSource: claudeCodeProvider,
 		ResolveHome:     ResolveCodexHome,
-		Probe:           ProbeCodexBinary,
+		Probe:           probeCodexBinary,
 		Facts:           codexFacts,
 		DryRunWarnings: func(facts targetFacts, probe harnessProbe) []string {
 			if !probe.Found {
@@ -340,7 +347,8 @@ func codexFacts(ctx context.Context, in targetFactsInput) targetFacts {
 			"directory, so which model provider a new session of it would use was not asked and none is " +
 			"recorded; an installed run records the harness's own answer"}
 	case in.Probe.Found:
-		probe = ProbeCodexConfig(ctx, in.Home, in.Probe.Binary, in.SourceCwd, in.Timeout, in.Stderr)
+		cwd, _ := codexRolloutCwd(in.SourceCwd, in.FallbackCwd)
+		probe = probeCodexConfig(ctx, in.Home, in.Probe.Binary, cwd, in.Timeout, in.Stderr)
 	}
 	facts.ModelProvider = probe.Provider
 	facts.ProviderDetail = probe.Detail
@@ -965,6 +973,15 @@ func codexFormatLimits() []FormatLimit {
 			Detail: "the source's provider and model binding cannot travel: the written session records " +
 				"the target's own configured model provider, which is what its loader checks, and no " +
 				"model, so the target keeps choosing the model it resumes with",
+		},
+		{
+			Category: "session_cwd",
+			Detail: "a Codex rollout always records a session working directory, and the target's loader " +
+				"reads a metadata record without one as no session metadata (measured on 0.174.0). A " +
+				"source that recorded none -- a VS Code chat session records a workspace name, not a " +
+				"directory -- is written with the directory the conversion ran from, and the " +
+				"conversion's own session_cwd row says that value is the conversion's observation " +
+				"rather than the source's",
 		},
 		{
 			Category: "paginated_thread_store",

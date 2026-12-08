@@ -2,13 +2,152 @@ package ccc
 
 import (
 	"context"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+// closedStdin records whether the client closed the app server's input.
+type closedStdin struct{ closed bool }
+
+func (s *closedStdin) Write(payload []byte) (int, error) { return len(payload), nil }
+func (s *closedStdin) Close() error                      { s.closed = true; return nil }
+
+// TestCodexAppServerCloseIsBoundedWhenTheHarnessLeavesItsPipesOpen pins the teardown: the killed server's
+// own helpers can keep the pipes this client started it with, so Close is bounded rather than waiting for
+// them. An unbounded wait would hang a run whose every answer had already been read.
+func TestCodexAppServerCloseIsBoundedWhenTheHarnessLeavesItsPipesOpen(t *testing.T) {
+	previous := codexAppServerExitGrace
+	codexAppServerExitGrace = 20 * time.Millisecond
+	t.Cleanup(func() { codexAppServerExitGrace = previous })
+
+	stdin := &closedStdin{}
+	// A server that never reports its exit: the shape a helper holding the pipes leaves behind.
+	server := &codexAppServer{command: &exec.Cmd{}, stdin: stdin, done: make(chan struct{})}
+	closed := make(chan struct{})
+	go func() {
+		server.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not return within a second of the grace: the teardown is unbounded")
+	}
+	if !stdin.closed {
+		t.Error("Close did not close the app server's input")
+	}
+}
+
+// stubCodexProbes answers the route's two harness seams: what the route asks with is the rule under test,
+// not which build of the harness a host happens to have installed.
+func stubCodexProbes(
+	t *testing.T,
+	binary func(context.Context, string) harnessProbe,
+	config func(context.Context, string, string, string, time.Duration, io.Writer) CodexConfigProbe,
+) {
+	t.Helper()
+	previousBinary, previousConfig := probeCodexBinary, probeCodexConfig
+	probeCodexBinary, probeCodexConfig = binary, config
+	t.Cleanup(func() { probeCodexBinary, probeCodexConfig = previousBinary, previousConfig })
+}
+
+// TestCodexFactsAskTheConfigProbeFromTheDirectoryTheRolloutRecords pins the configuration probe's
+// directory: Codex's loader checks a session's provider against the project layer its recorded directory
+// sees, so the probe is asked from the directory the rollout will record -- the source's own when the read
+// recorded one, else the directory the conversion runs from. Probing with none would ask about a different
+// project layer than the installed session is opened in.
+func TestCodexFactsAskTheConfigProbeFromTheDirectoryTheRolloutRecords(t *testing.T) {
+	var asked []string
+	stubCodexProbes(t, probeCodexBinary, func(
+		_ context.Context, _, _, cwd string, _ time.Duration, _ io.Writer,
+	) CodexConfigProbe {
+		asked = append(asked, cwd)
+		return CodexConfigProbe{Found: true, Provider: "custom", Model: "gpt-5.2-codex",
+			Source: "target-thread-defaults"}
+	})
+	found := harnessProbe{Binary: "codex", Found: true, Version: "0.174.0"}
+
+	facts := codexFacts(context.Background(), targetFactsInput{Probe: found, FallbackCwd: "/work/caller"})
+	if len(asked) != 1 || asked[0] != "/work/caller" {
+		t.Errorf("the probe was asked with %q, want the caller's directory %q", asked, "/work/caller")
+	}
+	if facts.ModelProvider != "custom" || facts.Model != "gpt-5.2-codex" {
+		t.Errorf("facts = %+v, want the harness's own answer", facts)
+	}
+
+	codexFacts(context.Background(), targetFactsInput{
+		Probe: found, SourceCwd: "/work/source", FallbackCwd: "/work/caller",
+	})
+	if len(asked) != 2 || asked[1] != "/work/source" {
+		t.Errorf("the probe was asked with %q, want the source's own directory %q", asked, "/work/source")
+	}
+}
+
+// TestContinueAsksTheCodexConfigProbeFromTheDirectoryTheSessionRecords pins the wiring: a source that
+// records no working directory (the editor's chat session) is converted with the caller's, and Codex is
+// asked for its configuration from that same directory rather than from none at all; a source that
+// recorded one is probed from its own directory, not from the caller's.
+func TestContinueAsksTheCodexConfigProbeFromTheDirectoryTheSessionRecords(t *testing.T) {
+	var asked []string
+	stubCodexProbes(t, func(context.Context, string) harnessProbe {
+		return harnessProbe{Binary: missingTargetBinary, Found: true, Version: "0.174.0"}
+	}, func(
+		_ context.Context, _, _, cwd string, _ time.Duration, _ io.Writer,
+	) CodexConfigProbe {
+		asked = append(asked, cwd)
+		return CodexConfigProbe{Found: true, Provider: "custom", Model: "gpt-5.2-codex",
+			Source: "target-thread-defaults"}
+	})
+	working := t.TempDir()
+
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref:          vscodeCopilotSourceRef,
+		Target:       TargetCodex,
+		Config:       vscodeCopilotSourceConfig(t, ""),
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		WorkingDir:   working,
+	})
+	if err != nil {
+		t.Fatalf("continuing %s into codex: %v", vscodeCopilotSourceRef.ID, err)
+	}
+	if len(asked) != 1 || asked[0] != working {
+		t.Errorf("the configuration probe was asked with %q, want the caller's directory %q", asked,
+			working)
+	}
+	if result.TargetSession.Cwd != working {
+		t.Errorf("target cwd = %q, want the caller's directory %q the probe was asked from",
+			result.TargetSession.Cwd, working)
+	}
+
+	source := readFixtureConversation(t, claudeFixtureRef)
+	other := t.TempDir()
+	result, err = Continue(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       fixtureConfig(t),
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		WorkingDir:   other,
+	})
+	if err != nil {
+		t.Fatalf("continuing %s into codex: %v", claudeFixtureRef.ID, err)
+	}
+	if len(asked) != 2 || asked[1] != source.Source.Cwd {
+		t.Errorf("the configuration probe was asked with %q, want the source's own directory %q "+
+			"rather than the caller's %q", asked, source.Source.Cwd, other)
+	}
+	if result.TargetSession.Cwd != source.Source.Cwd {
+		t.Errorf("target cwd = %q, want the source's own directory %q", result.TargetSession.Cwd,
+			source.Source.Cwd)
+	}
+}
 
 // TestRunCodexTurnResolvesARelativeExecutableBeforeChangingDirectory pins the resume turn's one
 // directory-sensitive path. A relative Cmd.Path is evaluated by the operating system relative to the

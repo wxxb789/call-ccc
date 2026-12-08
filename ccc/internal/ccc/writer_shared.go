@@ -14,7 +14,9 @@ import (
 )
 
 // ErrNoTargetCwd reports a source session whose read recorded no working directory. Targets that
-// resolve session IDs via cwd-derived project directories refuse conversion before writing.
+// resolve session IDs via cwd-derived project directories refuse conversion before writing, and so does
+// the Codex writer when no caller directory stands in: a rollout's session metadata always records one,
+// and Codex's own loader reads a metadata record without it as no session metadata at all.
 var ErrNoTargetCwd = errors.New("the source session records no working directory")
 
 // Conversion dispositions reported on every Loss row.

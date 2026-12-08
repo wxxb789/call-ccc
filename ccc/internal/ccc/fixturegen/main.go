@@ -38,6 +38,12 @@ func fixtureFiles() map[string]string {
 		filepath.Join("opencode", openCodeSessionID+".json"):                   canonicalJSONL(marshal(openCodeSession())),
 		filepath.Join("dsh", dshProject, dshSessionID, "session.jsonl"):        canonicalJSONL(dshSession()),
 		filepath.Join("dsh", dshV4Project, dshV4SessionID, "session.v4.jsonl"): canonicalJSONL(dshVersionFourSession()),
+		// A VS Code chat session is discovered through the workspaceStorage directory the editor writes:
+		// the manifest names the folder, the chatSessions document the conversation.
+		filepath.Join("vscode-copilot", "workspaceStorage", vscodeCopilotWorkspaceHash, "workspace.json"): canonicalJSONL(
+			marshal(vscodeCopilotWorkspaceManifest())),
+		filepath.Join("vscode-copilot", "workspaceStorage", vscodeCopilotWorkspaceHash, "chatSessions",
+			vscodeCopilotSessionID+".json"): canonicalJSONL(marshal(vscodeCopilotSession())),
 	}
 }
 

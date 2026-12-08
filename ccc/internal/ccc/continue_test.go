@@ -2119,6 +2119,7 @@ func TestContinueFromAContainerMemberReportsNoFileToCompare(t *testing.T) {
 		Reader:       NewSourceReader(cfg),
 		TargetHome:   t.TempDir(),
 		TargetBinary: missingTargetBinary,
+		WorkingDir:   t.TempDir(),
 		Verify:       VerifyNone,
 	})
 	if err != nil {

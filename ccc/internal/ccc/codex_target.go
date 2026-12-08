@@ -35,6 +35,10 @@ type CodexTargetOptions struct {
 	Now          time.Time
 	Provider     string
 	MaxToolNames int
+	// FallbackCwd is the directory the rollout records when the source recorded none. It is what the
+	// conversion itself observed (the directory it runs from), never a source fact: the loss row
+	// session_cwd says so on the conversion that uses it.
+	FallbackCwd string
 }
 
 func convertToCodexTarget(bound boundSource, in targetConvertInput) (convertedTarget, error) {
@@ -44,6 +48,7 @@ func convertToCodexTarget(bound boundSource, in targetConvertInput) (convertedTa
 		Provider:     in.Provider,
 		Now:          in.Now,
 		MaxToolNames: in.MaxToolNames,
+		FallbackCwd:  in.FallbackCwd,
 	})
 	if err != nil {
 		return convertedTarget{}, err
@@ -97,6 +102,12 @@ func newCodexRolloutBuilder(conv Conversation, opts CodexTargetOptions) (*codexR
 	}
 
 	source := conv.Source
+	cwd, cwdSubstituted := codexRolloutCwd(source.Cwd, opts.FallbackCwd)
+	if cwd == "" {
+		return nil, time.Time{}, fmt.Errorf(
+			"%w: a Codex rollout's session metadata always records a working directory, and no source "+
+				"or caller directory was supplied to record", ErrNoTargetCwd)
+	}
 	startedAt := source.FileModified.UTC()
 	if startedAt.IsZero() {
 		startedAt = now
@@ -107,7 +118,8 @@ func newCodexRolloutBuilder(conv Conversation, opts CodexTargetOptions) (*codexR
 
 	builder := &codexRolloutBuilder{
 		sessionID:      sessionID,
-		cwd:            source.Cwd,
+		cwd:            cwd,
+		cwdSubstituted: cwdSubstituted,
 		cliVersion:     cliVersion,
 		clock:          newEntryClock(startedAt, time.RFC3339Nano),
 		callOwners:     map[string]struct{}{},
@@ -120,6 +132,21 @@ func newCodexRolloutBuilder(conv Conversation, opts CodexTargetOptions) (*codexR
 	builder.encoder = json.NewEncoder(&builder.buffer)
 	builder.encoder.SetEscapeHTML(false)
 	return builder, startedAt, nil
+}
+
+// codexRolloutCwd answers the working directory a Codex rollout records: the source's own when the read
+// recorded one, else the directory the conversion runs from. substituted says the value is the
+// conversion's own observation rather than the source's, which is what session_cwd reports.
+func codexRolloutCwd(sourceCwd, fallbackCwd string) (cwd string, substituted bool) {
+	// Keep a recorded directory verbatim (trailing spaces can be part of a real directory name); trim
+	// only to test presence.
+	if strings.TrimSpace(sourceCwd) != "" {
+		return sourceCwd, false
+	}
+	if strings.TrimSpace(fallbackCwd) != "" {
+		return fallbackCwd, true
+	}
+	return "", false
 }
 
 func (b *codexRolloutBuilder) rollout(startedAt time.Time) CodexRollout {
@@ -141,15 +168,17 @@ func (b *codexRolloutBuilder) rollout(startedAt time.Time) CodexRollout {
 }
 
 type codexRolloutBuilder struct {
-	buffer     bytes.Buffer
-	encoder    *json.Encoder
-	sessionID  string
-	cwd        string
-	cliVersion string
-	clock      *entryClock
-	opts       CodexTargetOptions
-	gitBranch  string
-	gitRemote  string
+	buffer    bytes.Buffer
+	encoder   *json.Encoder
+	sessionID string
+	cwd       string
+	// cwdSubstituted marks cwd as the conversion's own directory rather than the source's.
+	cwdSubstituted bool
+	cliVersion     string
+	clock          *entryClock
+	opts           CodexTargetOptions
+	gitBranch      string
+	gitRemote      string
 
 	items      []TargetItem
 	carried    Carried
@@ -181,15 +210,18 @@ type codexRolloutBuilder struct {
 	lossPreBoundary         int
 	lossEmptyInputs         int
 	lossGeneratedIDs        int
-	lossSubagentLinks       int
-	lossResultFallbacks     int
-	lossResultInstants      int
-	lossResultSources       int
-	lossEmptyResults        int
-	lossWhitespaceResults   int
-	lossResultBlocks        int
-	lossInactiveBranch      int
-	lossUnresolvedParents   int
+	// lossRepeatedToolIDs counts written calls whose id an earlier call already carried: the read can
+	// answer one id on two records, and both are written under the id the source recorded.
+	lossRepeatedToolIDs   int
+	lossSubagentLinks     int
+	lossResultFallbacks   int
+	lossResultInstants    int
+	lossResultSources     int
+	lossEmptyResults      int
+	lossWhitespaceResults int
+	lossResultBlocks      int
+	lossInactiveBranch    int
+	lossUnresolvedParents int
 
 	ledger
 
@@ -457,6 +489,9 @@ func (b *codexRolloutBuilder) toolCall(index int, call ToolCall, at time.Time) {
 			CallID:    callID,
 		},
 	})
+	if _, written := b.callOwners[callID]; written {
+		b.lossRepeatedToolIDs++
+	}
 	b.callOwners[callID] = struct{}{}
 	if b.pendingCalls == nil {
 		b.pendingCalls = map[string]struct{}{}

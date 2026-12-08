@@ -3758,3 +3758,43 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Reversal:** a supported way to read the effective profile encoding (the harness's own config
   resolution, not a local YAML parser) lets the install refuse that empty-home case too.
 - **Settled by:** `TestDSHInstallRefusesAPlaintextRoot`.
+
+## Q-0016-01 — A Codex rollout always records a working directory, and a VS Code chat session never does
+
+- **Status:** resolved (default taken by the 0016 implement stage, 2026-12-08)
+- **Question:** Codex 0.174.0's own loader reads a `session_meta` record without `cwd` as no session
+  metadata at all (`rollout … does not start with session metadata`, measured), so a rollout that omits
+  it can be neither loaded nor resumed. The writer omitted the field whenever the source recorded none,
+  which every VS Code chat-session source does. What should the Codex route record?
+- **Options:** (a) refuse every source without a recorded `cwd` (`ErrNoTargetCwd`, the rule the Claude
+  Code, Pi, OMP, OpenCode and DSH writers follow) — which would make every editor session unconvertible;
+  (b) write the directory the conversion runs from, and report it; (c) write a fixed placeholder.
+- **Default taken:** (b). `ContinueOptions.WorkingDir` is a caller input (the CLI passes its process
+  directory); the writer uses it only when the source recorded none, and reports `session_cwd`
+  (carried-with-caveat) saying the value is the conversion's own observation rather than the source's.
+  A library caller that supplies neither still gets (a) — the refusal is what keeps the output from
+  being a file the harness cannot read.
+- **Reversal:** a source provider that exposes its session's working directory (AgentsView's VS Code
+  provider currently answers only the workspace's name) replaces the fallback for that source; the
+  `session_cwd` row would then count nothing for it.
+- **Settled by:** `TestCodexRolloutRecordsTheWorkingDirectoryItIsGiven`,
+  `TestVSCodeCopilotSourceContinuesIntoCodexWithItsOwnEvidence`,
+  `TestVSCodeCopilotSourceRefusesWithoutADirectoryToRecord`, and
+  `scripts/vscode-copilot-native-check.py` (Codex's own `thread/resume` over the installed file).
+
+## Q-0016-02 — One tool-use id on two records is carried twice, not merged
+
+- **Status:** resolved (default taken by the 0016 implement stage, 2026-12-08)
+- **Question:** the inherited VS Code provider answers one call per `toolCallId` within a record (a
+  hidden invocation that shares its id with the visible one is deduped), but the same id can appear on
+  two records. The Codex writer pairs a call and its output by id.
+- **Options:** (a) keep the first call and omit the later uses, counting a loss; (b) rewrite the later
+  ids so every call id is unique; (c) write both under the source's id and count the reuse.
+- **Default taken:** (c). The source's own id is not this build's to change, and an omitted call is
+  recorded evidence no later step can recover; both calls travel in the read's order and
+  `repeated_tool_ids` (carried-with-caveat) says that a result naming only the id cannot say which call
+  it answers. Measured: Codex 0.174.0 loads and resumes a rollout holding two calls with one id.
+- **Reversal:** a target whose pairing is positional rather than id-keyed makes the reuse unobservable
+  and the row goes away; a source that answers a rewritten id per record removes the case entirely.
+- **Settled by:** `TestCodexRolloutKeepsRepeatedToolIDsApart` and
+  `TestVSCodeCopilotSourceContinuesIntoCodexWithItsOwnEvidence`.

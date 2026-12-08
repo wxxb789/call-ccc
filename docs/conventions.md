@@ -52,10 +52,14 @@ internal/ccc/opencodefixture  the store a test builds when it needs one the inhe
                     inside the harness's own SQLite store)
 internal/ccc/oraclegen  the frozen Codex conversion oracle's only producer (goal 0009a/0009f); it
                     writes into an explicit -root and refuses an existing baseline
+internal/ccc/readeroracle  the inherited reader's answer for one source session, printed as JSON for
+                    the native checks; it decodes no format itself and reads through internal/ccc's
+                    SourceReader, so a check's expectation is the reader's and not a second parse
 internal/ccc/testdata/fixtures  committed native-shaped sessions, written by internal/ccc/fixturegen
                     (fixtures/opencode/ holds the harness's own export document for one session, the
                     source direction's fixture: that provider's session is a row in a store only the
-                    harness writes)
+                    harness writes; fixtures/vscode-copilot/ is the editor's own storage layout --
+                    workspaceStorage/<hash>/workspace.json and chatSessions/<uuid>.json)
 internal/ccc/testdata/growth    committed fragments a run appends to a *copy* of one fixture, so one
                     source session grows; the same generator writes and pins them
 internal/ccc/testdata/oracle    the frozen 0009a container fact (conversation, artifact, receipt);
@@ -74,7 +78,9 @@ scripts/            harness entry points (gate, knobs, carry importer, parity, c
                     omp-native-check (whose --selection arm is 0019's), opencode-native-check
                     (whose two directions are 0007's claude-to-opencode and 0008's opencode-to-codex,
                     and whose --selection arm is 0020's) and dsh-native-check (goal 0014's ACP load
-                    and fresh-turn arm): the native verifications, deliberately not gate steps)
+                    and fresh-turn arm) and vscode-copilot-native-check (goal 0016's editor-session
+                    source into Codex, with a real turn): the native verifications, deliberately not
+                    gate steps)
 ```
 
 Inherited AgentsView packages keep their upstream paths and stay where upstream put them. The carry is

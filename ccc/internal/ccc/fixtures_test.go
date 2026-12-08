@@ -149,6 +149,7 @@ func fixtureConfig(t *testing.T) config.Config {
 		parser.AgentPi:              {filepath.Join(root, "pi")},
 		parser.AgentOMP:             {filepath.Join(root, "omp")},
 		parser.AgentDeepSeekHarness: {filepath.Join(root, "dsh")},
+		parser.AgentVSCodeCopilot:   {filepath.Join(root, "vscode-copilot")},
 	}
 	cfg.DisabledAgents = nil
 	return cfg
