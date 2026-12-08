@@ -77,9 +77,6 @@ func dshPlaintextRoot(home string) (string, error) {
 	return conflict, nil
 }
 
-// VerifyDSHSessionStructure reads the installed log back through the inherited AgentsView DeepSeek
-// Harness reader and compares it with what the writer intended to carry. sessionsDir is the harness's
-// sessions root; targetPath is the file the conversion published (or the dry run's copy).
 func VerifyDSHSessionStructure(
 	ctx context.Context, sessionsDir string, session DSHSessionLog, cfg config.Config,
 ) (StructureVerification, error) {
@@ -132,7 +129,6 @@ func compareDSHRoundTrip(session DSHSessionLog, readBack Conversation, installed
 	return comparison
 }
 
-// dshDecompressLog answers the plaintext of a converted log's concatenated Zstandard frames.
 func dshDecompressLog(installed []byte) ([]byte, error) {
 	reader, err := zstd.NewReader(bytes.NewReader(installed))
 	if err != nil {
@@ -192,7 +188,6 @@ func dshInstalledDialogue(installed []byte) dialogueRecords {
 	return newDialogueRecords(keys)
 }
 
-// dshLogHeaderAndEvents is only used by tests to inspect a converted log's own bytes.
 type dshLogHeaderAndEvents struct {
 	Header dshLogHeader
 	Events []dshLogEvent

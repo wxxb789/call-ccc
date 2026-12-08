@@ -289,7 +289,6 @@ func dshEncodeSegment(raw string) string {
 	return out.String()
 }
 
-// dshLogHeader is the first line of a version-0 log. Field order is this struct's order.
 type dshLogHeader struct {
 	Type            string `json:"type"`
 	Version         int    `json:"version"`
@@ -299,7 +298,6 @@ type dshLogHeader struct {
 	DelegationDepth int    `json:"delegationDepth"`
 }
 
-// dshLogEvent is one event line's envelope. surfaceOp is written only on the three surface kinds.
 type dshLogEvent struct {
 	Type      string `json:"type"`
 	Seq       int64  `json:"seq"`
