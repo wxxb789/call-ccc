@@ -1,0 +1,29 @@
+# 0017's acceptance surface: one row per obligation a gate-runnable Go test discharges.
+# rule_id	test	package	artifact
+# A: the source read (identity, records, traceability, path resolution); B: the Codex conversion and its
+# writer rule; C: the refusals; D: the CLI surface; E: the native check's expectation oracle.
+# Deliberately left out, with reasons:
+# The native arms -- Codex's own `thread/resume`/`thread/read` over the installed rollout, one real turn,
+#   and the usage-only refusal's untouched target home -- need the Codex binary, so they are not gate
+#   steps. Their run is recorded verbatim in
+#   docs/evidence/0017-visual-studio-copilot-source-continuation.md §5 and
+#   scripts/visualstudio-copilot-native-check.py is the re-runnable arm. Its expectation oracle is Go and
+#   gate-run (rows E1-E3); the arm's Python readers (the derivation from that answer, the refusal
+#   document, the loss rows, the installed records, the printed invocation's shell reading) are Python
+#   cases under scripts/tests/ (selftest); this four-column form holds Go tests only.
+# The source format itself (OpenTelemetry trace spans under the inherited provider's own rules) is the
+#   inherited provider's subject, not this build's: no row claims its parser.
+rule_id	test	package	artifact
+A1	TestVisualStudioCopilotSourceReadAnswersItsOwnProviderAndRecords	./internal/ccc	§3 the source read: provider identity, project, no cwd, counts, both prompts, every plain answer, both calls with their recorded results
+A2	TestVisualStudioCopilotSourceRecordsOnlyObservedSpanEvidence	./internal/ccc	§3 traceability: every text-only record is in a span's recorded messages, every call and result is the span's own
+A3	TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct	./internal/ccc	§3 the three Copilot sources keep distinct labels and session identities, and neither is a target
+A4	TestVisualStudioCopilotSourceResolvesByItsOwnTracePath	./internal/ccc	§3 discovery: the trace's own path resolves the same conversation, and a usage-only trace by path answers the refusal
+B1	TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence	./internal/ccc	§4 the conversion: carried counts, every loss row, the container boundary, the installed file's records, source intact
+B2	TestCodexRolloutRecordsTheWorkingDirectoryItIsGiven	./internal/ccc	§4 the Codex cwd rule: the source's own, the caller's with session_cwd, the refusal
+C1	TestVisualStudioCopilotSourceRefusesATraceWithNoConversation	./internal/ccc	§4 the usage-only trace refuses through the reader, inspect and Continue, and writes no target session
+C2	TestVisualStudioCopilotSourceRefusesWithoutADirectoryToRecord	./internal/ccc	§4 the product path refuses before a file when no directory stands in
+D1	TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne	./cmd/ccc	§6 the CLI: source id and display name, target id, printed resume, losses in the human block, the JSON refusal, the unsupported target
+D2	TestHelpDistinguishesTheVisualStudioCopilotSource	./cmd/ccc	§6 help: the trace source, the usage-only answer, the three Copilot sources kept distinct, no Visual Studio target
+E1	TestReaderOracleAnswersTheVisualStudioTrace	./internal/ccc/readeroracle	§5 the native arm's expectations: the reader's answer for the committed trace, its prompts, answers and calls
+E2	TestReaderOracleWritesTheVisualStudioSourceIdentity	./internal/ccc/readeroracle	§5 the oracle's wire shape for this source (provider, display name, project, cwd, messages[].tool_calls[])
+E3	TestReaderOracleRefusesAUsageOnlyTrace	./internal/ccc/readeroracle	§5 the contrasting answer the native check asserts is the reader's own

@@ -44,6 +44,13 @@ var ErrProviderFailed = errors.New("provider could not read the source")
 // name one of them explicitly.
 var ErrPartialSource = errors.New("provider could not read every session in the source")
 
+// ErrNoTransferableConversation reports a source the provider resolved and read in full that produced no
+// session at all. A trace can hold span records -- token usage, timing, agent metadata -- and no record
+// of a prompt, a response or a tool, so there is no conversation a target could be given: a conversion
+// reports this answer instead of writing turns no record holds. It travels with ErrNotFound, because an
+// archive may still hold the session an earlier read recorded.
+var ErrNoTransferableConversation = errors.New("no transferable conversation")
+
 // ErrSourceDisabled reports a provider the configuration disables for local ingestion
 // (config.Config.DisabledAgents, "Disabling Session Providers" in docs/configuration.md): the provider
 // exists and its ids still resolve, but the inherited setting keeps it out of local discovery, so this
@@ -533,6 +540,16 @@ func (r *SourceReader) Read(ctx context.Context, ref Ref) (Conversation, error) 
 		failure := ErrNotFound
 		if len(outcome.SourceErrors) > 0 {
 			failure = ErrProviderFailed
+		}
+		// The source resolved and the provider read it in full, and the read named no session: a
+		// container that holds records but no conversation (token-usage spans, a trace whose prompts and
+		// responses were never recorded). That is an answer about the source's content rather than a
+		// failure to reach it, so it travels as its own refusal beside the absence an archive may answer.
+		if failure == ErrNotFound && len(outcome.Results) == 0 && outcome.ResultSetComplete {
+			return Conversation{}, fmt.Errorf(
+				"%w: %w: %s:%s resolved, and the provider's own read produced no session (%s)",
+				ErrNoTransferableConversation, ErrNotFound,
+				ref.Provider, ref.ID, describeOutcome(outcome))
 		}
 		return Conversation{}, fmt.Errorf("%w: %s:%s produced no session (%s)",
 			failure, ref.Provider, ref.ID, describeOutcome(outcome))

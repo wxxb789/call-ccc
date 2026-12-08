@@ -52,6 +52,15 @@ usage:
   Copilot (visualstudio-copilot). VS Code is a source only: this build writes no chat session back into
   the editor, so the target is always another harness.
 
+  visualstudio-copilot names a Visual Studio Copilot conversation recorded as OpenTelemetry spans: a
+  *_VSGitHubCopilot_traces.jsonl file under the provider's trace directory, read by the inherited
+  AgentsView provider. The conversation is what the spans record -- gen_ai.input.messages and
+  gen_ai.output.messages, and each execute_tool span's own call and result. A trace that records only
+  usage or telemetry (token counts and a model id, no prompt or response) holds no transferable
+  conversation, and a run says so instead of presenting the counts as history. It is a different source
+  from VS Code Copilot (vscode-copilot) and the GitHub Copilot CLI (copilot). Visual Studio is a source
+  only: this build writes no Visual Studio-native session.
+
   continue reads that session through the inherited AgentsView reader, writes it as a NEW native
   session of the target harness, installs it where that harness keeps its sessions, and reports the
   target's own session id and resume command. It never changes the source session and never replaces
@@ -67,6 +76,7 @@ usage:
       ccc continue deepseek-harness:01a1c340-9b1e-7c42-8f6a-3d2e5c7b9a10 --to codex # DeepSeek Harness → Codex
       ccc continue claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 --to dsh  # Claude Code → DeepSeek Harness
       ccc continue vscode-copilot:aa11bb22-cc33-4dd4-ee55-ff6677889900 --to codex # VS Code Copilot → Codex
+      ccc continue visualstudio-copilot:7f3a9c21-5d64-4e18-9b07-2c6d8a4f1e35 --to codex # Visual Studio Copilot → Codex
   and the result says which command resumes it (for Codex: CODEX_HOME=<dir> codex resume <session-id>;
   for Claude Code: cd <dir> && CLAUDE_CONFIG_DIR=<dir> claude --resume <session-id>; for Pi:
   cd <dir> && PI_CODING_AGENT_DIR=<dir> pi --session <session-id>; for Oh My Pi:
@@ -86,8 +96,9 @@ usage:
   limits say so.
   A Codex rollout records a session working directory, and Codex's own loader reads a metadata record
   without one as no session metadata at all. A source that recorded none (a VS Code chat session records
-  a workspace name, not a directory) is written with this command's own working directory, and the
-  conversion reports it (session_cwd) as the conversion's observation rather than the source's.
+  a workspace name, not a directory; a Visual Studio Copilot trace records no directory) is written with
+  this command's own working directory, and the conversion reports it (session_cwd) as the conversion's
+  observation rather than the source's.
 
   A conversion is a snapshot of the source at one moment: it reads the source as it is and writes a new
   session, so converting the same source again after it has grown writes another new session -- never a
@@ -584,6 +595,20 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			}
 			writeWarnings(stderr, result.Warnings)
 		}
+		// A source the provider read that holds no conversation is the goal's contrasting answer, not an
+		// unexplained absence: a JSON caller gets a document that names it, so the refusal is readable
+		// without parsing a stderr line.
+		if errors.Is(err, ccc.ErrNoTransferableConversation) && *asJSON {
+			if !writeJSONDocument(stdout, stderr, continueRefusal{
+				UpstreamRevision: upstreamRevision,
+				Provider:         ref.Provider,
+				SessionID:        ref.ID,
+				State:            noTransferableConversationState,
+				Detail:           err.Error(),
+			}, "refusal") {
+				return exitFailure
+			}
+		}
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
 		if ccc.IsSelectionRefusal(err) {
 			return exitUsage
@@ -689,6 +714,22 @@ func continuationExit(result ccc.ContinueResult) int {
 type continueDocument struct {
 	UpstreamRevision string `json:"upstream_revision"`
 	ccc.ContinueResult
+}
+
+// noTransferableConversationState is the stable state `continue --json` reports for a source that was
+// read and holds no conversation to transfer: usage-only telemetry, or a trace whose spans record no
+// prompt, response or tool. The run writes no target session and exits 1, because there is nothing to
+// continue.
+const noTransferableConversationState = "no-transferable-conversation"
+
+// continueRefusal is the JSON answer for a run refused before a conversion. It names the reference the
+// caller asked about and the stable state, and carries the reader's own sentence in detail.
+type continueRefusal struct {
+	UpstreamRevision string `json:"upstream_revision"`
+	Provider         string `json:"provider"`
+	SessionID        string `json:"session_id"`
+	State            string `json:"state"`
+	Detail           string `json:"detail"`
 }
 
 func writeContinuation(out io.Writer, result ccc.ContinueResult) {

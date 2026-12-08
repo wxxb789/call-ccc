@@ -1,7 +1,7 @@
 # Evidence — 0016 — Continue VS Code Copilot history in another harness
 
 Branch `wxxb789/ccc-0016-s1` at base `9cbc58b` (`main` after #39). Contract:
-[`docs/goals/0016-vscode-copilot-source-continuation.md`](../goals/0016-vscode-copilot-source-continuation.md);
+[`docs/goals/archive/0016-vscode-copilot-source-continuation.md`](../goals/archive/0016-vscode-copilot-source-continuation.md);
 plan: [`docs/plans/0016-vscode-copilot-source-continuation.md`](../plans/0016-vscode-copilot-source-continuation.md);
 citations: [`0016-citations.tsv`](0016-citations.tsv).
 

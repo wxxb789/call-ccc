@@ -101,6 +101,7 @@ func isolatedEnvironment(t *testing.T) (dataDir string) {
 	t.Setenv("PI_DIR", filepath.Join(root, "pi"))
 	t.Setenv("OMP_DIR", filepath.Join(root, "omp"))
 	t.Setenv("VSCODE_COPILOT_DIR", filepath.Join(root, "vscode-copilot"))
+	t.Setenv("VISUALSTUDIO_COPILOT_DIR", filepath.Join(root, "visualstudio-copilot"))
 	return dataDir
 }
 
@@ -2638,6 +2639,126 @@ func TestHelpDistinguishesTheVSCodeCopilotSource(t *testing.T) {
 		"a different source from the GitHub Copilot CLI (copilot) and Visual Studio Copilot",
 		"this build writes no chat session back into the editor",
 		"ccc continue vscode-copilot:" + vscodeCopilotSessionID + " --to codex",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("help does not state %q", want)
+		}
+	}
+}
+
+// The committed Visual Studio Copilot trace fixtures' own conversation ids: one records a conversation,
+// the other only token usage.
+const (
+	visualStudioCopilotSessionID          = "7f3a9c21-5d64-4e18-9b07-2c6d8a4f1e35"
+	visualStudioCopilotUsageOnlySessionID = "2b8d4f60-3c17-4a95-8e21-6f0b9d5c7a43"
+)
+
+// TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne pins goal 0017's CLI half:
+// the run reads the trace through the inherited provider, records the process directory where the trace
+// recorded none, and names the source as Visual Studio Copilot -- beside the target id and the printed
+// resume command. A trace that records only usage yields the machine-readable no-transferable-conversation
+// refusal with no target session, and this build writes no Visual Studio-native session.
+func TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne(t *testing.T) {
+	continueEnvironment(t)
+	binary := stubTargetBinary(t)
+	t.Setenv(stubLoadModeEnv, stubLoadSelfMode)
+	working := t.TempDir()
+	previous := processWorkingDir
+	processWorkingDir = func() string { return working }
+	defer func() { processWorkingDir = previous }()
+
+	code, stdout, stderr := runCLI(t, "continue",
+		"visualstudio-copilot:"+visualStudioCopilotSessionID, "--to", "codex", "--target-binary", binary,
+		"--verify", "load")
+	if code != exitOK {
+		t.Fatalf("exit %d, want %d (stderr %q)", code, exitOK, stderr)
+	}
+	for _, want := range []string{
+		"visualstudio-copilot:" + visualStudioCopilotSessionID + " → codex",
+		"source agent: Visual Studio Copilot",
+		"working dir:  " + working,
+		"target id:",
+		"resume:",
+		"carried-with-caveat: session_cwd ×1",
+		"omitted:      unresolved_dialogue ×2",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the human block does not carry %q:\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "source agent: VSCode Copilot\n") ||
+		strings.Contains(stdout, "source agent: Copilot\n") {
+		t.Errorf("the block names another Copilot source for a Visual Studio trace:\n%s", stdout)
+	}
+
+	code, stdout, stderr = runCLI(t, "continue",
+		"visualstudio-copilot:"+visualStudioCopilotSessionID, "--to", "codex", "--target-binary", binary,
+		"--verify", "load", "--json")
+	document := continueDocumentOf(t, code, stdout, stderr)
+	source, _ := document["source"].(map[string]any)
+	identity, _ := source["identity"].(map[string]any)
+	if identity["provider"] != "visualstudio-copilot" || identity["agent"] != "Visual Studio Copilot" {
+		t.Errorf("the document's source identity = %v, want the trace provider's own", identity)
+	}
+	target, _ := document["target_session"].(map[string]any)
+	if target["provider"] != "codex" || target["cwd"] != working {
+		t.Errorf("the document's target = %v, want codex and the caller's directory", target)
+	}
+
+	code, stdout, stderr = runCLI(t, "continue",
+		"visualstudio-copilot:"+visualStudioCopilotSessionID, "--to", "visualstudio-copilot")
+	if code != exitUsage {
+		t.Errorf("--to visualstudio-copilot: exit %d, want %d (stdout %q)", code, exitUsage, stdout)
+	}
+	for _, want := range []string{"visualstudio-copilot", "this build writes codex, claude, pi, omp, opencode, dsh"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("the refusal does not name %q: %q", want, stderr)
+		}
+	}
+
+	code, stdout, stderr = runCLI(t, "continue",
+		"visualstudio-copilot:"+visualStudioCopilotUsageOnlySessionID, "--to", "codex", "--target-binary",
+		binary, "--json")
+	if code != exitFailure {
+		t.Fatalf("continuing a usage-only trace: exit %d, want %d (stdout %q, stderr %q)", code,
+			exitFailure, stdout, stderr)
+	}
+	var refusal map[string]any
+	if err := json.Unmarshal([]byte(stdout), &refusal); err != nil {
+		t.Fatalf("the refusal is not one JSON object: %v\n%s", err, stdout)
+	}
+	if refusal["state"] != "no-transferable-conversation" ||
+		refusal["provider"] != "visualstudio-copilot" ||
+		refusal["session_id"] != visualStudioCopilotUsageOnlySessionID {
+		t.Errorf("the refusal = %v, want the usage-only reference under the no-conversation state", refusal)
+	}
+	detail, _ := refusal["detail"].(string)
+	if !strings.Contains(detail, "no transferable conversation") {
+		t.Errorf("the refusal's detail = %q, want the reader's own sentence", detail)
+	}
+	if _, wrote := refusal["target_session"]; wrote {
+		t.Errorf("the refusal names a target session: %v", refusal)
+	}
+	if !strings.Contains(stderr, "no transferable conversation") {
+		t.Errorf("stderr does not name the no-conversation answer: %q", stderr)
+	}
+}
+
+// TestHelpDistinguishesTheVisualStudioCopilotSource pins the help's own claims about the trace source: a
+// first-time reader is told what the source is, that usage-only traces hold nothing to continue, that it
+// is distinct from VS Code Copilot and the Copilot CLI, and that Visual Studio is not a target.
+func TestHelpDistinguishesTheVisualStudioCopilotSource(t *testing.T) {
+	code, stdout, stderr := runCLI(t, "help")
+	if code != exitOK {
+		t.Fatalf("exit %d, want %d (stderr %q)", code, exitOK, stderr)
+	}
+	flat := strings.Join(strings.Fields(stdout), " ")
+	for _, want := range []string{
+		"visualstudio-copilot names a Visual Studio Copilot conversation recorded as OpenTelemetry spans",
+		"holds no transferable conversation, and a run says so instead of presenting the counts as history",
+		"a different source from VS Code Copilot (vscode-copilot) and the GitHub Copilot CLI (copilot)",
+		"this build writes no Visual Studio-native session",
+		"ccc continue visualstudio-copilot:" + visualStudioCopilotSessionID + " --to codex",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("help does not state %q", want)

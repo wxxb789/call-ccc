@@ -22,7 +22,7 @@ Increment records live in [`docs/plans/`](docs/plans/) (pre-implementation plan)
 - **Required steps** (`scripts/gate-required.txt`): `parity`, `oraclelock`, `citations`, `selftest`.
 - **Go module scope:** `ccc/` (`./cmd/ccc/... ./internal/ccc/...`, `-tags fts5`, `CGO_ENABLED=1`); narrowed by disclosure in [`docs/harness.md#why-the-go-steps-target-a-subset`](docs/harness.md#why-the-go-steps-target-a-subset).
 - **Portability check (optional, network):** `python3 scripts/portability.py` verifies `ccc/` builds and tests against a pristine checkout of the upstream pin.
-- **Native harness checks (not gate steps):** `scripts/{codex,claude,pi,omp,opencode,dsh,vscode-copilot}-native-check.py` (exit `2` / `INCOMPLETE` when target harness is absent).
+- **Native harness checks (not gate steps):** `scripts/{codex,claude,pi,omp,opencode,dsh,vscode-copilot,visualstudio-copilot}-native-check.py` (exit `2` / `INCOMPLETE` when target harness is absent).
 - Never skip or narrow a gate step to get green; missing prerequisites are disclosed (`GATE: PASS (partial: …)`), and required steps fail closed.
 
 ## Repository Layout
