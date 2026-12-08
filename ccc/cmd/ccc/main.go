@@ -595,9 +595,8 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			}
 			writeWarnings(stderr, result.Warnings)
 		}
-		// A source the provider read that holds no conversation is the goal's contrasting answer, not an
-		// unexplained absence: a JSON caller gets a document that names it, so the refusal is readable
-		// without parsing a stderr line.
+		// A source that holds no conversation is an answer, not an absence: a JSON caller reads the
+		// state from a document instead of scraping the stderr line below.
 		if errors.Is(err, ccc.ErrNoTransferableConversation) && *asJSON {
 			if !writeJSONDocument(stdout, stderr, continueRefusal{
 				UpstreamRevision: upstreamRevision,
@@ -716,14 +715,11 @@ type continueDocument struct {
 	ccc.ContinueResult
 }
 
-// noTransferableConversationState is the stable state `continue --json` reports for a source that was
-// read and holds no conversation to transfer: usage-only telemetry, or a trace whose spans record no
-// prompt, response or tool. The run writes no target session and exits 1, because there is nothing to
-// continue.
+// noTransferableConversationState is the stable `continue --json` state for a source that holds no
+// conversation to transfer.
 const noTransferableConversationState = "no-transferable-conversation"
 
-// continueRefusal is the JSON answer for a run refused before a conversion. It names the reference the
-// caller asked about and the stable state, and carries the reader's own sentence in detail.
+// continueRefusal is the JSON answer for a run refused before a conversion.
 type continueRefusal struct {
 	UpstreamRevision string `json:"upstream_revision"`
 	Provider         string `json:"provider"`

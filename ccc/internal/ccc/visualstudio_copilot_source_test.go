@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"go.kenn.io/agentsview/internal/config"
-	"go.kenn.io/agentsview/internal/parser"
 )
 
 // The committed Visual Studio Copilot trace fixtures, as the source direction reads them. The first
@@ -42,15 +41,6 @@ const (
 var visualStudioCopilotSourceRef = Ref{Provider: "visualstudio-copilot", ID: visualStudioCopilotSessionID}
 
 var visualStudioCopilotUsageOnlyRef = Ref{Provider: "visualstudio-copilot", ID: visualStudioCopilotUsageOnlySessionID}
-
-func visualStudioCopilotSourceConfig(t *testing.T, root string) config.Config {
-	t.Helper()
-	cfg := fixtureConfig(t)
-	if root != "" {
-		cfg.AgentDirs[parser.AgentVSCopilot] = []string{root}
-	}
-	return cfg
-}
 
 func readVisualStudioCopilotSourceFixture(t *testing.T, cfg config.Config, ref Ref) Conversation {
 	t.Helper()
@@ -113,7 +103,7 @@ func visualStudioCopilotSpanAttributes(t *testing.T, path string) []map[string]s
 // prompts, every recorded plain answer, and both calls with the result each execute_tool span recorded.
 // A trace records no working directory, so the read records none.
 func TestVisualStudioCopilotSourceReadAnswersItsOwnProviderAndRecords(t *testing.T) {
-	conversation := readVisualStudioCopilotSourceFixture(t, visualStudioCopilotSourceConfig(t, ""),
+	conversation := readVisualStudioCopilotSourceFixture(t, fixtureConfig(t),
 		visualStudioCopilotSourceRef)
 
 	if conversation.Source.Provider != "visualstudio-copilot" {
@@ -218,7 +208,7 @@ func TestVisualStudioCopilotSourceReadAnswersItsOwnProviderAndRecords(t *testing
 // recorded prompt or response, every call is a span's own call id and argument, and every result holds
 // the text the execute_tool span recorded. No record's text is a summary of span metadata or a count.
 func TestVisualStudioCopilotSourceRecordsOnlyObservedSpanEvidence(t *testing.T) {
-	conversation := readVisualStudioCopilotSourceFixture(t, visualStudioCopilotSourceConfig(t, ""),
+	conversation := readVisualStudioCopilotSourceFixture(t, fixtureConfig(t),
 		visualStudioCopilotSourceRef)
 	spans := visualStudioCopilotSpanAttributes(t, visualStudioCopilotTracePath(t, visualStudioCopilotTraceFile))
 	if len(spans) == 0 {
@@ -337,7 +327,7 @@ func recordedJSONHolds(raw, text string) bool {
 // Copilot CLI in provider id, display name and session identity, and this build writes none of the three
 // as a target.
 func TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct(t *testing.T) {
-	reader := NewSourceReader(visualStudioCopilotSourceConfig(t, ""))
+	reader := NewSourceReader(fixtureConfig(t))
 	providers := []struct{ id, label string }{
 		{"visualstudio-copilot", "Visual Studio Copilot"},
 		{"vscode-copilot", "VSCode Copilot"},
@@ -362,7 +352,7 @@ func TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct(t *testing.T) {
 	_, err := Continue(context.Background(), ContinueOptions{
 		Ref:        visualStudioCopilotSourceRef,
 		Target:     "visualstudio-copilot",
-		Config:     visualStudioCopilotSourceConfig(t, ""),
+		Config:     fixtureConfig(t),
 		TargetHome: t.TempDir(),
 	})
 	if !errors.Is(err, ErrUnsupportedTarget) {
@@ -378,7 +368,7 @@ func TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct(t *testing.T) {
 // handling, and a trace that records no conversation answers the transferable-conversation refusal by
 // its path too.
 func TestVisualStudioCopilotSourceResolvesByItsOwnTracePath(t *testing.T) {
-	cfg := visualStudioCopilotSourceConfig(t, "")
+	cfg := fixtureConfig(t)
 	want := readVisualStudioCopilotSourceFixture(t, cfg, visualStudioCopilotSourceRef)
 	byPath, err := NewSourceReader(cfg).Read(context.Background(), Ref{
 		Provider: "visualstudio-copilot", ID: visualStudioCopilotTracePath(t, visualStudioCopilotTraceFile)})
@@ -408,7 +398,7 @@ func TestVisualStudioCopilotSourceResolvesByItsOwnTracePath(t *testing.T) {
 // file for the written values and the committed trace for the expected ones.
 func TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence(t *testing.T) {
 	workingDir := t.TempDir()
-	cfg := visualStudioCopilotSourceConfig(t, "")
+	cfg := fixtureConfig(t)
 	fixtureRootDir := filepath.Join(fixtureRoot(t), "visualstudio-copilot")
 	before := hashTree(t, fixtureRootDir)
 
@@ -559,7 +549,7 @@ func TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence(t *testin
 // names it -- through the reader and through a conversion -- and the conversion writes no target session
 // rather than inventing turns from the counts.
 func TestVisualStudioCopilotSourceRefusesATraceWithNoConversation(t *testing.T) {
-	cfg := visualStudioCopilotSourceConfig(t, "")
+	cfg := fixtureConfig(t)
 	_, err := NewSourceReader(cfg).Read(context.Background(), visualStudioCopilotUsageOnlyRef)
 	if !errors.Is(err, ErrNoTransferableConversation) {
 		t.Fatalf("reading the usage-only trace = %v, want ErrNoTransferableConversation", err)
@@ -630,7 +620,7 @@ func TestVisualStudioCopilotSourceRefusesWithoutADirectoryToRecord(t *testing.T)
 	result, err := Continue(context.Background(), ContinueOptions{
 		Ref:          visualStudioCopilotSourceRef,
 		Target:       TargetCodex,
-		Config:       visualStudioCopilotSourceConfig(t, ""),
+		Config:       fixtureConfig(t),
 		TargetHome:   home,
 		TargetBinary: missingTargetBinary,
 	})

@@ -23,11 +23,11 @@ record quotes output; a partial quote is marked where it is cut.
 - **`ccc/internal/ccc/reader.go`** (+17L) and **`inspect.go`** (+6L) — `ErrNoTransferableConversation`,
   wrapped with `ErrNotFound`, for a source the provider resolved and read in full that produced no session;
   `inspect` names that answer instead of "no readable source session". No carried file changed.
-- **`ccc/cmd/ccc/main.go`** (+45L) — the help paragraph for `visualstudio-copilot` (the trace, the
+- **`ccc/cmd/ccc/main.go`** (+41L) — the help paragraph for `visualstudio-copilot` (the trace, the
   usage-only answer, the three Copilot sources' distinctness, no Visual Studio target), the example, the
   Codex cwd sentence, and the `--json` refusal document
   (`state: "no-transferable-conversation"`).
-- **`ccc/internal/ccc/visualstudio_copilot_source_test.go`** (new, 647L) — the read's identity, project,
+- **`ccc/internal/ccc/visualstudio_copilot_source_test.go`** (new, 637L) — the read's identity, project,
   no cwd, counts, prompts, plain answers, calls and recorded results; traceability of every text-only
   record to a span's own messages and of every call/result to its `execute_tool` span; the three Copilot
   sources' distinct labels and no target; id and trace-path resolution; the Codex conversion with every
@@ -36,7 +36,7 @@ record quotes output; a partial quote is marked where it is cut.
 - **`ccc/cmd/ccc/main_test.go`** (+121L) — the CLI's human block (source display name, target id, printed
   resume, loss rows), its JSON identity, the usage-only refusal document, the refused
   `--to visualstudio-copilot`, and the help claims.
-- **`ccc/internal/ccc/readeroracle/main_test.go`** (+115L) — the native arm's expectation oracle for this
+- **`ccc/internal/ccc/readeroracle/main_test.go`** (+114L) — the native arm's expectation oracle for this
   source: the reader's own prompts/answers/calls for the committed trace, the wire fields the check reads,
   and the usage-only refusal.
 - **`scripts/visualstudio-copilot-native-check.py`** (new, 536L) — the re-runnable native arm; every source

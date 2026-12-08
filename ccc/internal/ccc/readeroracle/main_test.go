@@ -282,10 +282,9 @@ func TestReaderOracleAnswersTheVisualStudioTrace(t *testing.T) {
 	if want := []string{"call_cap_read", "call_retry_tests"}; !slices.Equal(callIDs, want) {
 		t.Errorf("call ids = %q, want %q", callIDs, want)
 	}
-	if want := []string{
-		"dotnet test tests/Retry.Tests --filter FullyQualifiedName~RetryPolicy",
-	}; !slices.Equal(commands[1:], want) {
-		t.Errorf("the test call's command = %q, want %q", commands[1:], want)
+	if want := []string{"",
+		"dotnet test tests/Retry.Tests --filter FullyQualifiedName~RetryPolicy"}; !slices.Equal(commands, want) {
+		t.Errorf("commands = %q, want the file read's none and the test run's own", commands)
 	}
 }
 
