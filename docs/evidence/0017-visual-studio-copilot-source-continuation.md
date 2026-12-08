@@ -20,32 +20,40 @@ record quotes output; a partial quote is marked where it is cut.
   span, the `execute_tool` span that ran the call and recorded its result, and the chat span that answered
   after the tool), and one usage-only trace (token counts and a model id, no prompt/response/tool). No
   host path appears in either file.
-- **`ccc/internal/ccc/reader.go`** (+17L) and **`inspect.go`** (+6L) — `ErrNoTransferableConversation`,
-  wrapped with `ErrNotFound`, for a source the provider resolved and read in full that produced no session;
-  `inspect` names that answer instead of "no readable source session". No carried file changed.
+- **`ccc/internal/ccc/reader.go`** (+24L) and **`inspect.go`** (+6L) — `ErrNoTransferableConversation`,
+  wrapped with `ErrNotFound`, for a source the provider resolved and read in full that produced no session
+  *because the source records none*: the condition requires the provider's own `SkipNoSession` reason and
+  no excluded sessions, so an unsupported source, an all-malformed transcript and a provider failure are
+  not reported as it. `inspect` names that answer instead of "no readable source session". No carried file
+  changed.
 - **`ccc/cmd/ccc/main.go`** (+39/−2) — the help paragraph for `visualstudio-copilot` (the trace, the
   usage-only answer, the three Copilot sources' distinctness, no Visual Studio target), the example, the
   Codex cwd sentence, and the `--json` refusal document
   (`state: "no-transferable-conversation"`).
-- **`ccc/internal/ccc/visualstudio_copilot_source_test.go`** (new, 637L) — the read's identity, project,
+- **`ccc/internal/ccc/visualstudio_copilot_source_test.go`** (new, 823L) — the read's identity, project,
   no cwd, counts, prompts, plain answers, calls and recorded results; traceability of every text-only
   record to a span's own messages and of every call/result to its `execute_tool` span; the three Copilot
   sources' distinct labels and no target; id and trace-path resolution; the Codex conversion's counted
   loss rows (`unresolved_dialogue`, `unprojected_dialogue`, `session_cwd`), the container boundary, the
   installed file's own records and source immutability; the usage-only refusal through the reader,
-  `inspect` and `Continue`; the no-cwd refusal.
+  `inspect` and `Continue`; a temp partial trace whose chat step records a call and no `execute_tool` span
+  (no invented result, the gap counted); the no-cwd refusal.
+- **`ccc/internal/ccc/fixtures_test.go`** (+137L) — the refusal's boundary through a fixed provider: only
+  a complete `SkipNoSession` read with no excluded sessions answers it (an unsupported source and an
+  all-malformed transcript are absence, source errors a provider failure), and the refusal still travels
+  with `ErrNotFound` so a run reads the session from an archive that holds it.
 - **`ccc/cmd/ccc/main_test.go`** (+121L) — the CLI's human block (source display name, target id, printed
   resume, loss rows), its JSON identity, the usage-only refusal document, the refused
   `--to visualstudio-copilot`, and the help claims.
 - **`ccc/internal/ccc/readeroracle/main_test.go`** (+114L) — the native arm's expectation oracle for this
   source: the reader's own prompts/answers/calls for the committed trace, the wire fields the check reads,
   and the usage-only refusal.
-- **`scripts/visualstudio-copilot-native-check.py`** (new, 536L) — the re-runnable native arm; every source
+- **`scripts/visualstudio-copilot-native-check.py`** (new, 541L) — the re-runnable native arm; every source
   expectation is the answer `readeroracle` printed for the copied trace, so the harness decodes no span
-  itself.
-- **`scripts/tests/test_visualstudio_copilot_native_check.py`** (new, 269L) — the arm's pure readers under
+  itself, and each call's whole input object is compared with the installed arguments as parsed JSON.
+- **`scripts/tests/test_visualstudio_copilot_native_check.py`** (new, 288L) — the arm's pure readers under
   `selftest`.
-- **Documents** — this record, the citation manifest (13 rows), the plan, the goal's status,
+- **Documents** — this record, the citation manifest (16 rows), the plan, the goal's status,
   `docs/goals/README.md`, archived accepted goal 0016 (with its links), `docs/runtime-invariants.md`
   (a Visual Studio Copilot trace section), `docs/conventions.md`, `docs/harness.md`, `AGENTS.md`, and
   decisions Q-0017-01/Q-0017-02.
@@ -65,14 +73,14 @@ gate: go=<go tool> module=ccc targets=./cmd/ccc/... ./internal/ccc/...
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at <upstream cache> is not a clean checkout of the pin, and this run does not delete a directory it did not create: <upstream cache> is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove <upstream cache> (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
-  PASS     selftest    Ran 600 tests in 82.118s (rc=0)
+  PASS     selftest    Ran 603 tests in 93.163s (rc=0)
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     secrets     no leaks found in 311 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     secrets     no leaks found in 313 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
 The two steps this record does not quote (`parity`, `citations`) both printed `PASS`. The citations run
-verified every row of every manifest, `docs/evidence/0017-citations.tsv` included (13 row(s)); its line is
+verified every row of every manifest, `docs/evidence/0017-citations.tsv` included (16 row(s)); its line is
 one long summary of every manifest, so this record states the row count instead of restating it. The
 parity line's detail is a tail the gate itself elides (`… |`), which this record does not reproduce.
 `portability` is the optional, networked step: it did not run because the cached upstream checkout is at
@@ -147,6 +155,14 @@ conversion's own observation (`session_cwd`); and the rollout's provider binding
 spans' ids, both outputs, and neither call rendering as the model's words (the native check's §5 lines and
 `TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence` both read the file).
 
+A partial recording is the same rule, pinned by
+`TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResult`: its temp trace's chat
+step records a `get_file` call and no `execute_tool` span, the read answers that call with the chat span's
+own arguments and no result, and the conversion reports `tool_calls: 1` with `tool_results: 0`, writes one
+`function_call` and no `function_call_output`, counts the call-bearing record's text as the
+`unresolved_dialogue` omission, and still reads back as what it wrote. No result is invented for the span
+the recording lost.
+
 The boundary is `not-taken` for the reason the report states: a conversation is a virtual member
 (`<trace>#<id>`), and the trace file holds every conversation's spans, so no file holds this member's bytes
 alone. That is decision Q-0017-01; immutability is measured on the trace root's own files (§5) instead of a
@@ -171,7 +187,12 @@ exit status 1; the target home named on the command line was not created
 `SourceReader.Read`, `Inspect` and `Continue`, including that the target home holds no session entry, and
 that the usage-only trace records none of `gen_ai.input.messages`, `gen_ai.output.messages`,
 `gen_ai.tool.name` or `gen_ai.tool.call.id`. Decision Q-0017-02 records why the refusal travels with
-`ErrNotFound` (archive fallback stays reachable) and why `ccc` never scans span attributes itself.
+`ErrNotFound` (archive fallback stays reachable) and why `ccc` never scans span attributes itself. The
+reader answers it only for a complete read that reports the provider's own `SkipNoSession` and excludes
+nothing (`TestReadAnswersACompleteEmptyParseByItsSkipReason`): an unsupported source or a transcript whose
+every line was malformed stays `ErrNotFound`, an outcome carrying source errors is `ErrProviderFailed`,
+and the refusal's `ErrNotFound` still lets a run read the session from an archive that holds it
+(`TestContinueFallsBackToTheArchiveWhenTheSourceHoldsNoConversation`).
 
 ## 5. Codex loads the installed session and continues from it
 
@@ -194,12 +215,12 @@ PASS: the report prints the command that resumes the installed session — resum
 PASS: the source's own losses are counted, not presented as carried — session_cwd=…; unresolved_dialogue=… […]
 PASS: the installed rollout is one JSON object per line — rollout-…-<thread>.jsonl: 4654 bytes, 20 record(s)
 PASS: the installed session records a working directory the trace never had — the read records no source cwd; the file records '<repo>'
-PASS: the installed file holds the read's prompts, answers, calls and results — texts=[…both prompts, the four plain answers…] calls=[["call_cap_read", …], ["call_retry_tests", …]] outputs=["MaxAttempts = 4\nMaxBackoffSeconds = 30", …] […]
+PASS: the installed file holds the read's prompts, answers, calls and results — texts=[…both prompts, the four plain answers…] calls=[["call_cap_read", "{\"file_path\":\"src/Retry/RetryPolicy.cs\",\"filename\":\"src/Retry/RetryPolicy.cs\",\"message\":\"src/Retry/RetryPolicy.cs\",\"path\":\"src/Retry/RetryPolicy.cs\"}"], ["call_retry_tests", "{\"command\":\"dotnet test tests/Retry.Tests --filter FullyQualifiedName~RetryPolicy\"}"]] outputs=["MaxAttempts = 4\nMaxBackoffSeconds = 30", …] […]
 PASS: the installed file presents no call rendering as the model's words — renderings=["[Read: get_file]\nsrc/Retry/RetryPolicy.cs", "[Bash: run_command_in_terminal]\n$ dotnet test …"]
 PASS: the inherited reader reads the installed file back as what was written — counts={… "user_messages": 2, …, "tool_calls": 2, "tool_results": 2} carried={…}
 PASS: the target harness's own loader opens the installed session — thread/resume -> <thread> cwd=<repo>
 PASS: the harness's own view holds the conversation the source recorded — 6 item(s): ["agentMessage", "userMessage"]
-PASS: a real turn continues from the installed session — exit 0, session 4654 -> 110483 bytes
+PASS: a real turn continues from the installed session — exit 0, session 4654 -> 110479 bytes
 PASS: a usage-only trace yields the machine-readable no-transferable-conversation refusal — exit 1, stdout={"state": "no-transferable-conversation", …} […]
 PASS: this build writes no Visual Studio Copilot session — exit 2: ccc: this build writes codex, claude, pi, omp, opencode, dsh, not "visualstudio-copilot"
 PASS: the provider's trace root did not move — 2 file(s) under the copied trace root, unchanged by digest
@@ -226,12 +247,12 @@ The fresh turn, quoted from the run's output block:
 
 ```
 the turn's own output (the target's answer, as the harness printed it):
-    The retry backoff is capped at 30 seconds (`MaxBackoffSeconds`) in `src/Retry/RetryPolicy.cs`. The same file caps attempts at 4 (`MaxAttempts`).
+    `src/Retry/RetryPolicy.cs` sets the retry backoff cap to **30 seconds** (`MaxBackoffSeconds = 30`). It also sets `MaxAttempts = 4`.
 ```
 
 What that answers: the harness's own loader opened the installed rollout, its own view shows both source
 prompts and all four source answers as `userMessage`/`agentMessage` items, and the fresh turn ran in the
-resumed session after the conversion (the file grew from 4654 to 110483 bytes as the turn appended its
+resumed session after the conversion (the file grew from 4654 to 110479 bytes as the turn appended its
 records). The model that ran the turn is the host Codex configuration's own `custom` endpoint; no
 credential was copied into the throw-away home, and nothing about it is recorded here.
 
@@ -271,6 +292,20 @@ document quoted in §4 instead of having to parse stderr. The CLI reads only thr
   binding is the target home's (`provider_binding`). No attempt is made to reconstruct missing spans or
   absent tool results: what the trace holds is what travels, and what it does not hold is counted or
   refused by the reader's own answer.
+- **A bodyless `chat`/`invoke_agent` span is the carried reader's summary, not a refusal.** The carried
+  parser (`agentsview/internal/parser/visualstudio_copilot.go`, `visualStudioCopilotTraceMessages`) keeps
+  messages built from spans with no tool use in `fallbackMessages` and answers them when the trace
+  produced no other message; for a `chat <model>` or `invoke_agent` span that carries only usage/model
+  attributes it synthesizes a metadata summary as that record's `Content` (`Visual Studio Copilot chat |
+  <model>`, `GitHub Copilot turn | mode: … | model: …`). A telemetry-only trace holding such spans is
+  therefore a readable conversation whose only records are those summaries, not a `SkipNoSession` source.
+  `ccc` trusts the carried reader's own boundary -- the no-transferable-conversation refusal is answered
+  only for a complete read that reports `parser.SkipNoSession` and excludes no session -- and never
+  decodes OpenTelemetry spans itself, so it converts that summary as the record the reader answered
+  instead of refusing or re-deriving what the span held. The committed usage-only fixture avoids the
+  shape on purpose (its spans are named `github.copilot.usage`/`github.copilot.session.usage`, neither
+  chat nor agent turns), so §4's contrast is the clean `SkipNoSession` case; the summary behaviour is the
+  pin's, and a change to it belongs upstream rather than in a local re-parse.
 - **No unsupported Visual Studio-native resume claim appears anywhere**: the report's target is Codex, the
   CLI refuses the source as a target, and the help says the build writes no Visual Studio-native session.
 - **The source side is untouched**: no `agentsview/` file changed (`parity` passed), and the native arm
@@ -282,8 +317,8 @@ document quoted in §4 instead of having to parse stderr. The CLI reads only thr
 
 | Contract clause | Evidence |
 | --- | --- |
-| A representative trace with recorded conversation content is continued as a new Codex-native session, demonstrated by Codex's load/resume and a fresh turn | §5: 19 checks passed, `thread/resume` -> `<thread>`, the harness's view holds both prompts and all four answers, the real turn exited 0 and appended to the installed file (4654 -> 110483 bytes) |
-| Transferred prompts, responses and tool evidence are traceable to observed span content, and gaps are reported | §3: `TestVisualStudioCopilotSourceRecordsOnlyObservedSpanEvidence`; §4: the installed file's texts/calls/outputs and the counted loss rows |
+| A representative trace with recorded conversation content is continued as a new Codex-native session, demonstrated by Codex's load/resume and a fresh turn | §5: 19 checks passed, `thread/resume` -> `<thread>`, the harness's view holds both prompts and all four answers, the real turn exited 0 and appended to the installed file (4654 -> 110479 bytes) |
+| Transferred prompts, responses and tool evidence are traceable to observed span content, and gaps are reported | §3: `TestVisualStudioCopilotSourceRecordsOnlyObservedSpanEvidence`; §4: the installed file's texts/calls/outputs, the counted loss rows, and `TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResult` (a call with no `execute_tool` span: no result written, the gap counted) |
 | A usage-only or otherwise non-conversational trace yields a clear no-transferable-conversation result instead of invented history | §4: the `no-transferable-conversation` document, exit 1, no target home; §5: the same answer through `readeroracle` and the native arm |
 | VS Code Copilot, the Copilot CLI and Visual Studio Copilot remain distinct source identities and capability claims | §3/§6: the three display names pinned distinct, `--to visualstudio-copilot` refused, no VS Code or Visual Studio writer |
 | No existing IDE data or user archives are overwritten; no unsupported Visual Studio-native resume claim | §5: trace-root and fixture digests unchanged; §6: the target refusal and the help statement |

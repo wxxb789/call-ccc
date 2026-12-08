@@ -594,10 +594,10 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 				return exitFailure
 			}
 			writeWarnings(stderr, result.Warnings)
-		}
-		// A source that holds no conversation is an answer, not an absence: a JSON caller reads the
-		// state from a document instead of scraping the stderr line below.
-		if errors.Is(err, ccc.ErrNoTransferableConversation) && *asJSON {
+		} else if errors.Is(err, ccc.ErrNoTransferableConversation) && *asJSON {
+			// A source that holds no conversation is an answer, not an absence: a JSON caller reads
+			// the state from a document instead of scraping the stderr line below. The else keeps
+			// stdout to one document even when a conversion above was reported.
 			if !writeJSONDocument(stdout, stderr, continueRefusal{
 				UpstreamRevision: upstreamRevision,
 				Provider:         ref.Provider,

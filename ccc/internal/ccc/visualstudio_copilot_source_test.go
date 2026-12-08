@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"go.kenn.io/agentsview/internal/config"
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 // The committed Visual Studio Copilot trace fixtures, as the source direction reads them. The first
@@ -541,6 +543,190 @@ func TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence(t *testin
 		if after[path] != digest {
 			t.Errorf("the trace's %s moved: %s -> %s", path, digest, after[path])
 		}
+	}
+}
+
+// visualStudioCopilotSpanRecord renders one OpenTelemetry JSONL record the way the committed fixtures are
+// written: one span under one scope, its attributes in the provider's own string/int value forms. The
+// partial trace below needs a span shape the committed traces do not hold, and borrowing the generator
+// under test for it would make the input depend on the code the case reads.
+func visualStudioCopilotSpanRecord(
+	t *testing.T, conversationID string, step int64, spanID, name string, attrs map[string]any,
+) string {
+	t.Helper()
+	attributes := []any{map[string]any{
+		"key": "gen_ai.conversation.id", "value": map[string]any{"stringValue": conversationID},
+	}}
+	keys := make([]string, 0, len(attrs))
+	for key := range attrs {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		attributes = append(attributes, map[string]any{"key": key, "value": attrs[key]})
+	}
+	const second = int64(1_000_000_000)
+	instant := int64(1_781_000_000_000_000_000) + step*second
+	document := map[string]any{"resourceSpans": []any{map[string]any{"scopeSpans": []any{
+		map[string]any{"spans": []any{map[string]any{
+			"traceId":           "6c2d8e4f0a1b3c5d",
+			"spanId":            spanID,
+			"name":              name,
+			"startTimeUnixNano": strconv.FormatInt(instant, 10),
+			"endTimeUnixNano":   strconv.FormatInt(instant+second, 10),
+			"attributes":        attributes,
+		}}},
+	}}}}
+	data, err := json.Marshal(document)
+	if err != nil {
+		t.Fatalf("encoding a trace span: %v", err)
+	}
+	return string(data)
+}
+
+func traceStringValue(value string) map[string]any {
+	return map[string]any{"stringValue": value}
+}
+
+func traceIntValue(value int) map[string]any {
+	return map[string]any{"intValue": strconv.Itoa(value)}
+}
+
+// TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResult pins the goal's gap
+// clause for the one partial recording the committed fixture does not hold: a chat step records a tool
+// call and no execute_tool span records its result. The read holds the call the chat span recorded and no
+// result, and the conversion carries exactly that -- the call with the span's own arguments, no
+// function_call_output, and the record's text counted as the unestablished dialogue it is -- rather than
+// inventing the outcome the trace never recorded.
+func TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResult(t *testing.T) {
+	const (
+		conversationID = "9a4c2e18-7b3d-4f60-8c51-2e97d0b6a4f3"
+		callID         = "call_partial_read"
+		fileName       = "src/Retry/RetryPolicy.cs"
+		prompt         = "Which file holds the retry cap?"
+		lead           = "I'll read the retry policy first."
+	)
+	inputMessages, err := json.Marshal([]any{map[string]any{"role": "user", "parts": []any{
+		map[string]any{"type": "text", "content": prompt},
+	}}})
+	if err != nil {
+		t.Fatalf("encoding the trace's prompt: %v", err)
+	}
+	outputMessages, err := json.Marshal([]any{map[string]any{"role": "assistant", "parts": []any{
+		map[string]any{"type": "text", "content": lead},
+		map[string]any{"type": "tool_call", "id": callID, "name": "get_file",
+			"arguments": map[string]any{"filename": fileName}},
+	}}})
+	if err != nil {
+		t.Fatalf("encoding the trace's answer: %v", err)
+	}
+
+	// The trace records the call-producing chat step and no execute_tool span for its call.
+	root := t.TempDir()
+	trace := filepath.Join(root, "20261209T090000_5e6f7a8b_VSGitHubCopilot_traces.jsonl")
+	record := visualStudioCopilotSpanRecord(t, conversationID, 0, "c300000000000001", "chat gpt-5.2",
+		map[string]any{
+			"gen_ai.operation.name":        traceStringValue("chat"),
+			"gen_ai.request.model":         traceStringValue("gpt-5.2"),
+			"gen_ai.response.model":        traceStringValue("gpt-5.2"),
+			"copilot_chat.root_request_id": traceStringValue("root-partial"),
+			"gen_ai.input.messages":        traceStringValue(string(inputMessages)),
+			"gen_ai.output.messages":       traceStringValue(string(outputMessages)),
+			"gen_ai.usage.input_tokens":    traceIntValue(900),
+			"gen_ai.usage.output_tokens":   traceIntValue(24),
+		})
+	if err := os.WriteFile(trace, []byte(record+"\n"), 0o600); err != nil {
+		t.Fatalf("writing the partial trace: %v", err)
+	}
+
+	cfg := fixtureConfig(t)
+	cfg.AgentDirs[parser.AgentVSCopilot] = []string{root}
+	ref := Ref{Provider: "visualstudio-copilot", ID: conversationID}
+	conversation, err := NewSourceReader(cfg).Read(context.Background(), ref)
+	if err != nil {
+		t.Fatalf("reading the partial trace: %v", err)
+	}
+	if counts := Summarize(conversation.Messages); counts != (Counts{
+		Messages: 2, UserMessages: 1, AssistantMessages: 1, ToolCalls: 1,
+	}) {
+		t.Fatalf("the read's counts = %+v, want the prompt, the call step and no result", counts)
+	}
+	var calls []ToolCall
+	for _, message := range conversation.Messages {
+		calls = append(calls, message.ToolCalls...)
+		if len(message.ToolResults) != 0 {
+			t.Errorf("the read answered a result the trace never recorded: %+v", message.ToolResults)
+		}
+	}
+	if len(calls) != 1 || calls[0].ToolUseID != callID {
+		t.Fatalf("the read's calls = %+v, want the chat span's own %q", calls, callID)
+	}
+	var arguments map[string]any
+	if err := json.Unmarshal([]byte(calls[0].InputJSON), &arguments); err != nil {
+		t.Fatalf("the read's call input is not one JSON object (%q): %v", calls[0].InputJSON, err)
+	}
+	if arguments["file_path"] != fileName {
+		t.Errorf("the call's arguments = %v, want the chat span's own file %q", arguments, fileName)
+	}
+
+	home := t.TempDir()
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref:          ref,
+		Target:       TargetCodex,
+		Config:       cfg,
+		TargetHome:   home,
+		TargetBinary: missingTargetBinary,
+		WorkingDir:   t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("continuing the partial trace: %v", err)
+	}
+	if result.Conversion.State != ConversionStateConverted {
+		t.Fatalf("conversion = %+v, want the recorded call carried", result.Conversion)
+	}
+	carried := result.Conversion.Carried
+	if carried.ToolCalls != 1 || carried.ToolResults != 0 {
+		t.Errorf("carried = %+v, want the one call and the gap the trace left", carried)
+	}
+	// The read answered no dialogue projection for the call-bearing record, so its text (the reader's
+	// rendering and the span's own lead) is not published as the model's words; the omission is counted.
+	unresolved := lossCount(t, result.Conversion.Losses, "unresolved_dialogue")
+	if unresolved.Disposition != DispositionOmitted || unresolved.Count != 1 {
+		t.Errorf("unresolved_dialogue = %+v, want the one call-bearing record omitted", unresolved)
+	}
+	if result.Verification.Structure.State != VerificationStateVerified {
+		t.Fatalf("structure = %+v, want the call carried and the absent result read back as absent",
+			result.Verification.Structure)
+	}
+
+	var functionCalls, functionOutputs []string
+	var texts []string
+	for _, record := range installedRecords(t, result.TargetSession.Path) {
+		payload, ok := record["payload"].(map[string]any)
+		if !ok {
+			continue
+		}
+		switch payload["type"] {
+		case "message":
+			collectTexts(&texts, payload["content"])
+		case "function_call":
+			callID, _ := payload["call_id"].(string)
+			functionCalls = append(functionCalls, callID)
+		case "function_call_output":
+			output, _ := payload["output"].(string)
+			functionOutputs = append(functionOutputs, output)
+		}
+	}
+	if len(functionCalls) != 1 || functionCalls[0] != callID {
+		t.Errorf("the installed file's calls = %v, want the span's own %q", functionCalls, callID)
+	}
+	if len(functionOutputs) != 0 {
+		t.Errorf("the installed file holds %d tool output(s) (%v), want none: the trace recorded none",
+			len(functionOutputs), functionOutputs)
+	}
+	if slices.Contains(texts, lead) {
+		t.Errorf("the installed file publishes the call step's own lead (%q) as the model's words",
+			lead)
 	}
 }
 

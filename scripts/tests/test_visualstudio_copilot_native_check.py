@@ -39,7 +39,7 @@ PROMPTS = ["Which file holds the retry cap, and what is the cap?",
            "Run the retry tests and report the result."]
 ANSWERS = ["I'll read the retry policy first.",
            "The cap is `MaxBackoffSeconds = 30`, read from `src/Retry/RetryPolicy.cs`."]
-CAP_COMMAND = ""
+CAP_INPUT = json.dumps({"file_path": "src/Retry/RetryPolicy.cs"})
 TESTS_COMMAND = "dotnet test tests/Retry.Tests --filter FullyQualifiedName~RetryPolicy"
 
 
@@ -63,7 +63,7 @@ class ReaderEvidenceCheck(unittest.TestCase):
             {"ordinal": 0, "role": "user", "content": PROMPTS[0]},
             {"ordinal": 1, "role": "assistant", "content": ANSWERS[0]},
             {"ordinal": 2, "role": "assistant", "content": "[Read: get_file]\nsrc/Retry/RetryPolicy.cs",
-             "tool_calls": [call("call_cap_read", json.dumps({"file_path": "src/Retry/RetryPolicy.cs"}))],
+             "tool_calls": [call("call_cap_read", CAP_INPUT)],
              "tool_results": [{"tool_use_id": "call_cap_read", "status": "completed",
                                "content_raw": "MaxAttempts = 4\nMaxBackoffSeconds = 30"}]},
             {"ordinal": 3, "role": "assistant", "content": ANSWERS[1]},
@@ -84,7 +84,8 @@ class ReaderEvidenceCheck(unittest.TestCase):
         self.assertEqual(evidence["answers"],
                          ANSWERS + ["Both retry tests pass: the cap and the attempt limit are asserted."])
         self.assertEqual(evidence["call_ids"], ["call_cap_read", "call_retry_tests"])
-        self.assertEqual(evidence["commands"], [CAP_COMMAND, TESTS_COMMAND])
+        self.assertEqual(evidence["inputs"],
+                         [CAP_INPUT, json.dumps({"command": TESTS_COMMAND})])
         self.assertEqual(evidence["results"],
                          ["MaxAttempts = 4\nMaxBackoffSeconds = 30",
                           "Passed! - Failed: 0, Passed: 2, Skipped: 0"])
@@ -137,15 +138,33 @@ class ReaderEvidenceCheck(unittest.TestCase):
         self.assertEqual(evidence["prompts"], [])
         self.assertEqual(evidence["answers"], [])
         self.assertEqual(evidence["call_ids"], [])
-        self.assertEqual(evidence["commands"], [])
+        self.assertEqual(evidence["inputs"], [])
         self.assertEqual(evidence["results"], [])
         self.assertEqual(evidence["renderings"], [])
         self.assertEqual(evidence["tool_bearing_messages"], 0)
 
-    def test_an_input_that_is_not_one_json_object_records_no_command(self) -> None:
-        self.assertEqual(NATIVE_CHECK.argument_command("not json"), "")
-        self.assertEqual(NATIVE_CHECK.argument_command("null"), "")
-        self.assertEqual(NATIVE_CHECK.argument_command(json.dumps({"message": "no command"})), "")
+
+class ArgumentsMatchCheck(unittest.TestCase):
+    def test_the_same_object_in_another_spelling_is_the_same_arguments(self) -> None:
+        # Key order and spacing are not arguments: the reader and the writer both answer canonical JSON
+        # for the same object, and the check compares the parsed values.
+        self.assertTrue(NATIVE_CHECK.arguments_match('{"b": "x", "a": 1}', '{"a":1,"b":"x"}'))
+
+    def test_a_changed_or_missing_argument_does_not_match(self) -> None:
+        self.assertFalse(NATIVE_CHECK.arguments_match('{"file_path": "a"}', '{"file_path": "b"}'))
+        self.assertFalse(NATIVE_CHECK.arguments_match('{"file_path": "a"}',
+                                                      '{"file_path": "a", "start_line": 1}'))
+        self.assertFalse(NATIVE_CHECK.arguments_match('{"file_path": "a"}', '{"filename": "a"}'))
+
+    def test_a_call_with_no_reader_input_is_the_targets_empty_object(self) -> None:
+        # The Codex writer answers an empty arguments string with "{}": that is the same call, and any
+        # other object is not.
+        self.assertTrue(NATIVE_CHECK.arguments_match("", "{}"))
+        self.assertFalse(NATIVE_CHECK.arguments_match("", '{"command": "ls"}'))
+
+    def test_arguments_that_are_not_json_do_not_match(self) -> None:
+        self.assertFalse(NATIVE_CHECK.arguments_match("{", "{}"))
+        self.assertFalse(NATIVE_CHECK.arguments_match('{"file_path": "a"}', "not json"))
 
 
 class RefusalCheck(unittest.TestCase):

@@ -3837,9 +3837,24 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   (complete parse, no result, no source error), never an attribute scan by `ccc`; a provider that answers
   an empty conversation instead of no session still converts to an empty session as before
   (`pi_source_leaf.go`'s empty-read rule is untouched).
+- **Boundary taken:** the refusal is answered only for a complete read whose provider reason is
+  `parser.SkipNoSession` and that excluded no session (`ccc/internal/ccc/reader.go`): a
+  `SkipUnsupportedSource`, `SkipNonInteractive` or `SkipShadowedBySidecar` skip, and a transcript whose
+  every line was malformed (`SkipNone`, no results, no exclusions), stay `ErrNotFound`; an outcome
+  carrying source errors is `ErrProviderFailed`. `ccc` never inspects span attributes to decide it.
+- **Limit the boundary does not cover -- bodyless `chat`/`invoke_agent` spans:** the carried reader
+  synthesizes a summary `Content` for a span that records usage/model attributes and no message body
+  (`Visual Studio Copilot chat | …`, `GitHub Copilot turn | …`) and answers it as the trace's conversation
+  when nothing else produced a message, so such a telemetry-only trace is readable and converts as that
+  summary instead of refusing. The refusal covers only what the provider answers `SkipNoSession` for (the
+  committed usage-only trace's span names); re-deriving the span locally would be the second OTel decoder
+  `AGENTS.md` forbids, and a change to the summary belongs to the carried parser upstream.
 - **Reversal:** a provider that answers an empty conversation for a usage-only source makes the new arm
   unreachable for it; the JSON state stays the CLI's stable answer for the sources that do answer none.
-- **Settled by:** `TestVisualStudioCopilotSourceRefusesATraceWithNoConversation`,
+- **Settled by:** `TestReadAnswersACompleteEmptyParseByItsSkipReason`,
+  `TestContinueFallsBackToTheArchiveWhenTheSourceHoldsNoConversation`,
+  `TestVisualStudioCopilotSourceRefusesATraceWithNoConversation`,
+  `TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResult`,
   `TestReaderOracleRefusesAUsageOnlyTrace`,
   `TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne`, and
   `scripts/visualstudio-copilot-native-check.py` (the refusal and the untouched target home).

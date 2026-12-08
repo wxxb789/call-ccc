@@ -20,8 +20,11 @@ A3	TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct	./internal/ccc	§3
 A4	TestVisualStudioCopilotSourceResolvesByItsOwnTracePath	./internal/ccc	§3 discovery: the trace's own path resolves the same conversation, and a usage-only trace by path answers the refusal
 B1	TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence	./internal/ccc	§4 the conversion: carried counts, its counted loss rows (unresolved, unprojected dialogue; session_cwd), the container boundary, the installed file's records, source intact
 B2	TestCodexRolloutRecordsTheWorkingDirectoryItIsGiven	./internal/ccc	§4 the Codex cwd rule: the source's own, the caller's with session_cwd, the refusal
+B3	TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResult	./internal/ccc	§4 the partial trace: the chat span's call travels with its own arguments, no result is written for it, and the call-bearing record's text is counted as unresolved_dialogue
 C1	TestVisualStudioCopilotSourceRefusesATraceWithNoConversation	./internal/ccc	§4 the usage-only trace refuses through the reader, inspect and Continue, and writes no target session
 C2	TestVisualStudioCopilotSourceRefusesWithoutADirectoryToRecord	./internal/ccc	§4 the product path refuses before a file when no directory stands in
+C3	TestReadAnswersACompleteEmptyParseByItsSkipReason	./internal/ccc	§4 the refusal's boundary: only a complete SkipNoSession read with no exclusions answers it; unsupported and all-malformed reads are absence, source errors a provider failure
+C4	TestContinueFallsBackToTheArchiveWhenTheSourceHoldsNoConversation	./internal/ccc	§4 the refusal travels with ErrNotFound, so a run still reads the session from an archive that holds it
 D1	TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne	./cmd/ccc	§6 the CLI: source id and display name, target id, printed resume, losses in the human block, the JSON refusal, the unsupported target
 D2	TestHelpDistinguishesTheVisualStudioCopilotSource	./cmd/ccc	§6 help: the trace source, the usage-only answer, the three Copilot sources kept distinct, no Visual Studio target
 E1	TestReaderOracleAnswersTheVisualStudioTrace	./internal/ccc/readeroracle	§5 the native arm's expectations: the reader's answer for the committed trace, its prompts, answers and calls

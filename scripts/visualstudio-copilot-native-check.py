@@ -71,14 +71,18 @@ def fixture_paths(repo: Path) -> tuple[Path, Path]:
     return root / CONVERSATION_TRACE, root / USAGE_TRACE
 
 
-def argument_command(input_json: str) -> str:
-    """The command the reader's own input object records for a call, or "" when it records none."""
+def arguments_match(expected: str, written: str) -> bool:
+    """Whether the installed call's arguments hold the reader's own input object.
+
+    Compared as parsed objects, not bytes: the reader and the writer both answer canonical JSON, and
+    comparing the values keeps key order and spacing from standing in for a lost or altered argument. A
+    call the read answers no input object for is written as an empty object (the Codex writer's own
+    rule), so an empty expectation is compared as ``{}``.
+    """
     try:
-        value = json.loads(input_json)
+        return json.loads(expected or "{}") == json.loads(written)
     except json.JSONDecodeError:
-        return ""
-    command = value.get("command") if isinstance(value, dict) else None
-    return command if isinstance(command, str) else ""
+        return False
 
 
 def reader_evidence(conversation: dict) -> dict:
@@ -86,14 +90,15 @@ def reader_evidence(conversation: dict) -> dict:
 
     ``scripts/visualstudio-copilot-native-check.py`` asks ``internal/ccc/readeroracle`` for the read and
     then derives what the conversion must carry from this answer alone: the prompts, the plain answers,
-    every call in the read's order with the argument the reader extracted, the result the read answered
-    for each call, the text it rendered for a call-bearing record (which the conversion must not publish
-    as the model's words), and how many records carry calls. A second reading of the trace's spans in this
-    language would decide how a call, its execute_tool span and its chat step combine, which is exactly
-    the disagreement between this harness and the carried parser that a native check must not have.
+    every call in the read's order with its whole input object (the writer carries it as the target's
+    arguments), the result the read answered for each call, the text it rendered for a call-bearing record
+    (which the conversion must not publish as the model's words), and how many records carry calls. A
+    second reading of the trace's spans in this language would decide how a call, its execute_tool span
+    and its chat step combine, which is exactly the disagreement between this harness and the carried
+    parser that a native check must not have.
     """
     source = conversation.get("source") or {}
-    prompts, answers, renderings, call_ids, commands, results = [], [], [], [], [], []
+    prompts, answers, renderings, call_ids, inputs, results = [], [], [], [], [], []
     tool_bearing = 0
     for message in conversation.get("messages") or []:
         if not isinstance(message, dict):
@@ -112,7 +117,7 @@ def reader_evidence(conversation: dict) -> dict:
             for call in calls:
                 call_id = str(call.get("tool_use_id") or "")
                 call_ids.append(call_id)
-                commands.append(argument_command(str(call.get("input_json") or "")))
+                inputs.append(str(call.get("input_json") or ""))
                 results.append(answered.get(call_id, ""))
             continue
         if message.get("role") == "assistant" and content:
@@ -126,7 +131,7 @@ def reader_evidence(conversation: dict) -> dict:
         "answers": answers,
         "renderings": renderings,
         "call_ids": call_ids,
-        "commands": commands,
+        "inputs": inputs,
         "results": results,
         "tool_bearing_messages": tool_bearing,
         "records_no_cwd": not str(source.get("cwd") or ""),
@@ -415,8 +420,8 @@ def main(argv: list[str] | None = None) -> int:
                all(prompt in texts for prompt in evidence["prompts"])
                and all(answer in texts for answer in evidence["answers"])
                and [call_id for call_id, _ in calls] == evidence["call_ids"]
-               and all((not command) or command in arguments for command, (_, arguments)
-                       in zip(evidence["commands"], calls))
+               and all(arguments_match(input_json, arguments)
+                       for input_json, (_, arguments) in zip(evidence["inputs"], calls))
                and len(outputs) == len(evidence["results"])
                and all(result in output for result, output in zip(evidence["results"], outputs)),
                f"texts={json.dumps(texts)} calls={json.dumps([list(call) for call in calls])} "

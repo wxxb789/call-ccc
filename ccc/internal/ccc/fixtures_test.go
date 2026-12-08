@@ -1621,6 +1621,142 @@ func TestReadReportsAProviderFailureInsteadOfAbsence(t *testing.T) {
 	}
 }
 
+// TestReadAnswersACompleteEmptyParseByItsSkipReason pins the boundary of the no-transferable-conversation
+// refusal: a complete read that named no session answers it only when the provider's own reason is
+// SkipNoSession and it excluded nothing. Every other empty complete outcome is the reader's other
+// answers -- an unsupported source and a transcript whose every line was malformed are absence, and an
+// outcome carrying source errors is a provider failure -- because reporting those as "the source holds
+// no conversation" would name a source's content for a read that never reached one.
+func TestReadAnswersACompleteEmptyParseByItsSkipReason(t *testing.T) {
+	ctx := context.Background()
+	cfg := fixtureConfig(t)
+	reader, provider := readerOverFixedProvider(t, cfg, parser.AgentClaude)
+	provider.source = parser.SourceRef{
+		Provider:       parser.AgentClaude,
+		ConfiguredRoot: cfg.AgentDirs[parser.AgentClaude][0],
+		DisplayPath:    filepath.Join(cfg.AgentDirs[parser.AgentClaude][0], claudeFixtureRef.ID+".jsonl"),
+	}
+	for _, testCase := range []struct {
+		name   string
+		reason parser.SkipReason
+		// excluded and errors build the outcome's other two fields; either alone disqualifies the
+		// refusal even when the skip reason says the source holds no session.
+		excluded []string
+		errors   []parser.SourceError
+		want     error
+		refusal  bool
+	}{
+		{
+			name:   "the provider skipped an unsupported source",
+			reason: parser.SkipUnsupportedSource,
+			want:   ErrNotFound,
+		},
+		{
+			name:   "the parse found no session and named no skip",
+			reason: parser.SkipNone,
+			want:   ErrNotFound,
+		},
+		{
+			name:   "the provider skipped a non-interactive session",
+			reason: parser.SkipNonInteractive,
+			want:   ErrNotFound,
+		},
+		{
+			name:   "the provider skipped a session shadowed by its sidecar",
+			reason: parser.SkipShadowedBySidecar,
+			want:   ErrNotFound,
+		},
+		{
+			name:     "the provider excluded the sessions it read",
+			reason:   parser.SkipNoSession,
+			excluded: []string{"a-usage-probe"},
+			want:     ErrNotFound,
+		},
+		{
+			name:   "the outcome carries a source error",
+			reason: parser.SkipNoSession,
+			errors: []parser.SourceError{{
+				SourceKey:   "claude-projects",
+				DisplayPath: "/home/user/.claude/projects/example/session.jsonl",
+				Err:         errors.New("the project directory could not be listed"),
+			}},
+			want: ErrProviderFailed,
+		},
+		{
+			name:    "the source holds records that name no session",
+			reason:  parser.SkipNoSession,
+			want:    ErrNotFound,
+			refusal: true,
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			provider.outcome = parser.ParseOutcome{
+				ResultSetComplete:  true,
+				ExcludedSessionIDs: testCase.excluded,
+				SourceErrors:       testCase.errors,
+				SkipReason:         testCase.reason,
+			}
+			_, err := reader.Read(ctx, claudeFixtureRef)
+			if !errors.Is(err, testCase.want) {
+				t.Fatalf("err = %v, want it to travel with %v", err, testCase.want)
+			}
+			if got := errors.Is(err, ErrNoTransferableConversation); got != testCase.refusal {
+				t.Errorf("err = %v, no-transferable-conversation = %v, want %v", err, got,
+					testCase.refusal)
+			}
+		})
+	}
+}
+
+// TestContinueFallsBackToTheArchiveWhenTheSourceHoldsNoConversation pins the other half of that
+// boundary: the refusal travels *with* ErrNotFound, so a run whose source read answers it still consults
+// an archive that holds the session, and a caller gets a conversion with the archive named as where it
+// came from instead of a dead end.
+func TestContinueFallsBackToTheArchiveWhenTheSourceHoldsNoConversation(t *testing.T) {
+	cfg := fixtureConfig(t)
+	sourcePath := fixturePath(t, filepath.Join("claude", "-home-user-code-example-api",
+		claudeFixtureRef.ID+".jsonl"))
+	cfg = archiveFixtureCopy(t, cfg, sourcePath,
+		filepath.Join("-home-user-code-example-api", claudeFixtureRef.ID+".jsonl"))
+
+	// The source answers the provider's own "no session" skip for a complete read, which is the
+	// refusal; the archive it was ingested into still holds the session.
+	reader, provider := readerOverFixedProvider(t, cfg, parser.AgentClaude)
+	provider.source = parser.SourceRef{
+		Provider:       parser.AgentClaude,
+		ConfiguredRoot: cfg.AgentDirs[parser.AgentClaude][0],
+		Key:            sourcePath,
+		DisplayPath:    sourcePath,
+		FingerprintKey: sourcePath,
+	}
+	provider.outcome = parser.ParseOutcome{ResultSetComplete: true, SkipReason: parser.SkipNoSession}
+
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref:          claudeFixtureRef,
+		Target:       TargetCodex,
+		Config:       cfg,
+		Reader:       reader,
+		ArchivePath:  cfg.DBPath,
+		TargetHome:   t.TempDir(),
+		TargetBinary: missingTargetBinary,
+		Verify:       VerifyNone,
+	})
+	if err != nil {
+		t.Fatalf("continuing after the source answered no conversation: %v", err)
+	}
+	if result.Conversion.ReadFrom != "archive" {
+		t.Errorf("read_from = %q, want the archive", result.Conversion.ReadFrom)
+	}
+	warnings := strings.Join(result.Warnings, " ")
+	if !strings.Contains(warnings, "archive") {
+		t.Errorf("warnings = %v, want one naming the archive the session was read from",
+			result.Warnings)
+	}
+	if !strings.Contains(warnings, "no transferable conversation") {
+		t.Errorf("warnings = %v, want the source's own refusal named beside the archive", result.Warnings)
+	}
+}
+
 // TestPickResultRequiresTheReferenceIdentity pins the selection helper's own answers, the ones a fixture
 // cannot produce for every spelling: which results count as the reference (its raw id, the provider's
 // prefixed id, the native id the stored id ends in), that a lone result is not the answer unless it is

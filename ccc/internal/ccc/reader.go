@@ -541,11 +541,18 @@ func (r *SourceReader) Read(ctx context.Context, ref Ref) (Conversation, error) 
 		if len(outcome.SourceErrors) > 0 {
 			failure = ErrProviderFailed
 		}
-		// The source resolved and the provider read it in full, and the read named no session: a
-		// container that holds records but no conversation (token-usage spans, a trace whose prompts and
-		// responses were never recorded). That is an answer about the source's content rather than a
-		// failure to reach it, so it travels as its own refusal beside the absence an archive may answer.
-		if failure == ErrNotFound && len(outcome.Results) == 0 && outcome.ResultSetComplete {
+		// The source resolved and the provider read it in full, and the read named no session *because
+		// the source records none*: a container that holds records but no conversation (token-usage
+		// spans, a trace whose prompts and responses were never recorded). That is an answer about the
+		// source's content rather than a failure to reach it, so it travels as its own refusal beside
+		// the absence an archive may answer. The provider's own SkipNoSession is that answer and the
+		// only one: an unsupported source, a non-interactive session or one shadowed by a sidecar is
+		// the provider naming a different reason, an outcome with no skip at all is a read that found
+		// nothing where a session was expected (every line of a transcript malformed), and excluded
+		// sessions are ones the provider deliberately left out -- none of them is a source that holds
+		// no transferable conversation.
+		if failure == ErrNotFound && len(outcome.Results) == 0 && outcome.ResultSetComplete &&
+			outcome.SkipReason == parser.SkipNoSession && len(outcome.ExcludedSessionIDs) == 0 {
 			return Conversation{}, fmt.Errorf(
 				"%w: %w: %s:%s resolved, and the provider's own read produced no session (%s)",
 				ErrNoTransferableConversation, ErrNotFound,
