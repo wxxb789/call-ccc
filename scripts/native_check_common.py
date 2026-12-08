@@ -423,6 +423,18 @@ def reported_invocation(command: str, workspace, home, home_env: str, arguments:
             and spelled_as_invocation(command, home_env, also, session_dir_env))
 
 
+def json_strings(value):
+    """Yield every string inside a decoded JSON value, depth first."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from json_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from json_strings(item)
+
+
 def session_records(text: str) -> list[dict]:
     """Every line of one session file that is one JSON object, in the file's own order."""
     records: list[dict] = []
