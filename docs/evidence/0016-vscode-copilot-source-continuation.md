@@ -13,15 +13,15 @@ quotes output; a partial quote is marked.
 
 ## 1. What the increment changed
 
-- **`ccc/internal/ccc/vscode_copilot_source_test.go`** (new, 466L) — the source half: the read's identity,
+- **`ccc/internal/ccc/vscode_copilot_source_test.go`** (new, 445L) — the source half: the read's identity,
   counts and per-record facts; the provider's own path resolution; the JSONL operation log (the growing
   form) reconstructing the same conversation; the Codex conversion with every loss row and the installed
   file's own records; the refusal when no directory can be recorded.
-- **`ccc/internal/ccc/fixturegen/vscode_copilot.go`** (new, 131L) and
+- **`ccc/internal/ccc/fixturegen/vscode_copilot.go`** (new, 121L) and
   **`ccc/internal/ccc/testdata/fixtures/vscode-copilot/`** — one sanitized chat session in the editor's own
   storage layout (`workspaceStorage/0a1b2c3d4e5f/workspace.json` + `chatSessions/<uuid>.json`): three
   user turns, a hidden invocation sharing its `toolCallId` with the visible one, an `inlineReference`
-  between two text parts, and a second request that invokes a tool under the first request's own call id.
+  between two text parts, and a third request that invokes a tool under the first request's own call id.
 - **`ccc/internal/ccc/codex_target.go`, `codex_wire.go`, `codex_losses.go`, `codex_selection.go`,
   `targets.go`, `continue.go`, `writer_shared.go`** — the Codex route's working-directory rule
   (`FallbackCwd`/`ContinueOptions.WorkingDir`, `session_cwd`), the repeated-id count
@@ -29,7 +29,7 @@ quotes output; a partial quote is marked.
   Codex's own reader refused the omitted field (see §4).
 - **`ccc/cmd/ccc/main.go`** — the process directory as the fallback, the source's registry display name in
   the human block, and the help text's `vscode-copilot` paragraph and example.
-- **`scripts/vscode-copilot-native-check.py`** (new, 423L) — the re-runnable native arm.
+- **`scripts/vscode-copilot-native-check.py`** (new, 424L) — the re-runnable native arm.
 - **`scripts/tests/test_vscode_copilot_native_check.py`** (new, 124L) — the arm's pure readers under
   `selftest`.
 - **`ccc/internal/ccc/{codex_target,codex_selection,continue,continue_growth,fixtures}_test.go`** — the
@@ -44,6 +44,9 @@ No carried AgentsView file changed: the read is the inherited provider's (`parit
 
 ## 2. Offline checks — the full local gate
 
+Quoted from a run of this increment's final tree (the Stage 3 code review re-ran the gate after its
+fixes; the implement stage's earlier run printed the same verdicts):
+
 ```
 gate: Q:\wd\orca\workspaces\call-ccc\ccc-0016-s1
 gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
@@ -52,14 +55,14 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        3 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
-  PASS     selftest    Ran 571 tests in 67.602s (rc=0)
+  PASS     selftest    Ran 571 tests in 73.679s (rc=0)
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     secrets     no leaks found in 299 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     secrets     no leaks found in 304 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
 The two steps this record does not quote (`parity`, `citations`) both printed `PASS`. The citations run
-verified every row of every manifest, `docs/evidence/0016-citations.tsv` included (8 row(s)); its line is
+verified every row of every manifest, `docs/evidence/0016-citations.tsv` included (9 row(s)); its line is
 omitted here because the gate renders that detail as one elided line and this record does not restate a
 cut it cannot reproduce. `portability` is the optional, networked step: it did not run because the cached
 upstream checkout is at another revision, and this run does not delete a directory it did not create.

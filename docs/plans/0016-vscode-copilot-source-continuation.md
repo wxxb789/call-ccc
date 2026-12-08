@@ -50,7 +50,7 @@ only the id cannot say which call it answers.
 3. Fixture: `internal/ccc/fixturegen` writes
    `testdata/fixtures/vscode-copilot/workspaceStorage/0a1b2c3d4e5f/{workspace.json,chatSessions/<uuid>.json}`
    — three requests, a hidden invocation sharing its id with the visible one, an `inlineReference`
-   between text parts, a repeated `toolCallId` on the second request, and a plain third answer.
+   between text parts, a repeated `toolCallId` on the third request, and a plain second answer.
 4. Tests: the source read (identity, counts, the deduped hidden invocation, the reader's unprojected
    dialogue), a temp JSONL op log built from the same document (the growing form), the Codex conversion
    (carried counts, `session_cwd`, `unresolved_dialogue` for the tool-bearing answer, `repeated_tool_ids`,

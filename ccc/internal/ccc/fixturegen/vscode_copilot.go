@@ -30,7 +30,7 @@ func vscodeCopilotWorkspaceManifest() map[string]any {
 
 // vscodeCopilotSession is one sanitized VS Code chat session: three user turns, a hidden invocation that
 // shares its id with the visible one the editor rendered, an inline reference between two text parts, and
-// a second request that invokes a tool under the first request's own call id.
+// a third request that invokes a tool under the first request's own call id.
 func vscodeCopilotSession() map[string]any {
 	return map[string]any{
 		"version":         3,

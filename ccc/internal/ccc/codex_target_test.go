@@ -215,6 +215,18 @@ func TestCodexRolloutRecordsTheWorkingDirectoryItIsGiven(t *testing.T) {
 		}
 	})
 
+	t.Run("a recorded directory verbatim", func(t *testing.T) {
+		// A trailing space is part of a real directory's name, so the written value is the source's own
+		// bytes rather than a trimmed reading of them.
+		rollout, err := ConvertToCodexRollout(conversation(" /work/padded "), testOptions())
+		if err != nil {
+			t.Fatalf("converting: %v", err)
+		}
+		if got := payloadField(t, decodeRollout(t, rollout.Data)[0], "cwd"); got != " /work/padded " {
+			t.Errorf("session_meta.cwd = %q, want the source's own bytes", got)
+		}
+	})
+
 	t.Run("the caller's directory", func(t *testing.T) {
 		options := testOptions()
 		options.FallbackCwd = "/work/elsewhere"

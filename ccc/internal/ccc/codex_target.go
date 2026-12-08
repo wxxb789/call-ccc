@@ -138,11 +138,13 @@ func newCodexRolloutBuilder(conv Conversation, opts CodexTargetOptions) (*codexR
 // recorded one, else the directory the conversion runs from. substituted says the value is the
 // conversion's own observation rather than the source's, which is what session_cwd reports.
 func codexRolloutCwd(sourceCwd, fallbackCwd string) (cwd string, substituted bool) {
-	if cwd := strings.TrimSpace(sourceCwd); cwd != "" {
-		return cwd, false
+	// Keep a recorded directory verbatim (trailing spaces can be part of a real directory name); trim
+	// only to test presence.
+	if strings.TrimSpace(sourceCwd) != "" {
+		return sourceCwd, false
 	}
-	if cwd := strings.TrimSpace(fallbackCwd); cwd != "" {
-		return cwd, true
+	if strings.TrimSpace(fallbackCwd) != "" {
+		return fallbackCwd, true
 	}
 	return "", false
 }

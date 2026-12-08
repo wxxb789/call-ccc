@@ -343,7 +343,7 @@ func TestVSCodeCopilotSourceContinuesIntoCodexWithItsOwnEvidence(t *testing.T) {
 	}
 	repeated := lossCount(t, result.Conversion.Losses, "repeated_tool_ids")
 	if repeated.Disposition != DispositionCarriedWithCaveat || repeated.Count != 1 {
-		t.Errorf("repeated_tool_ids = %+v, want the second request's reuse of the first's id", repeated)
+		t.Errorf("repeated_tool_ids = %+v, want the third request's reuse of the first's id", repeated)
 	}
 	cwd := lossCount(t, result.Conversion.Losses, "session_cwd")
 	if cwd.Disposition != DispositionCarriedWithCaveat || cwd.Count != 1 {
