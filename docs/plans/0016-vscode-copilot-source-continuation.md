@@ -1,6 +1,6 @@
 # Plan — 0016: Continue VS Code Copilot history in another harness
 
-Contract: [`docs/goals/0016-vscode-copilot-source-continuation.md`](../goals/0016-vscode-copilot-source-continuation.md).
+Contract: [`docs/goals/archive/0016-vscode-copilot-source-continuation.md`](../goals/archive/0016-vscode-copilot-source-continuation.md).
 Evidence: [`docs/evidence/0016-vscode-copilot-source-continuation.md`](../evidence/0016-vscode-copilot-source-continuation.md).
 Citations: [`docs/evidence/0016-citations.tsv`](../evidence/0016-citations.tsv).
 

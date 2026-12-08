@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -224,5 +225,108 @@ func TestReaderOracleJoinsAPlainResponsesTextParts(t *testing.T) {
 	}
 	if calls := conversation.Messages[1].ToolCalls; len(calls) != 0 {
 		t.Errorf("the answer carries %d call(s), want none", len(calls))
+	}
+}
+
+const (
+	visualStudioOracleSessionID = "7f3a9c21-5d64-4e18-9b07-2c6d8a4f1e35"
+	visualStudioOracleEmptyID   = "2b8d4f60-3c17-4a95-8e21-6f0b9d5c7a43"
+)
+
+func readVisualStudio(t *testing.T, session string) (ccc.Conversation, error) {
+	t.Helper()
+	cfg, err := config.Default()
+	if err != nil {
+		t.Fatalf("building the default configuration: %v", err)
+	}
+	cfg.AgentDirs = map[parser.AgentType][]string{
+		parser.AgentVSCopilot: {filepath.Join("..", "testdata", "fixtures", "visualstudio-copilot")},
+	}
+	cfg.DisabledAgents = nil
+	return read(context.Background(), cfg, ccc.Ref{Provider: "visualstudio-copilot", ID: session})
+}
+
+func TestReaderOracleAnswersTheVisualStudioTrace(t *testing.T) {
+	conversation, err := readVisualStudio(t, visualStudioOracleSessionID)
+	if err != nil {
+		t.Fatalf("reading the visualstudio-copilot trace: %v", err)
+	}
+	if conversation.Source.Provider != "visualstudio-copilot" ||
+		conversation.Source.Agent != "Visual Studio Copilot" ||
+		conversation.Source.Project != "visualstudio" {
+		t.Errorf("source = %+v, want the trace provider's own identity", conversation.Source)
+	}
+	if conversation.Source.Cwd != "" {
+		t.Errorf("the read records cwd %q, want the trace's own none", conversation.Source.Cwd)
+	}
+	prompts, answers, callIDs, commands := facts(t, conversation)
+	if want := []string{
+		"Which file holds the retry cap, and what is the cap?",
+		"Run the retry tests and report the result.",
+	}; !slices.Equal(prompts, want) {
+		t.Errorf("prompts = %q, want %q", prompts, want)
+	}
+	if want := []string{
+		"I'll read the retry policy first.",
+		"The cap is `MaxBackoffSeconds = 30`, read from `src/Retry/RetryPolicy.cs`.",
+		"Running the retry tests.",
+		"Both retry tests pass: the cap and the attempt limit are asserted.",
+	}; !slices.Equal(answers, want) {
+		t.Errorf("plain answers = %q, want %q", answers, want)
+	}
+	if want := []string{"call_cap_read", "call_retry_tests"}; !slices.Equal(callIDs, want) {
+		t.Errorf("call ids = %q, want %q", callIDs, want)
+	}
+	if want := []string{"",
+		"dotnet test tests/Retry.Tests --filter FullyQualifiedName~RetryPolicy"}; !slices.Equal(commands, want) {
+		t.Errorf("commands = %q, want the file read's none and the test run's own", commands)
+	}
+}
+
+// The native check reads provider, agent, project, cwd and messages[].tool_calls[] from this document.
+func TestReaderOracleWritesTheVisualStudioSourceIdentity(t *testing.T) {
+	conversation, err := readVisualStudio(t, visualStudioOracleSessionID)
+	if err != nil {
+		t.Fatalf("reading the visualstudio-copilot trace: %v", err)
+	}
+	var buffer bytes.Buffer
+	if err := writeDocument(&buffer, conversation); err != nil {
+		t.Fatalf("writing the reader's document: %v", err)
+	}
+	var document struct {
+		Source struct {
+			Provider string `json:"provider"`
+			Agent    string `json:"agent"`
+			Project  string `json:"project"`
+			Cwd      string `json:"cwd"`
+		} `json:"source"`
+		Messages []struct {
+			Role      string `json:"role"`
+			ToolCalls []struct {
+				ToolUseID string `json:"tool_use_id"`
+				InputJSON string `json:"input_json"`
+			} `json:"tool_calls"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(buffer.Bytes(), &document); err != nil {
+		t.Fatalf("the written document is not one JSON object: %v", err)
+	}
+	if document.Source.Provider != "visualstudio-copilot" ||
+		document.Source.Agent != "Visual Studio Copilot" ||
+		document.Source.Project != "visualstudio" || document.Source.Cwd != "" {
+		t.Errorf("source = %+v, want the trace provider's own identity and no recorded cwd", document.Source)
+	}
+	if len(document.Messages) != 8 {
+		t.Fatalf("the document holds %d message(s), want the trace's eight", len(document.Messages))
+	}
+	if calls := document.Messages[2].ToolCalls; len(calls) != 1 || calls[0].ToolUseID != "call_cap_read" {
+		t.Errorf("message 2's calls = %+v, want the trace's own read call", calls)
+	}
+}
+
+func TestReaderOracleRefusesAUsageOnlyTrace(t *testing.T) {
+	_, err := readVisualStudio(t, visualStudioOracleEmptyID)
+	if !errors.Is(err, ccc.ErrNoTransferableConversation) {
+		t.Fatalf("reading the usage-only trace = %v, want ErrNoTransferableConversation", err)
 	}
 }

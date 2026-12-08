@@ -3798,3 +3798,63 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   and the row goes away; a source that answers a rewritten id per record removes the case entirely.
 - **Settled by:** `TestCodexRolloutKeepsRepeatedToolIDsApart` and
   `TestVSCodeCopilotSourceContinuesIntoCodexWithItsOwnEvidence`.
+
+## Q-0017-01 — A trace conversation is a member of a file, so the source boundary is not taken
+
+- **Status:** resolved (default taken by the 0017 implement stage, 2026-12-09)
+- **Question:** the inherited Visual Studio Copilot provider resolves a conversation as a virtual member
+  path (`<traceFile>#<conversationId>`); the trace file holds every conversation's spans, and rotated
+  sibling files hold more of them. `source.boundary` is defined as the source file's own bytes, which no
+  single file is for this member. What should the conversion report?
+- **Options:** (a) hash the container and claim the member's boundary as taken -- a digest no member owns;
+  (b) report the boundary `not-taken` and the source check `not-verified`, naming the container and
+  member, as the OpenCode container rule already does; (c) hash only the spans the reader returned.
+- **Default taken:** (b). The reason is the inherited provider's own resolution (`sourceFilePath` is a
+  virtual path, `sourceFileOf` answers `member … inside the container …`), so `ccc` re-derives no format
+  fact. Immutability is still demonstrated: the native check digests the whole trace root before and
+  after every stage, and the Go case digests the committed fixture tree around the conversion.
+- **Reversal:** a provider that exposes per-member files, or a container format whose members are files,
+  gets a real boundary again; the refusal row disappears for it.
+- **Settled by:** `TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence` and
+  `scripts/visualstudio-copilot-native-check.py` (trace-root digests around the conversion).
+
+## Q-0017-02 — A resolved trace that reads as no session is a refusal, not absence
+
+- **Status:** resolved (default taken by the 0017 implement stage, 2026-12-09)
+- **Question:** a usage-only trace (spans with token counts and a model id, no prompt/response/tool) is
+  discovered by its `gen_ai.conversation.id`, so the reference resolves; its complete parse produces no
+  session. `SourceReader.Read` reported that shape as `session not found: … produced no session`, which
+  reads as an absent session rather than an answer about the source's content. What should a conversion
+  report?
+- **Options:** (a) keep `ErrNotFound` and the "not found" wording -- the trace exists, so the answer is
+  false about what is there; (b) a new sentinel alone -- but then an archive holding a session an earlier
+  read stored would no longer be consulted; (c) a new sentinel wrapped *with* `ErrNotFound`, a named
+  `inspect` warning, and a machine-readable `ccc continue --json` refusal document.
+- **Default taken:** (c). `ErrNoTransferableConversation` ("no transferable conversation") travels with
+  `ErrNotFound`, so `readForConversion`'s archive fallback and `inspect`'s archive consultation are
+  unchanged; the CLI writes `state: "no-transferable-conversation"` with the provider, session id and the
+  reader's own sentence, writes no target session, and exits 1. The condition is the reader's own answer
+  (complete parse, no result, no source error), never an attribute scan by `ccc`; a provider that answers
+  an empty conversation instead of no session still converts to an empty session as before
+  (`pi_source_leaf.go`'s empty-read rule is untouched).
+- **Boundary taken:** the refusal is answered only for a complete read whose provider reason is
+  `parser.SkipNoSession` and that excluded no session (`ccc/internal/ccc/reader.go`): a
+  `SkipUnsupportedSource`, `SkipNonInteractive` or `SkipShadowedBySidecar` skip, and a transcript whose
+  every line was malformed (`SkipNone`, no results, no exclusions), stay `ErrNotFound`; an outcome
+  carrying source errors is `ErrProviderFailed`. `ccc` never inspects span attributes to decide it.
+- **Limit the boundary does not cover -- bodyless `chat`/`invoke_agent` spans:** the carried reader
+  synthesizes a summary `Content` for a span that records usage/model attributes and no message body
+  (`Visual Studio Copilot chat | …`, `GitHub Copilot turn | …`) and answers it as the trace's conversation
+  when nothing else produced a message, so such a telemetry-only trace is readable and converts as that
+  summary instead of refusing. The refusal covers only what the provider answers `SkipNoSession` for (the
+  committed usage-only trace's span names); re-deriving the span locally would be the second OTel decoder
+  `AGENTS.md` forbids, and a change to the summary belongs to the carried parser upstream.
+- **Reversal:** a provider that answers an empty conversation for a usage-only source makes the new arm
+  unreachable for it; the JSON state stays the CLI's stable answer for the sources that do answer none.
+- **Settled by:** `TestReadAnswersACompleteEmptyParseByItsSkipReason`,
+  `TestContinueFallsBackToTheArchiveWhenTheSourceHoldsNoConversation`,
+  `TestVisualStudioCopilotSourceRefusesATraceWithNoConversation`,
+  `TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResult`,
+  `TestReaderOracleRefusesAUsageOnlyTrace`,
+  `TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne`, and
+  `scripts/visualstudio-copilot-native-check.py` (the refusal and the untouched target home).

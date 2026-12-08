@@ -44,6 +44,9 @@ func fixtureFiles() map[string]string {
 			marshal(vscodeCopilotWorkspaceManifest())),
 		filepath.Join("vscode-copilot", "workspaceStorage", vscodeCopilotWorkspaceHash, "chatSessions",
 			vscodeCopilotSessionID+".json"): canonicalJSONL(marshal(vscodeCopilotSession())),
+		// Both traces sit directly under the provider's trace root, one conversation each.
+		filepath.Join("visualstudio-copilot", vsCopilotTraceFile):      canonicalJSONL(vsCopilotConversationTrace()),
+		filepath.Join("visualstudio-copilot", vsCopilotUsageTraceFile): canonicalJSONL(vsCopilotUsageOnlyTrace()),
 	}
 }
 

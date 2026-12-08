@@ -13,8 +13,11 @@ and the active goal remain the higher-order contract.
 - Native verification needs the target harness installed (and model access for a real turn), so it is
   **not** a gate step. Re-runnable scripts live in `scripts/`: `codex-native-check.py`,
   `claude-native-check.py`, `pi-native-check.py`, `omp-native-check.py`, and
-  `opencode-native-check.py` (directions `claude-to-opencode` and `opencode-to-codex`), and
-  `dsh-native-check.py` (goal 0014's DeepSeek Harness ACP load and turn). Goal 0009d adds
+  `opencode-native-check.py` (directions `claude-to-opencode` and `opencode-to-codex`),
+  `dsh-native-check.py` (goal 0014's DeepSeek Harness ACP load and turn),
+  `vscode-copilot-native-check.py` (goal 0016's editor-session source into Codex), and
+  `visualstudio-copilot-native-check.py` (goal 0017's trace source into Codex, including the
+  usage-only refusal). Goal 0009d adds
   `codex-selected-native-check.py`, the selected arm beside the unflagged Codex check: it converts with
   `--select`, drives Codex's own app server, and asserts the selected markers are in the harness's view
   and the excluded marker is not; it reuses the unflagged harness's app-server client, configuration
@@ -196,6 +199,38 @@ Every target writer reads message text through `dialogueOf`.
 - **Working directory**: a Codex rollout's `session_meta` always records one, so the Codex route writes
   the directory the conversion ran from (`ContinueOptions.WorkingDir`, the CLI's process directory) when
   the source recorded none, and reports it as `session_cwd` (carried-with-caveat). With neither, the
+  conversion refuses (`ErrNoTargetCwd`) before a file exists.
+
+## Visual Studio Copilot Trace Source Rules (goal 0017)
+
+- **Source only (`visualstudio-copilot:<conversation id>` or the trace file's path)**: read exclusively
+  through the inherited AgentsView provider for Visual Studio Copilot's OpenTelemetry JSONL trace
+  (`*_VSGitHubCopilot_traces.jsonl`, root from `VISUALSTUDIO_COPILOT_DIR` /
+  `visualstudio_copilot_dirs`, else the provider's default `VSGitHubCopilotLogs/traces`). **No Visual
+  Studio target exists**: nothing writes a Visual Studio-native session, and `--to
+  visualstudio-copilot` is refused as an unsupported target.
+- **Distinct identity**: the provider id `visualstudio-copilot` (display name `Visual Studio Copilot`) is
+  a different source from VS Code Copilot (`vscode-copilot`, `VSCode Copilot`) and the GitHub Copilot CLI
+  (`copilot`, `Copilot`); the three keep different provider ids, display names and session ids.
+- **What the read establishes**: a user prompt from a chat span's `gen_ai.input.messages` (deduplicated
+  per `copilot_chat.root_request_id`, so a multi-step turn records it once), assistant text from
+  `gen_ai.output.messages`, a tool call from the chat part that names it, and that call's result from the
+  `execute_tool` span carrying the same `gen_ai.tool.call.id`. No record answers a dialogue projection or
+  a reasoning trace, and a trace records no working directory.
+- **Dialogue**: a record the reader renders from a tool call is `unresolved_dialogue` (omitted) -- the
+  conversion writes the call and its result, never the rendering as the model's words; every text-only
+  record travels as the reader's `Content` under `unprojected_dialogue` (carried-with-caveat).
+- **No transferable conversation**: a resolved source the provider reads in full whose complete parse
+  produces no session (usage-only spans: token counts and a model id, no prompt/response/tool) is refused
+  with `ErrNoTransferableConversation` (wrapped with `ErrNotFound`, so an archive may still answer the
+  reference). `ccc continue --json` reports `state: "no-transferable-conversation"` and writes no target
+  session; `inspect` names the same answer. `ccc` never derives turns from token counts or span metadata.
+- **Container boundary**: a conversation is a virtual member of the trace file (`<trace>#<id>`), so
+  `source.boundary` is `not-taken` and `installation.source_check_state` is `not-verified`; immutability
+  is checked on the trace root's own files by digest (the native check), because no single file holds the
+  member's bytes alone.
+- **Working directory**: the Codex route fills the trace's missing directory from
+  `ContinueOptions.WorkingDir` and reports `session_cwd` (carried-with-caveat); with neither, the
   conversion refuses (`ErrNoTargetCwd`) before a file exists.
 
 ## Snapshots & Repeatable Handoffs

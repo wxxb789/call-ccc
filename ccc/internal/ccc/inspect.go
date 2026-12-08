@@ -137,6 +137,12 @@ func Inspect(ctx context.Context, opts InspectOptions) (Inspection, error) {
 		inspection.Source = &report
 		sourceMessages = conversation.Messages
 		inspection.Warnings = append(inspection.Warnings, fidelityWarnings(report.Fidelity)...)
+	case errors.Is(err, ErrNoTransferableConversation):
+		// The provider resolved the source and read it in full; the source holds records that name no
+		// session. That is neither a failure to reach it nor a session to describe, so the warning says
+		// what the source is and the archive is still consulted for a session an earlier read stored.
+		inspection.Warnings = append(inspection.Warnings, fmt.Sprintf(
+			"%v; an archive can still hold a session an earlier read stored", err))
 	case errors.Is(err, ErrNotFound):
 		inspection.Warnings = append(inspection.Warnings, fmt.Sprintf(
 			"no readable source session for %s:%s", opts.Ref.Provider, opts.Ref.ID))
