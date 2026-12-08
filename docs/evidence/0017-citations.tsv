@@ -16,9 +16,9 @@
 rule_id	test	package	artifact
 A1	TestVisualStudioCopilotSourceReadAnswersItsOwnProviderAndRecords	./internal/ccc	§3 the source read: provider identity, project, no cwd, counts, both prompts, every plain answer, both calls with their recorded results
 A2	TestVisualStudioCopilotSourceRecordsOnlyObservedSpanEvidence	./internal/ccc	§3 traceability: every text-only record is in a span's recorded messages, every call and result is the span's own
-A3	TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct	./internal/ccc	§3 the three Copilot sources keep distinct labels and session identities, and neither is a target
+A3	TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct	./internal/ccc	§3 the three Copilot sources keep distinct provider ids and display names, and none is a target (the trace session's own id namespace is A1's)
 A4	TestVisualStudioCopilotSourceResolvesByItsOwnTracePath	./internal/ccc	§3 discovery: the trace's own path resolves the same conversation, and a usage-only trace by path answers the refusal
-B1	TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence	./internal/ccc	§4 the conversion: carried counts, every loss row, the container boundary, the installed file's records, source intact
+B1	TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence	./internal/ccc	§4 the conversion: carried counts, its counted loss rows (unresolved, unprojected dialogue; session_cwd), the container boundary, the installed file's records, source intact
 B2	TestCodexRolloutRecordsTheWorkingDirectoryItIsGiven	./internal/ccc	§4 the Codex cwd rule: the source's own, the caller's with session_cwd, the refusal
 C1	TestVisualStudioCopilotSourceRefusesATraceWithNoConversation	./internal/ccc	§4 the usage-only trace refuses through the reader, inspect and Continue, and writes no target session
 C2	TestVisualStudioCopilotSourceRefusesWithoutADirectoryToRecord	./internal/ccc	§4 the product path refuses before a file when no directory stands in

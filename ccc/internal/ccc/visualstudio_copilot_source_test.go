@@ -324,8 +324,8 @@ func recordedJSONHolds(raw, text string) bool {
 
 // TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct pins the goal's identity clause: the trace
 // provider is Visual Studio Copilot's own, consistently different from VS Code Copilot and the GitHub
-// Copilot CLI in provider id, display name and session identity, and this build writes none of the three
-// as a target.
+// Copilot CLI in provider id and display name (the trace session's own id namespace is the read's,
+// pinned above), and this build writes none of the three as a target.
 func TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct(t *testing.T) {
 	reader := NewSourceReader(fixtureConfig(t))
 	providers := []struct{ id, label string }{

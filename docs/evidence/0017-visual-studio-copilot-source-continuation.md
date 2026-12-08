@@ -23,16 +23,17 @@ record quotes output; a partial quote is marked where it is cut.
 - **`ccc/internal/ccc/reader.go`** (+17L) and **`inspect.go`** (+6L) — `ErrNoTransferableConversation`,
   wrapped with `ErrNotFound`, for a source the provider resolved and read in full that produced no session;
   `inspect` names that answer instead of "no readable source session". No carried file changed.
-- **`ccc/cmd/ccc/main.go`** (+41L) — the help paragraph for `visualstudio-copilot` (the trace, the
+- **`ccc/cmd/ccc/main.go`** (+39/−2) — the help paragraph for `visualstudio-copilot` (the trace, the
   usage-only answer, the three Copilot sources' distinctness, no Visual Studio target), the example, the
   Codex cwd sentence, and the `--json` refusal document
   (`state: "no-transferable-conversation"`).
 - **`ccc/internal/ccc/visualstudio_copilot_source_test.go`** (new, 637L) — the read's identity, project,
   no cwd, counts, prompts, plain answers, calls and recorded results; traceability of every text-only
   record to a span's own messages and of every call/result to its `execute_tool` span; the three Copilot
-  sources' distinct labels and no target; id and trace-path resolution; the Codex conversion with every
-  loss row, the container boundary, the installed file's own records and source immutability; the
-  usage-only refusal through the reader, `inspect` and `Continue`; the no-cwd refusal.
+  sources' distinct labels and no target; id and trace-path resolution; the Codex conversion's counted
+  loss rows (`unresolved_dialogue`, `unprojected_dialogue`, `session_cwd`), the container boundary, the
+  installed file's own records and source immutability; the usage-only refusal through the reader,
+  `inspect` and `Continue`; the no-cwd refusal.
 - **`ccc/cmd/ccc/main_test.go`** (+121L) — the CLI's human block (source display name, target id, printed
   resume, loss rows), its JSON identity, the usage-only refusal document, the refused
   `--to visualstudio-copilot`, and the help claims.
@@ -59,7 +60,7 @@ Quoted from a run of this increment's final tree:
 ```
 gate: <repo>
 gate: go=<go tool> module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3673 file(s) gofmt-clean
+  PASS     gofmt       3675 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
@@ -94,10 +95,13 @@ data directory, answered the inherited provider's own read (selected fields of t
 "agent": "Visual Studio Copilot",
 "identity": {"provider": "visualstudio-copilot", "agent": "Visual Studio Copilot",
              "session_id": "visualstudio-copilot:7f3a9c21-5d64-4e18-9b07-2c6d8a4f1e35",
-             "project": "visualstudio", "cwd": null}
+             "project": "visualstudio"}
 "counts": {"messages": 8, "user_messages": 2, "assistant_messages": 6, "tool_calls": 2, "tool_results": 2}
 "fidelity": {"read_from": "source"}
 ```
+
+The identity carries no working directory (the command's JSON omits `cwd`): a trace records none, which
+is why §4's Codex metadata records the caller's directory instead.
 
 The read's order is the trace's own: the first prompt, the read step's text, the `get_file` call with its
 recorded result, the cap answer, the second prompt, the test-run text, the terminal call with its recorded
