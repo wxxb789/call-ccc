@@ -1,6 +1,6 @@
 # Plan — 0014: DeepSeek Harness continuation (both directions)
 
-Contract: [`docs/goals/0014-deepseek-harness-continuation.md`](../goals/0014-deepseek-harness-continuation.md).
+Contract: [`docs/goals/archive/0014-deepseek-harness-continuation.md`](../goals/archive/0014-deepseek-harness-continuation.md).
 Evidence: [`docs/evidence/0014-deepseek-harness-continuation.md`](../evidence/0014-deepseek-harness-continuation.md).
 Citations: [`docs/evidence/0014-citations.tsv`](../evidence/0014-citations.tsv).
 

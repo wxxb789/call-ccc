@@ -1,7 +1,7 @@
 # Evidence — 0014 — Continue conversations into and out of DeepSeek Harness
 
 Branch `wxxb789/call-ccc-0014` at base `82ec5df` (0021's squash merge). Contract:
-[`docs/goals/0014-deepseek-harness-continuation.md`](../goals/0014-deepseek-harness-continuation.md); plan:
+[`docs/goals/archive/0014-deepseek-harness-continuation.md`](../goals/archive/0014-deepseek-harness-continuation.md); plan:
 [`docs/plans/0014-deepseek-harness-continuation.md`](../plans/0014-deepseek-harness-continuation.md);
 citations: [`0014-citations.tsv`](0014-citations.tsv).
 

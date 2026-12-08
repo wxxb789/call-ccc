@@ -948,3 +948,33 @@ func openCodeRoute() targetRoute {
 		StructureReader:       structureReaderOpenCode,
 	}
 }
+
+func codexFormatLimits() []FormatLimit {
+	return []FormatLimit{
+		{
+			Category: "attachments",
+			Detail: "a message's own attachments and images are not in the source read at all: the " +
+				"inherited reader keeps a message's text, so a conversion cannot say whether a " +
+				"message had one and claims no count either way. A tool result is the exception: its " +
+				"content field is read as the provider recorded it, and a block the target's " +
+				"text-only output has no field for is reported by count " +
+				"(unrepresentable_result_blocks)",
+		},
+		{
+			Category: "provider_and_model",
+			Detail: "the source's provider and model binding cannot travel: the written session records " +
+				"the target's own configured model provider, which is what its loader checks, and no " +
+				"model, so the target keeps choosing the model it resumes with",
+		},
+		{
+			Category: "paginated_thread_store",
+			Detail: "only the target's portable rollout is written; its paginated thread store is the " +
+				"target harness's own, and it migrates the session on its own",
+		},
+		{
+			Category: "replay",
+			Detail: "carried tool calls and results are history: the target does not replay them, and a " +
+				"resumed turn is free to run its own tools",
+		},
+	}
+}
