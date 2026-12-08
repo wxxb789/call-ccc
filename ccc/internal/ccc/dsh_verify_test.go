@@ -299,6 +299,9 @@ func TestProbeDSHBinaryReportsAMissingBinary(t *testing.T) {
 // \\?\ prefix its canonicalisation adds, and both name one file.
 func TestTrimWindowsVerbatimPath(t *testing.T) {
 	for verbatim, plain := range map[string]string{
+		`\\?\C:\work\session.jsonl`: `C:\work\session.jsonl`,
+		`\\?\UNC\server\share\file`: `\\server\share\file`,
+		`C:\work\session.jsonl`:     `C:\work\session.jsonl`,
 	} {
 		if got := trimWindowsVerbatimPath(verbatim); got != plain {
 			t.Errorf("trimWindowsVerbatimPath(%q) = %q, want %q", verbatim, got, plain)
