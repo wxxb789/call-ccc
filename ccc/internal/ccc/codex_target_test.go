@@ -3,6 +3,7 @@ package ccc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -183,6 +184,101 @@ func TestCodexRolloutRecordShape(t *testing.T) {
 	}
 	if callID := payloadField(t, lines[7], "call_id"); callID != "toolu_1" {
 		t.Errorf("tool result call_id = %q, want the call's own id", callID)
+	}
+}
+
+// TestCodexRolloutRecordsTheWorkingDirectoryItIsGiven pins the session metadata's directory rule: the
+// source's own when the read recorded one, the caller's when it recorded none, and a refusal before a
+// file when there is neither -- Codex's own loader reads a metadata record without one as no session
+// metadata at all, so a rollout that omits it is not convertible history, it is an unloadable file.
+func TestCodexRolloutRecordsTheWorkingDirectoryItIsGiven(t *testing.T) {
+	conversation := func(cwd string) Conversation {
+		conv := testConversation(
+			Message{Ordinal: 0, Role: string(parser.RoleUser), Dialogue: "Check the retry policy.",
+				DialogueProjected: true},
+		)
+		conv.Source.Cwd = cwd
+		return conv
+	}
+
+	t.Run("the source's own directory", func(t *testing.T) {
+		rollout, err := ConvertToCodexRollout(conversation("/work/project"), testOptions())
+		if err != nil {
+			t.Fatalf("converting: %v", err)
+		}
+		lines := decodeRollout(t, rollout.Data)
+		if got := payloadField(t, lines[0], "cwd"); got != "/work/project" {
+			t.Errorf("session_meta.cwd = %q, want the source's own directory", got)
+		}
+		if loss := lossCount(t, rollout.Losses, "session_cwd"); loss.Count != 0 {
+			t.Errorf("session_cwd = %+v, want no row counted for a directory the source recorded", loss)
+		}
+	})
+
+	t.Run("the caller's directory", func(t *testing.T) {
+		options := testOptions()
+		options.FallbackCwd = "/work/elsewhere"
+		rollout, err := ConvertToCodexRollout(conversation(""), options)
+		if err != nil {
+			t.Fatalf("converting: %v", err)
+		}
+		lines := decodeRollout(t, rollout.Data)
+		if got := payloadField(t, lines[0], "cwd"); got != "/work/elsewhere" {
+			t.Errorf("session_meta.cwd = %q, want the caller's directory", got)
+		}
+		if rollout.Cwd != "/work/elsewhere" {
+			t.Errorf("rollout cwd = %q, want the directory the file records", rollout.Cwd)
+		}
+		loss := lossCount(t, rollout.Losses, "session_cwd")
+		if loss.Disposition != DispositionCarriedWithCaveat || loss.Count != 1 {
+			t.Errorf("session_cwd = %+v, want the substituted directory reported once", loss)
+		}
+	})
+
+	t.Run("neither", func(t *testing.T) {
+		if _, err := ConvertToCodexRollout(conversation(""), testOptions()); !errors.Is(err, ErrNoTargetCwd) {
+			t.Fatalf("error = %v, want ErrNoTargetCwd", err)
+		}
+	})
+}
+
+// TestCodexRolloutKeepsRepeatedToolIDsApart pins the handling of a source that answers one tool-use id on
+// two records: each call is written as the separate invocation its own record holds, under the id the
+// source recorded, and the reuse is counted rather than merged away.
+func TestCodexRolloutKeepsRepeatedToolIDsApart(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: string(parser.RoleUser), Dialogue: "list it", DialogueProjected: true},
+		Message{Ordinal: 1, Role: string(parser.RoleAssistant),
+			ToolCalls: []ToolCall{{ToolUseID: "toolu_shared", Name: "Bash", InputJSON: `{"command":"ls"}`}}},
+		Message{Ordinal: 2, Role: string(parser.RoleUser), Dialogue: "and where", DialogueProjected: true},
+		Message{Ordinal: 3, Role: string(parser.RoleAssistant),
+			ToolCalls: []ToolCall{{ToolUseID: "toolu_shared", Name: "Bash", InputJSON: `{"command":"pwd"}`}}},
+	)
+	rollout, err := ConvertToCodexRollout(conversation, testOptions())
+	if err != nil {
+		t.Fatalf("converting: %v", err)
+	}
+	if rollout.Carried.ToolCalls != 2 {
+		t.Errorf("carried tool calls = %d, want both records' calls", rollout.Carried.ToolCalls)
+	}
+	var callIDs, arguments []string
+	for _, line := range decodeRollout(t, rollout.Data) {
+		if line.Type != "response_item" || payloadField(t, line, "type") != "function_call" {
+			continue
+		}
+		callIDs = append(callIDs, payloadField(t, line, "call_id"))
+		arguments = append(arguments, payloadField(t, line, "arguments"))
+	}
+	wantArguments := []string{`{"command":"ls"}`, `{"command":"pwd"}`}
+	if len(callIDs) != 2 || callIDs[0] != "toolu_shared" || callIDs[1] != "toolu_shared" {
+		t.Errorf("written call ids = %v, want the source's own id on both calls", callIDs)
+	}
+	if strings.Join(arguments, "\n") != strings.Join(wantArguments, "\n") {
+		t.Errorf("written arguments = %v, want each record's own in the read's order", arguments)
+	}
+	if loss := lossCount(t, rollout.Losses, "repeated_tool_ids"); loss.Disposition !=
+		DispositionCarriedWithCaveat || loss.Count != 1 {
+		t.Errorf("repeated_tool_ids = %+v, want the second use of the id counted once", loss)
 	}
 }
 
@@ -1269,7 +1365,11 @@ func TestCodexRolloutKeepsALiteralThinkingBlockThroughAnInheritedReader(t *testi
 					"as the record's own bytes: the reader renders nothing, so nothing shows the block to "+
 					"be a rendering of the trace recorded beside it", dialogue.Text, dialogue.State, literal)
 			}
-			rollout, err := ConvertToCodexRollout(conversation, testOptions())
+			options := testOptions()
+			// The Vibe transcript this case reads records no working directory, and a Codex rollout's
+			// metadata always records one (the writer's own refusal is pinned separately).
+			options.FallbackCwd = "/work/project"
+			rollout, err := ConvertToCodexRollout(conversation, options)
 			if err != nil {
 				t.Fatalf("converting: %v", err)
 			}

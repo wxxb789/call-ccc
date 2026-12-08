@@ -21,9 +21,11 @@ type codexEnvelope struct {
 }
 
 type codexSessionMetaPayload struct {
-	ID            string    `json:"id"`
-	Timestamp     string    `json:"timestamp"`
-	Cwd           string    `json:"cwd,omitempty"`
+	ID        string `json:"id"`
+	Timestamp string `json:"timestamp"`
+	// Codex's own reader deserializes a session_meta without cwd as no session metadata at all ("rollout
+	// … does not start with session metadata", measured on 0.174.0), so every rollout records one.
+	Cwd           string    `json:"cwd"`
 	Originator    string    `json:"originator"`
 	CLIVersion    string    `json:"cli_version"`
 	Source        string    `json:"source"`

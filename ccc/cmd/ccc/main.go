@@ -46,6 +46,12 @@ usage:
   (<root>/opencode.db), which only the harness writes: an OpenCode source is read from the store as it
   stands, and the OpenCode target's installation is that harness's own importer.
 
+  vscode-copilot names a VS Code chat session (workspaceStorage/<hash>/chatSessions/<uuid>.json, or the
+  JSONL operation log the editor grows beside it, and the globalStorage windows), read by the inherited
+  AgentsView provider. It is a different source from the GitHub Copilot CLI (copilot) and Visual Studio
+  Copilot (visualstudio-copilot). VS Code is a source only: this build writes no chat session back into
+  the editor, so the target is always another harness.
+
   continue reads that session through the inherited AgentsView reader, writes it as a NEW native
   session of the target harness, installs it where that harness keeps its sessions, and reports the
   target's own session id and resume command. It never changes the source session and never replaces
@@ -60,6 +66,7 @@ usage:
       ccc continue opencode:ses_5f2a1c47d9e34b6a8f0c1d2e3b4a5c6d --to codex # OpenCode → Codex (its store)
       ccc continue deepseek-harness:01a1c340-9b1e-7c42-8f6a-3d2e5c7b9a10 --to codex # DeepSeek Harness → Codex
       ccc continue claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 --to dsh  # Claude Code → DeepSeek Harness
+      ccc continue vscode-copilot:aa11bb22-cc33-4dd4-ee55-ff6677889900 --to codex # VS Code Copilot → Codex
   and the result says which command resumes it (for Codex: CODEX_HOME=<dir> codex resume <session-id>;
   for Claude Code: cd <dir> && CLAUDE_CONFIG_DIR=<dir> claude --resume <session-id>; for Pi:
   cd <dir> && PI_CODING_AGENT_DIR=<dir> pi --session <session-id>; for Oh My Pi:
@@ -77,6 +84,10 @@ usage:
   resolve. DeepSeek Harness has no resume flag in the profiles it ships: its native resume is the ACP
   interface its printed command starts (session/resume, then session/prompt), and the report's format
   limits say so.
+  A Codex rollout records a session working directory, and Codex's own loader reads a metadata record
+  without one as no session metadata at all. A source that recorded none (a VS Code chat session records
+  a workspace name, not a directory) is written with this command's own working directory, and the
+  conversion reports it (session_cwd) as the conversion's observation rather than the source's.
 
   A conversion is a snapshot of the source at one moment: it reads the source as it is and writes a new
   session, so converting the same source again after it has grown writes another new session -- never a
@@ -523,6 +534,7 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 		Target:       *target,
 		TargetHome:   *targetHome,
 		TargetBinary: *targetBinary,
+		WorkingDir:   processWorkingDir(),
 		DryRun:       *dryRun,
 		Verify:       *verify,
 		ResumePrompt: *resumePrompt,
@@ -607,6 +619,17 @@ func writesTarget(target string) bool {
 // conversion.
 var continueRun = ccc.Continue
 
+// processWorkingDir is the directory this command runs from: a target format that records a session
+// working directory the source never recorded records this one. It is a seam so a case can pin the
+// directory instead of depending on where the test binary happens to run.
+var processWorkingDir = func() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	return dir
+}
+
 // newContinueReader builds the reader a continue run reads sources through. It is a package-level seam
 // so a case can observe that a refused command line opens no source (the selection refusal's
 // zero-reader-call assertion); the default is the real reader.
@@ -672,6 +695,10 @@ func writeContinuation(out io.Writer, result ccc.ContinueResult) {
 	fmt.Fprintf(out, "%s:%s → %s\n", result.Ref.Provider, result.Ref.ID, result.Target)
 	if source := result.Source; source != nil {
 		fmt.Fprintf(out, "  source:       %s\n", valueOr(source.Identity.SourcePath, source.Identity.DisplayPath))
+		// The registry's name is what tells this Copilot from the CLI's and Visual Studio's.
+		if source.Identity.Agent != "" {
+			fmt.Fprintf(out, "  source agent: %s\n", source.Identity.Agent)
+		}
 		fmt.Fprintf(out, "  read from:    %s\n", result.Conversion.ReadFrom)
 		fmt.Fprintf(out, "  conversation: %s\n", describeCounts(source.Counts))
 		// A read that skipped source content says so here as well as in its own loss category: the

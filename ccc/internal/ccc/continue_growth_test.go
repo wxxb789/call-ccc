@@ -1000,6 +1000,7 @@ func TestConversionOfAWholeFileJSONSourceClaimsNoRecordBoundary(t *testing.T) {
 		Config:       cfg,
 		TargetHome:   t.TempDir(),
 		TargetBinary: missingTargetBinary,
+		WorkingDir:   t.TempDir(),
 		Verify:       VerifyNone,
 	})
 	if err != nil {

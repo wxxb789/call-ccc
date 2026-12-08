@@ -167,7 +167,7 @@ func TestCodexSelectedConversionRefusesARecordWithNoTruthfulRepresentation(t *te
 // target's field can hold, so the whole selection is refused rather than a half-unit installed.
 func TestCodexSelectedConversionRefusesAClosedUnitWhoseResultCannotBeWritten(t *testing.T) {
 	conversation := Conversation{
-		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Source:   SourceIdentity{Provider: claudeCodeProvider, Cwd: "/work/project"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
 		Messages: []Message{
 			{Ordinal: 0, Role: "user", Content: "go"},
@@ -198,7 +198,7 @@ func TestCodexSelectedConversionRefusesAClosedUnitWhoseResultCannotBeWritten(t *
 // when its carrier record crosses for a linked result beside it.
 func TestCodexSelectedConversionWritesOnlyTheClosureResults(t *testing.T) {
 	conversation := Conversation{
-		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Source:   SourceIdentity{Provider: claudeCodeProvider, Cwd: "/work/project"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
 		Messages: []Message{
 			{Ordinal: 0, Role: "user", Content: "go"},
@@ -312,7 +312,7 @@ func TestSelectionStructureTurnsRedWhenThePlanAndTheArtifactDisagree(t *testing.
 // the text silently dropped.
 func TestCodexSelectedConversionRefusesARecordWhoseTextCannotBeCarried(t *testing.T) {
 	conversation := Conversation{
-		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Source:   SourceIdentity{Provider: claudeCodeProvider, Cwd: "/work/project"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
 		Messages: []Message{
 			{Ordinal: 0, Role: "system", Content: "a system reminder",
@@ -337,7 +337,7 @@ func TestCodexSelectedConversionRefusesARecordWhoseTextCannotBeCarried(t *testin
 // evidence, so a selected boundary carrying a call is refused rather than losing the call silently.
 func TestCodexSelectedConversionRefusesACallTheWriterSkips(t *testing.T) {
 	conversation := Conversation{
-		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Source:   SourceIdentity{Provider: claudeCodeProvider, Cwd: "/work/project"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
 		Messages: []Message{
 			{Ordinal: 0, Role: "user", IsCompactBoundary: true, Content: "a summary",
@@ -362,7 +362,7 @@ func TestCodexSelectedConversionRefusesACallTheWriterSkips(t *testing.T) {
 // refuses rather than install a session with no history.
 func TestCodexSelectedConversionRefusesAnEmptySelection(t *testing.T) {
 	conversation := Conversation{
-		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Source:   SourceIdentity{Provider: claudeCodeProvider, Cwd: "/work/project"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
 		Messages: []Message{{Ordinal: 0, Role: "user"}},
 	}
@@ -388,7 +388,7 @@ func TestCodexSelectedConversionRefusesAnEmptySelection(t *testing.T) {
 // rather than refused for a spelling difference.
 func TestCodexSelectedConversionCanonicalisesOneArgumentObject(t *testing.T) {
 	conversation := Conversation{
-		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Source:   SourceIdentity{Provider: claudeCodeProvider, Cwd: "/work/project"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
 		Messages: []Message{
 			{Ordinal: 0, Role: "assistant", Dialogue: "the call", DialogueProjected: true,
@@ -588,7 +588,7 @@ func TestSelectedConversionReportAccountsForEverySourceRecord(t *testing.T) {
 // surfaced. The earlier sibling is selected and must be emitted.
 func TestCodexSelectedConversionUsesBoundMembershipNotTheLineWalk(t *testing.T) {
 	conversation := Conversation{
-		Source:   SourceIdentity{Provider: claudeCodeProvider},
+		Source:   SourceIdentity{Provider: claudeCodeProvider, Cwd: "/work/project"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
 		Branch:   &BranchRead{Resolved: false},
 		Messages: []Message{

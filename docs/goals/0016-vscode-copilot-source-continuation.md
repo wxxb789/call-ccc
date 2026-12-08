@@ -1,6 +1,9 @@
 # 0016 — Continue VS Code Copilot conversations in another harness
 
-**Status:** Ready  
+**Status:** Implemented on `wxxb789/ccc-0016-s1`; awaiting operator acceptance. Ready 2026-11-21
+(deferred that day for the missing VS Code environment; activated 2026-12-08). Acceptance surface:
+[`docs/evidence/0016-vscode-copilot-source-continuation.md`](../evidence/0016-vscode-copilot-source-continuation.md)
+and [`docs/evidence/0016-citations.tsv`](../evidence/0016-citations.tsv).
 **Prerequisite:** [0002 — Continue a Claude Code session in Codex](archive/0002-claude-to-codex-continuation.md). Independent of 0003–0015 and 0017.
 
 ## Intended advance

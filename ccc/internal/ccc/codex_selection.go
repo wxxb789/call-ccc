@@ -13,6 +13,7 @@ func convertSelectedToCodexTarget(selection closedSelection, in targetConvertInp
 		Provider:     in.Provider,
 		Now:          in.Now,
 		MaxToolNames: in.MaxToolNames,
+		FallbackCwd:  in.FallbackCwd,
 	})
 	if err != nil {
 		return convertedTarget{}, err

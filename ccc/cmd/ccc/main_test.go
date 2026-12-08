@@ -100,6 +100,7 @@ func isolatedEnvironment(t *testing.T) (dataDir string) {
 	t.Setenv("CODEX_SESSIONS_DIR", filepath.Join(root, "codex"))
 	t.Setenv("PI_DIR", filepath.Join(root, "pi"))
 	t.Setenv("OMP_DIR", filepath.Join(root, "omp"))
+	t.Setenv("VSCODE_COPILOT_DIR", filepath.Join(root, "vscode-copilot"))
 	return dataDir
 }
 
@@ -2557,4 +2558,78 @@ func jsonStrings(value any) []string {
 		}
 	}
 	return found
+}
+
+// vscodeCopilotSessionID is the committed VS Code Copilot fixture's own session id: the document's
+// `sessionId`, which the provider reports as the reference's id.
+const vscodeCopilotSessionID = "aa11bb22-cc33-4dd4-ee55-ff6677889900"
+
+// TestContinueFromAVSCodeCopilotSessionNamesItsSourceAndRecordsTheCallersDirectory pins goal 0016's CLI
+// half: the run reads the editor's own chat session through the inherited provider, records the process
+// directory where the source recorded none, and the human block names the source as VS Code's Copilot --
+// beside the target id and the printed resume command -- rather than the separate Copilot CLI.
+func TestContinueFromAVSCodeCopilotSessionNamesItsSourceAndRecordsTheCallersDirectory(t *testing.T) {
+	continueEnvironment(t)
+	binary := stubTargetBinary(t)
+	t.Setenv(stubLoadModeEnv, stubLoadSelfMode)
+	working := t.TempDir()
+	previous := processWorkingDir
+	processWorkingDir = func() string { return working }
+	defer func() { processWorkingDir = previous }()
+
+	code, stdout, stderr := runCLI(t, "continue", "vscode-copilot:"+vscodeCopilotSessionID, "--to",
+		"codex", "--target-binary", binary, "--verify", "load")
+	if code != exitOK {
+		t.Fatalf("exit %d, want %d (stderr %q)", code, exitOK, stderr)
+	}
+	for _, want := range []string{
+		"vscode-copilot:" + vscodeCopilotSessionID + " → codex",
+		"source agent: VSCode Copilot",
+		"working dir:  " + working,
+		"target id:",
+		"resume:",
+		"carried-with-caveat: session_cwd ×1",
+		"omitted:      unresolved_dialogue ×2",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the human block does not carry %q:\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "source agent: Copilot\n") {
+		t.Errorf("the block names the Copilot CLI's provider for an editor chat session:\n%s", stdout)
+	}
+
+	code, stdout, stderr = runCLI(t, "continue", "vscode-copilot:"+vscodeCopilotSessionID, "--to",
+		"codex", "--target-binary", binary, "--verify", "load", "--json")
+	document := continueDocumentOf(t, code, stdout, stderr)
+	source, _ := document["source"].(map[string]any)
+	identity, _ := source["identity"].(map[string]any)
+	if identity["provider"] != "vscode-copilot" || identity["agent"] != "VSCode Copilot" {
+		t.Errorf("the document's source identity = %v, want the editor's own provider", identity)
+	}
+	target, _ := document["target_session"].(map[string]any)
+	if target["provider"] != "codex" || target["cwd"] != working {
+		t.Errorf("the document's target = %v, want codex and the caller's directory", target)
+	}
+}
+
+// TestHelpDistinguishesTheVSCodeCopilotSource pins the help's own claim about the source: a first-time
+// reader is told where the editor's chat sessions live, that they are a different source from the Copilot
+// CLI and Visual Studio Copilot, and that the editor is not a target.
+func TestHelpDistinguishesTheVSCodeCopilotSource(t *testing.T) {
+	code, stdout, stderr := runCLI(t, "help")
+	if code != exitOK {
+		t.Fatalf("exit %d, want %d (stderr %q)", code, exitOK, stderr)
+	}
+	flat := strings.Join(strings.Fields(stdout), " ")
+	for _, want := range []string{
+		"vscode-copilot names a VS Code chat session",
+		"a different source from the GitHub Copilot CLI (copilot) and Visual Studio Copilot",
+		"this build writes no chat session back into the editor",
+		"ccc continue vscode-copilot:" + vscodeCopilotSessionID + " --to codex",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("help does not state %q", want)
+		}
+	}
 }

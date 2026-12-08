@@ -1,0 +1,22 @@
+# 0016's acceptance surface: one row per obligation a gate-runnable Go test discharges.
+# rule_id	test	package	artifact
+# A: the source read; B: the Codex conversion and its writer rules; C: the refusal; D: the CLI surface.
+# Deliberately left out, with reasons:
+# The native arms -- Codex's own `thread/resume`/`thread/read` over the installed rollout and one real turn --
+#   need the Codex binary, so they are not gate steps. Their run is recorded verbatim in
+#   docs/evidence/0016-vscode-copilot-source-continuation.md §5 and scripts/vscode-copilot-native-check.py is
+#   the re-runnable arm. That arm's pure readers (the fixture-derived expectations, the report's loss rows,
+#   the installed records, the printed invocation's shell reading) are Python cases under scripts/tests/
+#   (selftest); this four-column form holds Go tests only.
+# The heredoc-style source of the read (a chat-sessions document with no working directory) is the inherited
+#   provider's own subject, not this build's: no row claims its parser.
+rule_id	test	package	artifact
+A1	TestVSCodeCopilotSourceReadAnswersItsOwnProviderAndRecords	./internal/ccc	§3 the source read: provider identity, counts, hidden invocation deduped, no cwd, no projection
+A2	TestVSCodeCopilotSourceResolvesByItsOwnPath	./internal/ccc	§3 discovery: the provider is configured, and the document's own path resolves the same session
+A3	TestVSCodeCopilotSourceJSONLOperationLogReadsTheSameConversation	./internal/ccc	§3 the growing form: the JSONL operation log reconstructs the same conversation
+B1	TestVSCodeCopilotSourceContinuesIntoCodexWithItsOwnEvidence	./internal/ccc	§4 the conversion: carried counts, every loss row, the installed file's own records, source intact
+B2	TestCodexRolloutRecordsTheWorkingDirectoryItIsGiven	./internal/ccc	§4 the Codex cwd rule: the source's own, the caller's with session_cwd, the refusal
+B3	TestCodexRolloutKeepsRepeatedToolIDsApart	./internal/ccc	§4 repeated tool ids: both calls written under the source's id, counted, never merged
+C1	TestVSCodeCopilotSourceRefusesWithoutADirectoryToRecord	./internal/ccc	§4 the product path refuses before a file when no directory stands in
+D1	TestContinueFromAVSCodeCopilotSessionNamesItsSourceAndRecordsTheCallersDirectory	./cmd/ccc	§6 the CLI: source id and display name, target id, printed resume, losses in the human block
+D2	TestHelpDistinguishesTheVSCodeCopilotSource	./cmd/ccc	§6 help: where the sessions live, the three Copilot sources kept distinct, no VS Code target

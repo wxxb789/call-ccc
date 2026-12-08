@@ -65,13 +65,17 @@ type ContinueOptions struct {
 	StrictSelection *bool
 	TargetHome      string
 	TargetBinary    string
-	DryRun          bool
-	Verify          string
-	ResumePrompt    string
-	Timeout         time.Duration
-	Now             time.Time
-	MaxToolNames    int
-	Stderr          io.Writer
+	// WorkingDir is the directory this run executes from. A target whose format records a session
+	// working directory the source never recorded writes this one and reports it (session_cwd); the
+	// CLI fills it from the process directory.
+	WorkingDir   string
+	DryRun       bool
+	Verify       string
+	ResumePrompt string
+	Timeout      time.Duration
+	Now          time.Time
+	MaxToolNames int
+	Stderr       io.Writer
 }
 
 // Continue converts a source session into a new native session of the target harness, installs it,
@@ -188,6 +192,7 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		ModelVariant:   facts.ModelVariant,
 		Agent:          facts.Agent,
 		ProviderDetail: facts.ProviderDetail,
+		FallbackCwd:    opts.WorkingDir,
 		Now:            opts.Now,
 		MaxToolNames:   opts.MaxToolNames,
 	}
