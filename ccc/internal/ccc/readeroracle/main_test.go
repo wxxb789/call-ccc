@@ -233,8 +233,6 @@ const (
 	visualStudioOracleEmptyID   = "2b8d4f60-3c17-4a95-8e21-6f0b9d5c7a43"
 )
 
-// readVisualStudio reads the committed Visual Studio Copilot trace through the same reader the command
-// prints, with the provider pointed at the committed fixtures.
 func readVisualStudio(t *testing.T, session string) (ccc.Conversation, error) {
 	t.Helper()
 	cfg, err := config.Default()
@@ -248,9 +246,6 @@ func readVisualStudio(t *testing.T, session string) (ccc.Conversation, error) {
 	return read(context.Background(), cfg, ccc.Ref{Provider: "visualstudio-copilot", ID: session})
 }
 
-// TestReaderOracleAnswersTheVisualStudioTrace pins the oracle's answer for goal 0017's transferable
-// trace: two prompts, the four plain answers the chat spans recorded, and the two execute_tool calls with
-// their arguments, all under the trace provider's own identity and no working directory.
 func TestReaderOracleAnswersTheVisualStudioTrace(t *testing.T) {
 	conversation, err := readVisualStudio(t, visualStudioOracleSessionID)
 	if err != nil {
@@ -288,9 +283,7 @@ func TestReaderOracleAnswersTheVisualStudioTrace(t *testing.T) {
 	}
 }
 
-// TestReaderOracleWritesTheVisualStudioSourceIdentity pins the wire fields the native check reads for
-// this source: the provider, the registry display name and the trace's project, so a renamed field here
-// would leave the check asserting against a zero value rather than the reader's answer.
+// The native check reads provider, agent, project, cwd and messages[].tool_calls[] from this document.
 func TestReaderOracleWritesTheVisualStudioSourceIdentity(t *testing.T) {
 	conversation, err := readVisualStudio(t, visualStudioOracleSessionID)
 	if err != nil {
@@ -331,9 +324,6 @@ func TestReaderOracleWritesTheVisualStudioSourceIdentity(t *testing.T) {
 	}
 }
 
-// TestReaderOracleRefusesAUsageOnlyTrace pins the contrasting answer the native check asserts: the
-// provider resolves the trace and answers that it holds no conversation, so a check that expected a
-// session would be asserting against an answer the reader never gave.
 func TestReaderOracleRefusesAUsageOnlyTrace(t *testing.T) {
 	_, err := readVisualStudio(t, visualStudioOracleEmptyID)
 	if !errors.Is(err, ccc.ErrNoTransferableConversation) {

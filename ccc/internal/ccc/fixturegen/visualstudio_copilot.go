@@ -6,10 +6,8 @@ import (
 	"strings"
 )
 
-// The two Visual Studio Copilot trace fixtures: one conversation whose spans record prompts, responses
-// and tool evidence, and one trace whose spans record token usage only. Both are OpenTelemetry JSONL
-// exports named the way Visual Studio names them, so the inherited provider discovers them from one
-// trace root without reading a second format.
+// Both traces are OpenTelemetry JSONL exports named the way Visual Studio names them, so the inherited
+// provider discovers them from one trace root.
 const (
 	vsCopilotSessionID          = "7f3a9c21-5d64-4e18-9b07-2c6d8a4f1e35"
 	vsCopilotUsageOnlySessionID = "2b8d4f60-3c17-4a95-8e21-6f0b9d5c7a43"
@@ -35,10 +33,8 @@ const (
 	vsCopilotTestsResult   = "Passed! - Failed: 0, Passed: 2, Skipped: 0"
 )
 
-// vsCopilotConversationTrace is the transferable trace: two user turns of one agent conversation. Each
-// turn is a pair of chat spans (the call-producing step and the step that answers once the tool ran),
-// and each recorded tool call is answered by the execute_tool span that ran it. Every prompt, answer and
-// tool argument here is the only place those strings occur; the tests read them back from this file.
+// Every prompt, answer and tool argument here is the only place those strings occur; the tests read them
+// back from this file.
 func vsCopilotConversationTrace() string {
 	return strings.Join([]string{
 		vsCopilotSpanLine(vsCopilotSessionID, 0, 1, "a100000000000000", "invoke_agent GitHub Copilot",
@@ -76,10 +72,8 @@ func vsCopilotConversationTrace() string {
 	}, "\n") + "\n"
 }
 
-// vsCopilotUsageOnlyTrace is the contrasting trace: span records of one conversation that hold token
-// counts and a model id and no prompt, response or tool evidence at all. Its spans are neither chat
-// spans nor tool executions nor agent turns, so the inherited reader builds no message from them and a
-// conversion has nothing to transfer.
+// Token counts and a model id only: no prompt, response or tool, so the inherited reader builds no
+// message and a conversion has nothing to transfer.
 func vsCopilotUsageOnlyTrace() string {
 	return strings.Join([]string{
 		vsCopilotSpanLine(vsCopilotUsageOnlySessionID, 0, 1, "b200000000000001", "github.copilot.usage",

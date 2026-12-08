@@ -14,7 +14,7 @@ record quotes output; a partial quote is marked where it is cut.
 
 ## 1. What the increment changed
 
-- **`ccc/internal/ccc/fixturegen/visualstudio_copilot.go`** (new, 172L), `fixturegen/main.go` (+4L) and
+- **`ccc/internal/ccc/fixturegen/visualstudio_copilot.go`** (new, 166L), `fixturegen/main.go` (+3L) and
   **`ccc/internal/ccc/testdata/fixtures/visualstudio-copilot/`** — two sanitized OpenTelemetry JSONL
   traces under the provider's own trace root: one two-turn conversation (each turn a call-producing chat
   span, the `execute_tool` span that ran the call and recorded its result, and the chat span that answered
@@ -30,7 +30,7 @@ record quotes output; a partial quote is marked where it is cut.
   usage-only answer, the three Copilot sources' distinctness, no Visual Studio target), the example, the
   Codex cwd sentence, and the `--json` refusal document
   (`state: "no-transferable-conversation"`).
-- **`ccc/internal/ccc/visualstudio_copilot_source_test.go`** (new, 823L) — the read's identity, project,
+- **`ccc/internal/ccc/visualstudio_copilot_source_test.go`** (new, 775L) — the read's identity, project,
   no cwd, counts, prompts, plain answers, calls and recorded results; traceability of every text-only
   record to a span's own messages and of every call/result to its `execute_tool` span; the three Copilot
   sources' distinct labels and no target; id and trace-path resolution; the Codex conversion's counted
@@ -38,20 +38,20 @@ record quotes output; a partial quote is marked where it is cut.
   installed file's own records and source immutability; the usage-only refusal through the reader,
   `inspect` and `Continue`; a temp partial trace whose chat step records a call and no `execute_tool` span
   (no invented result, the gap counted); the no-cwd refusal.
-- **`ccc/internal/ccc/fixtures_test.go`** (+137L) — the refusal's boundary through a fixed provider: only
+- **`ccc/internal/ccc/fixtures_test.go`** (+125L) — the refusal's boundary through a fixed provider: only
   a complete `SkipNoSession` read with no excluded sessions answers it (an unsupported source and an
   all-malformed transcript are absence, source errors a provider failure), and the refusal still travels
   with `ErrNotFound` so a run reads the session from an archive that holds it.
-- **`ccc/cmd/ccc/main_test.go`** (+121L) — the CLI's human block (source display name, target id, printed
+- **`ccc/cmd/ccc/main_test.go`** (+111L) — the CLI's human block (source display name, target id, printed
   resume, loss rows), its JSON identity, the usage-only refusal document, the refused
   `--to visualstudio-copilot`, and the help claims.
-- **`ccc/internal/ccc/readeroracle/main_test.go`** (+114L) — the native arm's expectation oracle for this
+- **`ccc/internal/ccc/readeroracle/main_test.go`** (+104L) — the native arm's expectation oracle for this
   source: the reader's own prompts/answers/calls for the committed trace, the wire fields the check reads,
   and the usage-only refusal.
 - **`scripts/visualstudio-copilot-native-check.py`** (new, 541L) — the re-runnable native arm; every source
   expectation is the answer `readeroracle` printed for the copied trace, so the harness decodes no span
   itself, and each call's whole input object is compared with the installed arguments as parsed JSON.
-- **`scripts/tests/test_visualstudio_copilot_native_check.py`** (new, 288L) — the arm's pure readers under
+- **`scripts/tests/test_visualstudio_copilot_native_check.py`** (new, 272L) — the arm's pure readers under
   `selftest`.
 - **Documents** — this record, the citation manifest (16 rows), the plan, the goal's status,
   `docs/goals/README.md`, archived accepted goal 0016 (with its links), `docs/runtime-invariants.md`
@@ -73,7 +73,7 @@ gate: go=<go tool> module=ccc targets=./cmd/ccc/... ./internal/ccc/...
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at <upstream cache> is not a clean checkout of the pin, and this run does not delete a directory it did not create: <upstream cache> is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove <upstream cache> (or point CCC_UPSTREAM_CACHE elsewhere) and re-run
-  PASS     selftest    Ran 603 tests in 93.163s (rc=0)
+  PASS     selftest    Ran 603 tests in 66.403s (rc=0)
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
   PASS     secrets     no leaks found in 313 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)

@@ -1621,12 +1621,6 @@ func TestReadReportsAProviderFailureInsteadOfAbsence(t *testing.T) {
 	}
 }
 
-// TestReadAnswersACompleteEmptyParseByItsSkipReason pins the boundary of the no-transferable-conversation
-// refusal: a complete read that named no session answers it only when the provider's own reason is
-// SkipNoSession and it excluded nothing. Every other empty complete outcome is the reader's other
-// answers -- an unsupported source and a transcript whose every line was malformed are absence, and an
-// outcome carrying source errors is a provider failure -- because reporting those as "the source holds
-// no conversation" would name a source's content for a read that never reached one.
 func TestReadAnswersACompleteEmptyParseByItsSkipReason(t *testing.T) {
 	ctx := context.Background()
 	cfg := fixtureConfig(t)
@@ -1639,8 +1633,7 @@ func TestReadAnswersACompleteEmptyParseByItsSkipReason(t *testing.T) {
 	for _, testCase := range []struct {
 		name   string
 		reason parser.SkipReason
-		// excluded and errors build the outcome's other two fields; either alone disqualifies the
-		// refusal even when the skip reason says the source holds no session.
+		// Either field alone disqualifies the refusal, even with SkipNoSession.
 		excluded []string
 		errors   []parser.SourceError
 		want     error
@@ -1708,10 +1701,6 @@ func TestReadAnswersACompleteEmptyParseByItsSkipReason(t *testing.T) {
 	}
 }
 
-// TestContinueFallsBackToTheArchiveWhenTheSourceHoldsNoConversation pins the other half of that
-// boundary: the refusal travels *with* ErrNotFound, so a run whose source read answers it still consults
-// an archive that holds the session, and a caller gets a conversion with the archive named as where it
-// came from instead of a dead end.
 func TestContinueFallsBackToTheArchiveWhenTheSourceHoldsNoConversation(t *testing.T) {
 	cfg := fixtureConfig(t)
 	sourcePath := fixturePath(t, filepath.Join("claude", "-home-user-code-example-api",
@@ -1719,8 +1708,7 @@ func TestContinueFallsBackToTheArchiveWhenTheSourceHoldsNoConversation(t *testin
 	cfg = archiveFixtureCopy(t, cfg, sourcePath,
 		filepath.Join("-home-user-code-example-api", claudeFixtureRef.ID+".jsonl"))
 
-	// The source answers the provider's own "no session" skip for a complete read, which is the
-	// refusal; the archive it was ingested into still holds the session.
+	// The source answers the provider's own "no session" skip; the archive still holds the session.
 	reader, provider := readerOverFixedProvider(t, cfg, parser.AgentClaude)
 	provider.source = parser.SourceRef{
 		Provider:       parser.AgentClaude,

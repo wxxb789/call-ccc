@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
 """Regression tests for the pure readers in ``scripts/visualstudio-copilot-native-check.py`` (goal 0017).
 
-The native check needs the Codex binary, so the gate never runs it. These cases exercise the half that
-decides what it asserts: the expectations are the inherited reader's own answer for the source
-conversation (``ccc/internal/ccc/readeroracle`` prints it), never a second reading of an OpenTelemetry
-span in Python. The reader's treatment of the trace's shapes -- a chat step that records a tool call, the
-``execute_tool`` span that ran it, and a trace whose spans hold token counts and no conversation -- is
-pinned in Go beside that command (``ccc/internal/ccc/readeroracle/main_test.go``, against
-``agentsview/internal/parser/visualstudio_copilot.go``). The cases here pin that the expectations are
-derived from the answer those shapes produce, and that the report readers only recognise the shapes the
-route writes.
+The native check needs the Codex binary, so the gate never runs it. Expectations come from the inherited
+reader's own answer for the source conversation (``ccc/internal/ccc/readeroracle`` prints it), never a
+second reading of an OpenTelemetry span in Python: the reader is that format's one owner.
 """
 
 from __future__ import annotations
@@ -44,12 +38,10 @@ TESTS_COMMAND = "dotnet test tests/Retry.Tests --filter FullyQualifiedName~Retry
 
 
 def call(call_id: str, input_json: str) -> dict:
-    """One tool call as the reader answers it: its id and the input object it built."""
     return {"tool_use_id": call_id, "name": "read_file", "input_json": input_json}
 
 
 def conversation(messages: list[dict], **source) -> dict:
-    """One reader answer, with the source block the checks read."""
     return {"source": {"provider": NATIVE_CHECK.SOURCE_PROVIDER, "agent": "Visual Studio Copilot",
                        "project": "visualstudio", "cwd": "", **source},
             "messages": messages, "fidelity": {"malformed_lines": 0}}
@@ -57,8 +49,6 @@ def conversation(messages: list[dict], **source) -> dict:
 
 class ReaderEvidenceCheck(unittest.TestCase):
     def test_the_reads_answer_supplies_every_expectation(self) -> None:
-        # The committed fixture's answer, in the read's own order: two prompts, two text-only answers, the
-        # two execute_tool records with their results, and the test call's command.
         answer = conversation([
             {"ordinal": 0, "role": "user", "content": PROMPTS[0]},
             {"ordinal": 1, "role": "assistant", "content": ANSWERS[0]},
@@ -96,8 +86,7 @@ class ReaderEvidenceCheck(unittest.TestCase):
                         "a trace records no working directory")
 
     def test_a_call_bearing_record_is_not_an_answer(self) -> None:
-        # The reader renders a tool span's call into Content. That text is not the model's words, so the
-        # check must not expect it in the installed file and must not count it as an answer.
+        # The reader renders a tool span's call into Content; that text is not the model's words.
         answer = conversation([
             {"ordinal": 0, "role": "user", "content": "read the file"},
             {"ordinal": 1, "role": "assistant", "content": "[Read: get_file]\nsrc/Retry/RetryPolicy.cs",
@@ -109,8 +98,7 @@ class ReaderEvidenceCheck(unittest.TestCase):
         self.assertEqual(evidence["tool_bearing_messages"], 1)
 
     def test_a_call_without_a_recorded_result_keeps_the_result_list_aligned(self) -> None:
-        # A call the trace recorded with no execute_tool result still occupies its place, so pairing the
-        # read's results with the installed outputs cannot check another call's result.
+        # A result-less call still occupies its place, so the lists stay paired by index.
         answer = conversation([
             {"ordinal": 0, "role": "user", "content": "run it"},
             {"ordinal": 1, "role": "assistant", "content": "[Bash: x]",
@@ -132,8 +120,6 @@ class ReaderEvidenceCheck(unittest.TestCase):
         self.assertEqual(NATIVE_CHECK.reader_evidence(answer)["malformed_lines"], 2)
 
     def test_an_empty_answer_supplies_nothing(self) -> None:
-        # The reading has to have a subject: an answer with no messages yields nothing, and the cases
-        # above are only meaningful while a real answer yields something.
         evidence = NATIVE_CHECK.reader_evidence({})
         self.assertEqual(evidence["prompts"], [])
         self.assertEqual(evidence["answers"], [])
@@ -146,8 +132,7 @@ class ReaderEvidenceCheck(unittest.TestCase):
 
 class ArgumentsMatchCheck(unittest.TestCase):
     def test_the_same_object_in_another_spelling_is_the_same_arguments(self) -> None:
-        # Key order and spacing are not arguments: the reader and the writer both answer canonical JSON
-        # for the same object, and the check compares the parsed values.
+        # The reader and the writer both answer canonical JSON, so the check compares parsed values.
         self.assertTrue(NATIVE_CHECK.arguments_match('{"b": "x", "a": 1}', '{"a":1,"b":"x"}'))
 
     def test_a_changed_or_missing_argument_does_not_match(self) -> None:
@@ -157,8 +142,7 @@ class ArgumentsMatchCheck(unittest.TestCase):
         self.assertFalse(NATIVE_CHECK.arguments_match('{"file_path": "a"}', '{"filename": "a"}'))
 
     def test_a_call_with_no_reader_input_is_the_targets_empty_object(self) -> None:
-        # The Codex writer answers an empty arguments string with "{}": that is the same call, and any
-        # other object is not.
+        # The Codex writer answers an empty arguments string with "{}".
         self.assertTrue(NATIVE_CHECK.arguments_match("", "{}"))
         self.assertFalse(NATIVE_CHECK.arguments_match("", '{"command": "ls"}'))
 

@@ -2646,18 +2646,11 @@ func TestHelpDistinguishesTheVSCodeCopilotSource(t *testing.T) {
 	}
 }
 
-// The committed Visual Studio Copilot trace fixtures' own conversation ids: one records a conversation,
-// the other only token usage.
 const (
 	visualStudioCopilotSessionID          = "7f3a9c21-5d64-4e18-9b07-2c6d8a4f1e35"
 	visualStudioCopilotUsageOnlySessionID = "2b8d4f60-3c17-4a95-8e21-6f0b9d5c7a43"
 )
 
-// TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne pins goal 0017's CLI half:
-// the run reads the trace through the inherited provider, records the process directory where the trace
-// recorded none, and names the source as Visual Studio Copilot -- beside the target id and the printed
-// resume command. A trace that records only usage yields the machine-readable no-transferable-conversation
-// refusal with no target session, and this build writes no Visual Studio-native session.
 func TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne(t *testing.T) {
 	continueEnvironment(t)
 	binary := stubTargetBinary(t)
@@ -2744,9 +2737,6 @@ func TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne
 	}
 }
 
-// TestHelpDistinguishesTheVisualStudioCopilotSource pins the help's own claims about the trace source: a
-// first-time reader is told what the source is, that usage-only traces hold nothing to continue, that it
-// is distinct from VS Code Copilot and the Copilot CLI, and that Visual Studio is not a target.
 func TestHelpDistinguishesTheVisualStudioCopilotSource(t *testing.T) {
 	code, stdout, stderr := runCLI(t, "help")
 	if code != exitOK {

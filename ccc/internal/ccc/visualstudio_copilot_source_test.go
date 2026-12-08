@@ -15,10 +15,6 @@ import (
 	"go.kenn.io/agentsview/internal/parser"
 )
 
-// The committed Visual Studio Copilot trace fixtures, as the source direction reads them. The first
-// records one conversation: two user turns, each a call-producing chat step, the execute_tool span that
-// ran the call, and the chat step that answered once the tool returned. The second records the same
-// provider's token usage for one conversation and no prompt, response or tool at all.
 const (
 	visualStudioCopilotSessionID          = "7f3a9c21-5d64-4e18-9b07-2c6d8a4f1e35"
 	visualStudioCopilotUsageOnlySessionID = "2b8d4f60-3c17-4a95-8e21-6f0b9d5c7a43"
@@ -58,10 +54,7 @@ func visualStudioCopilotTracePath(t *testing.T, name string) string {
 	return fixturePath(t, filepath.Join("visualstudio-copilot", name))
 }
 
-// visualStudioCopilotSpanAttributes decodes the committed trace's own lines into one attribute map per
-// span, string values only. It is how a case asks whether the read's text is in the file, without
-// deciding any of the provider's own semantics: the reader is still the only thing that builds a
-// conversation.
+// Decoded from the trace's own bytes so a case never builds the conversation it checks.
 func visualStudioCopilotSpanAttributes(t *testing.T, path string) []map[string]string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -99,11 +92,6 @@ func visualStudioCopilotSpanAttributes(t *testing.T, path string) []map[string]s
 	return spans
 }
 
-// TestVisualStudioCopilotSourceReadAnswersItsOwnProviderAndRecords pins goal 0017's source half: the
-// session is resolved by the inherited AgentsView provider from a configured trace root, its identity is
-// Visual Studio Copilot's own, and the conversation is the read's own answer for the trace -- both user
-// prompts, every recorded plain answer, and both calls with the result each execute_tool span recorded.
-// A trace records no working directory, so the read records none.
 func TestVisualStudioCopilotSourceReadAnswersItsOwnProviderAndRecords(t *testing.T) {
 	conversation := readVisualStudioCopilotSourceFixture(t, fixtureConfig(t),
 		visualStudioCopilotSourceRef)
@@ -205,10 +193,6 @@ func TestVisualStudioCopilotSourceReadAnswersItsOwnProviderAndRecords(t *testing
 	}
 }
 
-// TestVisualStudioCopilotSourceRecordsOnlyObservedSpanEvidence pins the goal's traceability clause
-// against the committed trace's own bytes: every text-only record the read answers is in a span's
-// recorded prompt or response, every call is a span's own call id and argument, and every result holds
-// the text the execute_tool span recorded. No record's text is a summary of span metadata or a count.
 func TestVisualStudioCopilotSourceRecordsOnlyObservedSpanEvidence(t *testing.T) {
 	conversation := readVisualStudioCopilotSourceFixture(t, fixtureConfig(t),
 		visualStudioCopilotSourceRef)
@@ -291,9 +275,7 @@ func TestVisualStudioCopilotSourceRecordsOnlyObservedSpanEvidence(t *testing.T) 
 	}
 }
 
-// recordedJSONHolds reports whether one string value of a recorded JSON document is text: a result
-// attribute is JSON, so a comparison against its escaped bytes would fail on a newline rather than on a
-// value the span did not record.
+// A result attribute is JSON, so comparing its escaped bytes would fail on a newline.
 func recordedJSONHolds(raw, text string) bool {
 	var decoded any
 	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
@@ -324,10 +306,6 @@ func recordedJSONHolds(raw, text string) bool {
 	return false
 }
 
-// TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct pins the goal's identity clause: the trace
-// provider is Visual Studio Copilot's own, consistently different from VS Code Copilot and the GitHub
-// Copilot CLI in provider id and display name (the trace session's own id namespace is the read's,
-// pinned above), and this build writes none of the three as a target.
 func TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct(t *testing.T) {
 	reader := NewSourceReader(fixtureConfig(t))
 	providers := []struct{ id, label string }{
@@ -365,10 +343,6 @@ func TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct(t *testing.T) {
 	}
 }
 
-// TestVisualStudioCopilotSourceResolvesByItsOwnTracePath pins the discovery half: a caller holding only
-// the trace file the extension wrote resolves the same conversation through the provider's own path
-// handling, and a trace that records no conversation answers the transferable-conversation refusal by
-// its path too.
 func TestVisualStudioCopilotSourceResolvesByItsOwnTracePath(t *testing.T) {
 	cfg := fixtureConfig(t)
 	want := readVisualStudioCopilotSourceFixture(t, cfg, visualStudioCopilotSourceRef)
@@ -393,11 +367,6 @@ func TestVisualStudioCopilotSourceResolvesByItsOwnTracePath(t *testing.T) {
 	}
 }
 
-// TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence pins the goal's end-to-end clause
-// without the harness: the trace's conversation converts into a Codex rollout, the installed file's own
-// records hold every recorded prompt, plain answer, call and result in the read's order, the directory
-// the conversion recorded is the caller's own, and every omission is counted. It reads the installed
-// file for the written values and the committed trace for the expected ones.
 func TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence(t *testing.T) {
 	workingDir := t.TempDir()
 	cfg := fixtureConfig(t)
@@ -450,9 +419,7 @@ func TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence(t *testin
 		t.Errorf("target cwd = %q, want the caller's directory %q", result.TargetSession.Cwd, workingDir)
 	}
 
-	// The source is one member of a trace file that holds every conversation's spans: no file holds this
-	// member's own bytes, so the boundary is disclosed as not taken and the source check cannot compare
-	// a digest.
+	// A trace file holds every conversation's spans, so no file holds this member's own bytes.
 	if result.Source == nil || result.Source.Boundary == nil {
 		t.Fatalf("the report holds no source boundary: %+v", result.Source)
 	}
@@ -546,10 +513,7 @@ func TestVisualStudioCopilotSourceContinuesIntoCodexWithItsOwnEvidence(t *testin
 	}
 }
 
-// visualStudioCopilotSpanRecord renders one OpenTelemetry JSONL record the way the committed fixtures are
-// written: one span under one scope, its attributes in the provider's own string/int value forms. The
-// partial trace below needs a span shape the committed traces do not hold, and borrowing the generator
-// under test for it would make the input depend on the code the case reads.
+// Built here rather than by the generator under test, so the partial input cannot depend on it.
 func visualStudioCopilotSpanRecord(
 	t *testing.T, conversationID string, step int64, spanID, name string, attrs map[string]any,
 ) string {
@@ -592,12 +556,6 @@ func traceIntValue(value int) map[string]any {
 	return map[string]any{"intValue": strconv.Itoa(value)}
 }
 
-// TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResult pins the goal's gap
-// clause for the one partial recording the committed fixture does not hold: a chat step records a tool
-// call and no execute_tool span records its result. The read holds the call the chat span recorded and no
-// result, and the conversion carries exactly that -- the call with the span's own arguments, no
-// function_call_output, and the record's text counted as the unestablished dialogue it is -- rather than
-// inventing the outcome the trace never recorded.
 func TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResult(t *testing.T) {
 	const (
 		conversationID = "9a4c2e18-7b3d-4f60-8c51-2e97d0b6a4f3"
@@ -730,10 +688,6 @@ func TestVisualStudioCopilotSourceCarriesAnUnansweredCallWithoutInventingItsResu
 	}
 }
 
-// TestVisualStudioCopilotSourceRefusesATraceWithNoConversation pins the goal's contrasting case: a trace
-// whose spans record token usage and a model id and no prompt, response or tool yields a refusal that
-// names it -- through the reader and through a conversion -- and the conversion writes no target session
-// rather than inventing turns from the counts.
 func TestVisualStudioCopilotSourceRefusesATraceWithNoConversation(t *testing.T) {
 	cfg := fixtureConfig(t)
 	_, err := NewSourceReader(cfg).Read(context.Background(), visualStudioCopilotUsageOnlyRef)
@@ -798,9 +752,7 @@ func TestVisualStudioCopilotSourceRefusesATraceWithNoConversation(t *testing.T) 
 	}
 }
 
-// TestVisualStudioCopilotSourceRefusesWithoutADirectoryToRecord pins the one input the Codex route needs
-// beyond the source: a rollout's metadata always records a working directory, so a conversion of a trace
-// that records none and was given no caller directory refuses before a file exists.
+// A rollout's metadata always records a working directory, so a trace that records none needs the caller's.
 func TestVisualStudioCopilotSourceRefusesWithoutADirectoryToRecord(t *testing.T) {
 	home := t.TempDir()
 	result, err := Continue(context.Background(), ContinueOptions{
