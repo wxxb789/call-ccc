@@ -24,7 +24,7 @@ The normal feedback window is approximately 12 hours of agent work. If a goal pr
 | [0011](0011-context-summaries.md) | Produce explicit reusable summaries | 0009d, then the four route increments | Provisional; independent of 0010 |
 | [0012](0012-minimal-content-redaction.md) | Minimal opt-in redaction with visible changes | 0009d, then the four route increments | Provisional; independent of 0010/0011 |
 | [0013](0013-persisted-reasoning-traces.md) | Safe editing of exposed, persisted reasoning traces | 0009d, then the four route increments | Provisional; independent of 0010–0012 |
-| [0014](0014-deepseek-harness-continuation.md) | Native two-way DeepSeek Harness continuation | 0002 | **Implemented on `wxxb789/call-ccc-0014`; awaiting operator acceptance** |
+| [0014](archive/0014-deepseek-harness-continuation.md) | Native two-way DeepSeek Harness continuation | 0002 | Accepted: merged onto `main` as `6bea9f6`; archived |
 | [0015](0015-github-copilot-cli-continuation.md) | Native two-way GitHub Copilot CLI continuation | 0002 | **Deferred 2026-11-21 (owner):** the runtime needs a GitHub Copilot entitlement the owner will bring on another machine, and he does not want Copilot installed on this host; the goal text and its `Done when` are unchanged |
 | [0016](0016-vscode-copilot-source-continuation.md) | Continue VS Code Copilot history in another harness | 0002 | **Deferred 2026-11-21 (owner):** no VS Code environment on this host; source-only scope unchanged |
 | [0017](0017-visual-studio-copilot-source-continuation.md) | Continue available Visual Studio Copilot trace history elsewhere | 0002 | **Deferred 2026-11-21 (owner):** Visual Studio is Windows-only and absent from this host; the conditional scope is unchanged |

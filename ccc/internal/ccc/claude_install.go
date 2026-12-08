@@ -15,6 +15,9 @@ import (
 // transcripts: the target's own discovery walks <config>/projects/<project-dir>/<session-id>.jsonl.
 const claudeProjectsSubdir = "projects"
 
+// claudeHomeEnv selects the Claude Code data directory; Claude Code has no CLI flag for it.
+const claudeHomeEnv = "CLAUDE_CONFIG_DIR"
+
 // claudeSessionFileMode is the mode the installer asks the OS to give a transcript it writes: readable
 // and writable by its owner, by nobody else. It is named for the same reason the Codex installer's is:
 // the *request* is the checkable half of the rule on a host without POSIX mode bits.

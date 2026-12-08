@@ -22,6 +22,9 @@ import (
 // The target's own discovery walks it as <home>/sessions/<YYYY>/<MM>/<DD>/rollout-*.jsonl.
 const codexSessionsSubdir = "sessions"
 
+// codexHomeEnv selects the Codex data directory; Codex has no CLI flag for it.
+const codexHomeEnv = "CODEX_HOME"
+
 // codexSessionFileMode is the mode the installer asks the OS to give a session file it writes:
 // readable and writable by its owner, by nobody else. It is named because the *request* is the
 // checkable half of that rule on a host without POSIX mode bits — Windows answers every os.Stat with

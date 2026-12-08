@@ -111,7 +111,7 @@ type keepAllSchema struct {
 }
 
 func keepAllSchemas() map[string]keepAllSchema {
-	// The Pi-family writers share one entry, block and message vocabulary (pi_target.go's piEntry,
+	// The Pi-family writers share one entry, block and message vocabulary (pi_wire.go's piEntry,
 	// piContentBlock and piMessage marshalling, which OMP writes too). The header line's own `id` names
 	// the session, not a tree entry (piSessionHeader), so it takes the session identity kind: a
 	// `parentId` spelled like the header id is dangling and must never resolve through it.
@@ -1056,7 +1056,7 @@ func TestKeepAllComparatorDetectsChangedValuesAndMintedIdentities(t *testing.T) 
 			"reference must not resolve through a definition of another identity kind", digest)
 	}
 	// The same cross-kind rule on the Pi family's own vocabulary: the header line names the session
-	// (pi_target.go's piSessionHeader), not a tree entry, so a `parentId` spelled like each run's own
+	// (pi_wire.go's piSessionHeader), not a tree entry, so a `parentId` spelled like each run's own
 	// header id is a dangling reference. Under a schema that classifies every top-level `id` -- header
 	// included -- as an entry definition, both runs' dangling parents canonicalise through the header
 	// pair onto one alias and the changed reference certifies as unchanged -- the mutation this arm

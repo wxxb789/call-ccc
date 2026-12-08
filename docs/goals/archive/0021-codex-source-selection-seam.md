@@ -1,8 +1,8 @@
 # 0021 — Fan the selection seam out to the Codex **source** direction
 
 **Status:** Accepted: merged onto `main` as `82ec5df`; archived. Ready 2026-11-20.
-**Prerequisite:** [0009d — Codex lowering and native acceptance](archive/0009d-codex-lowering.md) (the
-reference-route lowering this increment fans out) and [0009f — the frozen oracle's lock](archive/0009f-oracle-lock.md)
+**Prerequisite:** [0009d — Codex lowering and native acceptance](0009d-codex-lowering.md) (the
+reference-route lowering this increment fans out) and [0009f — the frozen oracle's lock](0009f-oracle-lock.md)
 (the gate that keeps that oracle frozen while this route is written).
 
 ## Intended advance
