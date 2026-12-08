@@ -248,6 +248,41 @@ func TestDSHSessionOmitsInactiveBranches(t *testing.T) {
 	requireLoss(t, session.Losses, "inactive_branch_records", 1)
 }
 
+// TestDSHSessionKeepsResultsRecordedOnTheirCallRecord pins the same-record shape: a source that folds a
+// call's result into the call's own message still gets both halves in one step.
+func TestDSHSessionKeepsResultsRecordedOnTheirCallRecord(t *testing.T) {
+	at := time.Date(2026, 5, 4, 9, 0, 0, 0, time.UTC)
+	conversation := Conversation{
+		Source: SourceIdentity{Provider: "codex", SessionID: "same-record", Cwd: "/work/project"},
+		Messages: []Message{{
+			Ordinal: 0, Role: "assistant", Content: "", Model: "example-model", Timestamp: at,
+			ToolCalls:   []ToolCall{{ToolUseID: "call-1", Name: "bash", InputJSON: `{"command":"pwd"}`}},
+			ToolResults: []ToolResult{{ToolUseID: "call-1", ContentRaw: "/work/project", ContentDecoded: true}},
+		}},
+	}
+	session, err := ConvertToDSHSession(conversation, DSHTargetOptions{})
+	if err != nil {
+		t.Fatalf("converting: %v", err)
+	}
+	var calls, results int
+	decoded, err := dshReadLogBytes(session.Data)
+	if err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	for _, event := range decoded.Events {
+		switch event.Type {
+		case "tool/call":
+			calls++
+		case "tool/result":
+			results++
+		}
+	}
+	if calls != 1 || results != 1 {
+		t.Fatalf("tool events = %d call(s), %d result(s), want the folded record's pair", calls, results)
+	}
+	requireLoss(t, session.Losses, "unpaired_tool_calls", 0)
+}
+
 // TestDSHSessionOmitsCallsWhoseResultCannotReachTheirStep pins the pairing window: a call whose result
 // only arrives after another model output is not written, because the step it opened has closed.
 func TestDSHSessionOmitsCallsWhoseResultCannotReachTheirStep(t *testing.T) {

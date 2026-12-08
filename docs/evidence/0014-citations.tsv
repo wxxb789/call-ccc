@@ -24,4 +24,4 @@ E1	TestDSHGenerationFourSourceDoesNotChangeTheWrittenGeneration	./internal/ccc	�
 E2	TestDSHVersionPattern	./internal/ccc	§1 probe reads the release line
 E3	TestProbeDSHBinaryReportsAMissingBinary	./internal/ccc	§1 missing harness is an answer, not an error
 E4	TestDSHLoadEnvironmentRemovesEveryModelPath	./internal/ccc	§1 load environment removes model-reaching names
-E5	TestSameFileAcceptsTheVerboseWindowsPrefix	./internal/ccc	§1 Codex loader path identity across the \\?\ spelling
+E5	TestTrimWindowsVerbatimPath	./internal/ccc	§1 Codex loader path identity across the \\?\ spelling

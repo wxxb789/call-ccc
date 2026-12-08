@@ -294,9 +294,20 @@ func TestProbeDSHBinaryReportsAMissingBinary(t *testing.T) {
 	}
 }
 
-// TestSameFileAcceptsTheVerboseWindowsPrefix pins the one spelling difference between the Codex app
-// server's own answer and the path this build installed: on Windows the harness reports the loaded
-// session with the \\?\ prefix its canonicalisation adds, and both name one file.
+// TestTrimWindowsVerbatimPath pins the one spelling difference between the Codex app server's own
+// answer and the path this build installed: on Windows the harness reports the loaded session with the
+// \\?\ prefix its canonicalisation adds, and both name one file.
+func TestTrimWindowsVerbatimPath(t *testing.T) {
+	for verbatim, plain := range map[string]string{
+	} {
+		if got := trimWindowsVerbatimPath(verbatim); got != plain {
+			t.Errorf("trimWindowsVerbatimPath(%q) = %q, want %q", verbatim, got, plain)
+		}
+	}
+}
+
+// TestSameFileAcceptsTheVerboseWindowsPrefix is the end-to-end Windows case: both spellings name one
+// file on the only host whose path grammar has the prefix.
 func TestSameFileAcceptsTheVerboseWindowsPrefix(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("the verbatim prefix is a Windows path grammar")

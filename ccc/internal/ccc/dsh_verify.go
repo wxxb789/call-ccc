@@ -82,15 +82,14 @@ func dshLoadEnvironment(home string) []string {
 // carrying an id, and notifications collected while a response is awaited. One goroutine owns the
 // stream so a check can stop waiting when its deadline fires even if a grandchild keeps the pipe open.
 type dshACPClient struct {
-	ctx       context.Context
-	messages  chan dshACPMessage
-	done      chan struct{}
-	scanErr   error
-	writer    io.Writer
-	mu        sync.Mutex
-	nextID    int64
-	assistant strings.Builder
-	// assistantLimit bounds the assistant text a check retains.
+	ctx            context.Context
+	messages       chan dshACPMessage
+	done           chan struct{}
+	scanErr        error
+	writer         io.Writer
+	mu             sync.Mutex
+	nextID         int64
+	assistant      strings.Builder
 	assistantLimit int
 }
 
@@ -124,7 +123,6 @@ func newDSHACPClient(ctx context.Context, reader io.Reader, writer io.Writer) *d
 	return client
 }
 
-// dshACPRPCError is a JSON-RPC error answer. Message is the harness's own words, which a report quotes.
 type dshACPRPCError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
@@ -264,7 +262,6 @@ type dshACPOptions struct {
 	Stderr      io.Writer
 }
 
-// dshACPAnswer is what one protocol session established, in the verification's own vocabulary.
 type dshACPAnswer struct {
 	Initialized bool
 	Resumed     bool
@@ -403,7 +400,6 @@ const dshLoadTimeout = 90 * time.Second
 // dshResumeTimeout bounds one real resume turn: a model call in the caller's own session.
 const dshResumeTimeout = 5 * time.Minute
 
-// DSHLoadOptions configures one native load verification.
 type DSHLoadOptions struct {
 	Home      string
 	Binary    string
@@ -411,9 +407,6 @@ type DSHLoadOptions struct {
 	Cwd       string
 	Directory string
 	FileName  string
-	// Installed is the path the session really occupies, whose bytes the check compares before and
-	// after: the loader runs against a throw-away copy because DSH writes a seed boundary into the
-	// session it opens.
 	Installed string
 	Timeout   time.Duration
 	Stderr    io.Writer
@@ -517,7 +510,6 @@ func VerifyDSHLoad(ctx context.Context, opts DSHLoadOptions) LoadVerification {
 	return verification
 }
 
-// DSHResumeOptions configures one native resume verification.
 type DSHResumeOptions struct {
 	Home        string
 	Binary      string

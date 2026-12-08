@@ -72,8 +72,6 @@ func dshFormatLimits() []FormatLimit {
 	}
 }
 
-// DSHTargetOptions configures one conversion. SessionID and CLIVersion are normally left empty: the
-// identity must be fresh, and the version is probed or pinned by the caller.
 // ErrDSHRelativeCwd reports a source whose recorded working directory is not absolute. The harness's
 // session header and resume request both require one, so a log written from a relative spelling would
 // be refused by the harness it is meant for.
@@ -91,20 +89,12 @@ func dshAbsolutePath(path string) bool {
 }
 
 type DSHTargetOptions struct {
-	// SessionID is the target session's identity: the log's header id and its own directory. Empty
-	// means "generate a fresh UUID v4", which is what the harness's own sessions are named.
-	SessionID string
-	// CLIVersion is the harness version the report names.
-	CLIVersion string
-	// Now is the conversion instant, used for identities and for a source that recorded no times.
-	Now time.Time
-	// MaxToolNames bounds how many distinct tool names the report spells out.
+	SessionID    string
+	CLIVersion   string
+	Now          time.Time
 	MaxToolNames int
 }
 
-// DSHSessionLog is one converted target session, in memory and ready to install. Data is the exact
-// byte string the harness reads (Zstandard frames), and Items is what the writer placed in it, for the
-// structural read-back.
 type DSHSessionLog struct {
 	SessionID  string       `json:"session_id"`
 	CLIVersion string       `json:"cli_version"`
@@ -118,7 +108,6 @@ type DSHSessionLog struct {
 	Losses     []Loss       `json:"losses"`
 }
 
-// convertToDSHTarget is this route's conversion entry.
 func convertToDSHTarget(bound boundSource, in targetConvertInput) (convertedTarget, error) {
 	conv := bound.snapshot()
 	session, err := ConvertToDSHSession(conv, DSHTargetOptions{
@@ -425,8 +414,6 @@ func (c *dshClock) next(at time.Time) int64 {
 	return millis
 }
 
-// dshToolResultPlan is what the pre-pass established about one recorded result: the text this writer
-// would write, and whether that text is evidence at all.
 type dshToolResultPlan struct {
 	text     string
 	writable bool
@@ -437,7 +424,6 @@ type dshResultLocation struct {
 	result  int
 }
 
-// dshSessionBuilder accumulates the log's events and the report while it walks the document.
 type dshSessionBuilder struct {
 	events     bytes.Buffer
 	encoder    *json.Encoder
@@ -587,7 +573,7 @@ func (b *dshSessionBuilder) planResults(messages []Message, inactive []bool) {
 				continue
 			}
 			callIndex, called := callFirst[id]
-			if !called || callIndex >= index || !dshResultReachesStep(messages, inactive, callIndex, index) {
+			if !called || callIndex > index || !dshResultReachesStep(messages, inactive, callIndex, index) {
 				continue
 			}
 			if _, seen := b.firstByCall[id]; !seen {
