@@ -2611,6 +2611,17 @@ func TestContinueFromAVSCodeCopilotSessionNamesItsSourceAndRecordsTheCallersDire
 	if target["provider"] != "codex" || target["cwd"] != working {
 		t.Errorf("the document's target = %v, want codex and the caller's directory", target)
 	}
+
+	code, stdout, stderr = runCLI(t, "continue", "vscode-copilot:"+vscodeCopilotSessionID, "--to",
+		"vscode-copilot")
+	if code != exitUsage {
+		t.Errorf("--to vscode-copilot: exit %d, want %d (stdout %q)", code, exitUsage, stdout)
+	}
+	for _, want := range []string{"vscode-copilot", "this build writes codex, claude, pi, omp, opencode, dsh"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("the refusal does not name %q: %q", want, stderr)
+		}
+	}
 }
 
 // TestHelpDistinguishesTheVSCodeCopilotSource pins the help's own claim about the source: a first-time

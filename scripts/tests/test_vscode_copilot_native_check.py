@@ -63,6 +63,23 @@ class FixtureEvidenceCheck(unittest.TestCase):
         self.assertEqual(evidence["call_ids"], [])
         self.assertEqual(evidence["answers"], [])
 
+    def test_a_plain_answer_is_all_of_its_text_parts(self) -> None:
+        # The carried reader joins a response's plain text parts and trims the result, so the expectation
+        # must be the whole answer: taking the last part alone would assert a fragment.
+        document = {"requests": [{"message": {"text": "and then?"}, "response": [
+            {"kind": "", "value": "Four attempts, "},
+            {"kind": "textEditGroup"},
+            {"kind": None, "value": "and thirty seconds between them."},
+        ]}]}
+        evidence = NATIVE_CHECK.fixture_evidence(document)
+        self.assertEqual(evidence["answers"], ["Four attempts, and thirty seconds between them."])
+
+    def test_a_response_with_blank_text_parts_answers_nothing(self) -> None:
+        document = {"requests": [{"message": {"text": "and then?"}, "response": [
+            {"kind": "", "value": " "},
+        ]}]}
+        self.assertEqual(NATIVE_CHECK.fixture_evidence(document)["answers"], [])
+
 
 class ReportReaderCheck(unittest.TestCase):
     def test_loss_rows_names_each_category(self) -> None:

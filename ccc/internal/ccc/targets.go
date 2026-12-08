@@ -66,8 +66,11 @@ type targetFactsInput struct {
 	Probe  harnessProbe
 	// SourceCwd is the working directory the source session recorded.
 	SourceCwd string
-	Timeout   time.Duration
-	Stderr    io.Writer
+	// FallbackCwd is the directory this run executes from, for a target whose probe or format needs one
+	// where the source recorded none.
+	FallbackCwd string
+	Timeout     time.Duration
+	Stderr      io.Writer
 }
 
 // targetFacts is what only the target harness could answer, in the report's own vocabulary: the version
@@ -267,7 +270,7 @@ func codexRoute() targetRoute {
 		FormatLimits:    codexFormatLimits(),
 		SelectionSource: claudeCodeProvider,
 		ResolveHome:     ResolveCodexHome,
-		Probe:           ProbeCodexBinary,
+		Probe:           probeCodexBinary,
 		Facts:           codexFacts,
 		DryRunWarnings: func(facts targetFacts, probe harnessProbe) []string {
 			if !probe.Found {
@@ -344,7 +347,8 @@ func codexFacts(ctx context.Context, in targetFactsInput) targetFacts {
 			"directory, so which model provider a new session of it would use was not asked and none is " +
 			"recorded; an installed run records the harness's own answer"}
 	case in.Probe.Found:
-		probe = ProbeCodexConfig(ctx, in.Home, in.Probe.Binary, in.SourceCwd, in.Timeout, in.Stderr)
+		cwd, _ := codexRolloutCwd(in.SourceCwd, in.FallbackCwd)
+		probe = probeCodexConfig(ctx, in.Home, in.Probe.Binary, cwd, in.Timeout, in.Stderr)
 	}
 	facts.ModelProvider = probe.Provider
 	facts.ProviderDetail = probe.Detail

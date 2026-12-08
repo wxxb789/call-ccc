@@ -174,10 +174,10 @@ func (b *codexRolloutBuilder) losses() []Loss {
 			Category:    "repeated_tool_ids",
 			Disposition: DispositionCarriedWithCaveat,
 			Count:       b.lossRepeatedToolIDs,
-			Detail: "the read answered one tool-use id on more than one record. Each is written as the " +
+			Detail: "the read answered one tool-use id more than once. Each is written as the " +
 				"separate call its own record holds, under the id the source recorded, so the target " +
-				"holds two calls with that id; a result that names only the id cannot say which of them " +
-				"it answers. Nothing is merged into one call and no id is rewritten",
+				"holds multiple calls with that id; a result that names only the id cannot say which " +
+				"of them it answers. Nothing is merged into one call and no id is rewritten",
 		},
 		{
 			Category:    "subagent_session_links",

@@ -171,12 +171,13 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	}
 
 	facts := route.Facts(ctx, targetFactsInput{
-		Home:      home,
-		DryRun:    opts.DryRun,
-		Probe:     probe,
-		SourceCwd: conversation.Source.Cwd,
-		Timeout:   opts.Timeout,
-		Stderr:    opts.Stderr,
+		Home:        home,
+		DryRun:      opts.DryRun,
+		Probe:       probe,
+		SourceCwd:   conversation.Source.Cwd,
+		FallbackCwd: opts.WorkingDir,
+		Timeout:     opts.Timeout,
+		Stderr:      opts.Stderr,
 	})
 	if strings.TrimSpace(facts.CLIVersion) == "" {
 		facts.CLIVersion = route.PinVersion

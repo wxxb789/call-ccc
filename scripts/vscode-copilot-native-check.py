@@ -86,7 +86,11 @@ def fixture_evidence(document: dict) -> dict:
                 if isinstance(command, str) and command:
                     commands.append(command)
         elif texts:
-            answers.append(texts[-1])
+            # The carried reader joins every plain text part of a response and trims the result; a fragment
+            # here would let a writer that dropped the rest of the answer pass this check.
+            answer = "".join(texts).strip()
+            if answer:
+                answers.append(answer)
     return {
         "prompts": prompts,
         "answers": answers,
@@ -365,8 +369,10 @@ def main(argv: list[str] | None = None) -> int:
             for line in lines:
                 print("   ", line)
         record("the harness's own view holds the conversation the source recorded",
-               "userMessage" in kinds
-               and all(any(prompt in line for line in lines) for prompt in evidence["prompts"]),
+               "userMessage" in kinds and "agentMessage" in kinds
+               and all(any(prompt in line for line in lines) for prompt in evidence["prompts"])
+               and bool(evidence["answers"])
+               and all(any(answer in line for line in lines) for answer in evidence["answers"]),
                f"{len(kinds)} item(s): {json.dumps(sorted(set(kinds)))}")
 
         if args.resume_prompt:

@@ -48,6 +48,14 @@ func ProbeCodexBinary(ctx context.Context, binary string) harnessProbe {
 	})
 }
 
+// probeCodexBinary is the seam the route finds the target harness through: which build a host happens to
+// have installed is not the rule under test.
+var probeCodexBinary = ProbeCodexBinary
+
+// probeCodexConfig is the seam the configuration probe is asked through, for the same reason: what the
+// route asks with is the rule under test, not the answer a host's own harness would give.
+var probeCodexConfig = ProbeCodexConfig
+
 // runBounded runs one command with a deadline and returns its combined output, bounded to a size a
 // report can hold.
 func runBounded(ctx context.Context, binary string, timeout time.Duration, args ...string) (string, error) {
@@ -507,12 +515,22 @@ func (s *codexAppServer) readLines(stdout io.Reader) {
 	}
 }
 
+// codexAppServerExitGrace bounds the wait for a killed app server. The kill is not always the end of the
+// pipes this client started with: the harness starts helpers of its own that inherit them (measured on
+// 0.174.0: a `git rev-parse` its workspace detection left suspended while the server died), and Wait does
+// not return while such a helper holds them, so an unbounded wait hangs a run whose every answer was
+// already read. A case shortens it to assert the bound without waiting it out.
+var codexAppServerExitGrace = 5 * time.Second
+
 func (s *codexAppServer) Close() {
 	s.stdin.Close()
 	if s.command.Process != nil {
 		s.command.Process.Kill()
 	}
-	<-s.done
+	select {
+	case <-s.done:
+	case <-time.After(codexAppServerExitGrace):
+	}
 }
 
 func (s *codexAppServer) notify(method string, params map[string]any) {

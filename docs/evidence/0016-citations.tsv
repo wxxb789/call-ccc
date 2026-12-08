@@ -8,7 +8,7 @@
 #   the re-runnable arm. That arm's pure readers (the fixture-derived expectations, the report's loss rows,
 #   the installed records, the printed invocation's shell reading) are Python cases under scripts/tests/
 #   (selftest); this four-column form holds Go tests only.
-# The heredoc-style source of the read (a chat-sessions document with no working directory) is the inherited
+# The source format itself (a chat-sessions document with no working directory) is the inherited
 #   provider's own subject, not this build's: no row claims its parser.
 rule_id	test	package	artifact
 A1	TestVSCodeCopilotSourceReadAnswersItsOwnProviderAndRecords	./internal/ccc	§3 the source read: provider identity, counts, hidden invocation deduped, no cwd, no projection
@@ -17,6 +17,7 @@ A3	TestVSCodeCopilotSourceJSONLOperationLogReadsTheSameConversation	./internal/c
 B1	TestVSCodeCopilotSourceContinuesIntoCodexWithItsOwnEvidence	./internal/ccc	§4 the conversion: carried counts, every loss row, the installed file's own records, source intact
 B2	TestCodexRolloutRecordsTheWorkingDirectoryItIsGiven	./internal/ccc	§4 the Codex cwd rule: the source's own, the caller's with session_cwd, the refusal
 B3	TestCodexRolloutKeepsRepeatedToolIDsApart	./internal/ccc	§4 repeated tool ids: both calls written under the source's id, counted, never merged
+B4	TestContinueAsksTheCodexConfigProbeFromTheDirectoryTheSessionRecords	./internal/ccc	§4 the configuration probe: asked from the directory the rollout records, the source's own when it recorded one
 C1	TestVSCodeCopilotSourceRefusesWithoutADirectoryToRecord	./internal/ccc	§4 the product path refuses before a file when no directory stands in
 D1	TestContinueFromAVSCodeCopilotSessionNamesItsSourceAndRecordsTheCallersDirectory	./cmd/ccc	§6 the CLI: source id and display name, target id, printed resume, losses in the human block
 D2	TestHelpDistinguishesTheVSCodeCopilotSource	./cmd/ccc	§6 help: where the sessions live, the three Copilot sources kept distinct, no VS Code target
