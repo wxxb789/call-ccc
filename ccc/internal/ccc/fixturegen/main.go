@@ -611,7 +611,183 @@ func fixtureFiles() map[string]string {
 		// store from it (internal/ccc/opencodefixture in tests, the harness's own `session import` in the
 		// native check). One line, one canonical encoding, like every other fixture.
 		filepath.Join("opencode", openCodeSessionID+".json"): canonicalJSONL(marshal(openCodeSession())),
+		// A DeepSeek Harness session is a directory tree: the project directory is spelled from the
+		// session's own working directory and the session directory is the escaped id, with the log
+		// inside it. The two committed fixtures are different *generations* of the harness's format:
+		// the plaintext generation-0 file (`session.jsonl`) and a generation-4 file
+		// (`session.v4.jsonl`), which is the shape a newer runtime writes.
+		filepath.Join("dsh", dshProject, dshSessionID, "session.jsonl"):        canonicalJSONL(dshSession()),
+		filepath.Join("dsh", dshV4Project, dshV4SessionID, "session.v4.jsonl"): canonicalJSONL(dshVersionFourSession()),
 	}
+}
+
+// DeepSeek Harness fixture identity. The project directory is spelled the way the harness spells a
+// session's own working directory, and the id is the directory the log is filed under.
+const (
+	dshSessionID    = "01a1c340-9b1e-7c42-8f6a-3d2e5c7b9a10"
+	dshSessionCwd   = "/home/user/code/example-api"
+	dshProject      = "--home-user-code-example-api--"
+	dshFixtureModel = "example-model-2"
+	dshFixtureOrg   = "example-proxy"
+
+	// The generation-4 fixture is the newer runtime's own shape: the header carries isSeeded, the
+	// first event is model/selection, and the tool result is a role-tool record.
+	dshV4SessionID  = "watch-id"
+	dshV4SessionCwd = "/home/user/code/example-api"
+	dshV4Project    = "--home-user-code-example-api--"
+)
+
+// dshEvent is one version-0 event line.
+func dshEvent(kind string, seq int64, at int64, data map[string]any, surface bool) map[string]any {
+	event := map[string]any{"type": kind, "seq": seq, "time": at, "data": data}
+	if surface {
+		event["surfaceOp"] = "append"
+	}
+	return event
+}
+
+// dshSession is a version-0 DeepSeek Harness log: one user prompt, an assistant answer, a second step
+// whose assistant answer calls a tool and whose recorded result comes back, and the closing answer.
+func dshSession() string {
+	assistant := func(id, text string, blocks []any) map[string]any {
+		return map[string]any{
+			"id": id, "role": "assistant",
+			"source":  map[string]any{"kind": "model", "provider": dshFixtureOrg, "model": dshFixtureModel},
+			"content": blocks,
+		}
+	}
+	lines := []any{
+		map[string]any{
+			"type": "session", "version": 0, "id": dshSessionID, "createdAt": 1794938100000,
+			"cwd": dshSessionCwd, "delegationDepth": 0,
+		},
+		dshEvent("turn/start", 0, 1794938100010, map[string]any{"turn": 1}, false),
+		dshEvent("step/start", 1, 1794938100011, map[string]any{"turn": 1, "step": 1}, false),
+		dshEvent("user/message", 2, 1794938100012, map[string]any{
+			"id": "u1", "role": "user", "source": map[string]any{"kind": "user"},
+			"content": []any{map[string]any{"type": "text", "text": "Summarize the retry policy in internal/retry/policy.go."}},
+		}, true),
+		dshEvent("assistant/message", 3, 1794938100020, map[string]any{
+			"turn": 1, "step": 1,
+			"message": assistant("a1", "", []any{map[string]any{"type": "text", "text": "I will read the retry policy first."}}),
+		}, true),
+		dshEvent("step/end", 4, 1794938100021, map[string]any{"turn": 1, "step": 1}, false),
+		dshEvent("step/start", 5, 1794938100022, map[string]any{"turn": 1, "step": 2}, false),
+		dshEvent("assistant/message", 6, 1794938100023, map[string]any{
+			"turn": 1, "step": 2,
+			"message": assistant("a2", "", []any{map[string]any{
+				"type": "tool-call", "id": "call-1", "name": "read",
+				"arguments": `{"file_path":"/home/user/code/example-api/internal/retry/policy.go"}`,
+			}}),
+		}, true),
+		dshEvent("tool/call", 7, 1794938100024, map[string]any{
+			"turn": 1, "step": 2, "callId": "call-1", "name": "read",
+			"arguments": `{"file_path":"/home/user/code/example-api/internal/retry/policy.go"}`,
+		}, false),
+		dshEvent("tool/result", 8, 1794938100025, map[string]any{
+			"turn": 1, "step": 2,
+			"message": map[string]any{
+				"id": "tr1", "role": "user",
+				"source": map[string]any{"kind": "tool", "callId": "call-1"},
+				"content": []any{map[string]any{
+					"type": "tool-result", "toolCallId": "call-1",
+					"content": []any{map[string]any{"type": "text", "text": "package retry\n\nconst MaxAttempts = 4\n"}},
+				}},
+			},
+		}, true),
+		dshEvent("assistant/message", 9, 1794938100030, map[string]any{
+			"turn": 1, "step": 2,
+			"message": assistant("a3", "", []any{map[string]any{"type": "text", "text": "The attempt limit is four."}}),
+		}, true),
+		dshEvent("step/end", 10, 1794938100031, map[string]any{"turn": 1, "step": 2}, false),
+		dshEvent("turn/end", 11, 1794938100032, map[string]any{
+			"turn": 1, "reason": map[string]any{"kind": "completed"},
+		}, false),
+	}
+	encoded := make([]string, 0, len(lines))
+	for _, line := range lines {
+		encoded = append(encoded, string(mustMarshal(line)))
+	}
+	return strings.Join(encoded, "\n") + "\n"
+}
+
+// dshVersionFourSession is a generation-4 DeepSeek Harness log: the header carries isSeeded, the first
+// event is model/selection, and the tool result is the role-tool record the newer generation writes.
+func dshVersionFourSession() string {
+	lines := []any{
+		map[string]any{
+			"type": "session", "version": 4, "id": dshV4SessionID, "createdAt": 1794938110000,
+			"cwd": dshV4SessionCwd, "isSeeded": false, "delegationDepth": 0, "agentPreset": "minimal",
+		},
+		map[string]any{
+			"type": "model/selection", "seq": 0, "time": 1794938110010,
+			"data": map[string]any{"provider": dshFixtureOrg, "model": dshFixtureModel, "reasoningEffort": "high"},
+		},
+		dshEvent("turn/start", 1, 1794938110011, map[string]any{"turn": 1}, false),
+		dshEvent("step/start", 2, 1794938110012, map[string]any{"turn": 1, "step": 1}, false),
+		dshEvent("system/message", 3, 1794938110013, map[string]any{
+			"turn": 1, "step": 1,
+			"message": map[string]any{
+				"id": "sys-1", "role": "system", "source": map[string]any{"kind": "system-prompt"},
+				"content": []any{map[string]any{"type": "text", "text": "You are a helpful software engineer assistant."}},
+			},
+		}, true),
+		dshEvent("user/message", 4, 1794938110014, map[string]any{
+			"id": "u1", "role": "user", "source": map[string]any{"kind": "user"},
+			"content": []any{map[string]any{"type": "text", "text": "hello"}},
+		}, true),
+		dshEvent("request/header", 5, 1794938110015, map[string]any{
+			"reason": "initial",
+			"header": map[string]any{
+				"config": map[string]any{"provider": dshFixtureOrg, "model": dshFixtureModel},
+			},
+		}, false),
+		dshEvent("assistant/message", 6, 1794938110016, map[string]any{
+			"turn": 1, "step": 1,
+			"message": map[string]any{
+				"id": "a1", "role": "assistant",
+				"source": map[string]any{"kind": "model", "provider": dshFixtureOrg, "model": dshFixtureModel},
+				"content": []any{
+					map[string]any{"type": "reasoning", "text": "think"},
+					map[string]any{"type": "text", "text": "answer"},
+				},
+			},
+		}, true),
+		dshEvent("tool/call", 7, 1794938110018, map[string]any{
+			"turn": 1, "step": 1, "callId": "call-1", "name": "bash", "arguments": "{}",
+		}, false),
+		dshEvent("tool/result", 8, 1794938110019, map[string]any{
+			"turn": 1, "step": 1,
+			"message": map[string]any{
+				"id": "tr1", "role": "tool",
+				"source":     map[string]any{"kind": "tool", "callId": "call-1"},
+				"content":    []any{map[string]any{"type": "text", "text": "output"}},
+				"toolCallId": "call-1",
+				"isError":    false,
+			},
+		}, true),
+		dshEvent("step/end", 9, 1794938110020, map[string]any{"turn": 1, "step": 1}, false),
+		dshEvent("turn/end", 10, 1794938110021, map[string]any{
+			"turn": 1, "reason": map[string]any{"kind": "completed"},
+		}, false),
+		dshEvent("session/title", 11, 1794938110022, map[string]any{
+			"title": "Hello", "messageSeqs": []any{4}, "source": map[string]any{"kind": "fallback"},
+		}, false),
+	}
+	encoded := make([]string, 0, len(lines))
+	for _, line := range lines {
+		encoded = append(encoded, string(mustMarshal(line)))
+	}
+	return strings.Join(encoded, "\n") + "\n"
+}
+
+// mustMarshal is the fixtures' one encoder.
+func mustMarshal(value any) []byte {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return encoded
 }
 
 // canonicalJSONL re-encodes every complete line with one encoding, so the committed bytes are

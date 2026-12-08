@@ -19,11 +19,12 @@ const (
 	TargetPi       = "pi"
 	TargetOMP      = "omp"
 	TargetOpenCode = "opencode"
+	TargetDSH      = "dsh"
 )
 
 // Targets names every target harness this build writes, in the order a caller lists them.
 func Targets() []string {
-	return []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode}
+	return []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode, TargetDSH}
 }
 
 // harnessProbe is what a target harness's own binary answered about itself: where it is, whether it is
@@ -220,6 +221,12 @@ type targetRoute struct {
 	// StructureReader names the inherited reader the structural check read the file back through, in the
 	// words the report's warnings use.
 	StructureReader string
+
+	// Notices are the route's own caveats about the session this run wrote, appended to the report's
+	// warnings. They are for a target whose ordinary resume identity needs saying out loud -- the
+	// printed command alone would otherwise read as a resume command it is not -- and every other
+	// route leaves the field nil.
+	Notices func(session convertedTarget) []string
 }
 
 // targetRouteFor answers the route for a target name, or ErrUnsupportedTarget naming what this build
@@ -236,6 +243,8 @@ func targetRouteFor(target string) (targetRoute, error) {
 		return ompRoute(), nil
 	case TargetOpenCode:
 		return openCodeRoute(), nil
+	case TargetDSH:
+		return dshRoute(), nil
 	default:
 		return targetRoute{}, fmt.Errorf("%w: %q (this build writes %s)",
 			ErrUnsupportedTarget, target, strings.Join(Targets(), ", "))
@@ -760,6 +769,96 @@ func ompFacts(ctx context.Context, in targetFactsInput) targetFacts {
 	if probe.Found {
 		facts.ProviderSource = probe.Source
 	}
+	return facts
+}
+
+// dshRoute is goal 0014's target: a DeepSeek Harness version-0 session log, filed under the harness's
+// own data directory, read back through the inherited AgentsView DeepSeek Harness reader, and verified
+// natively through the harness's ACP profile -- the only shipped interface of 0.1.2-alpha.4 that
+// resumes a named session and runs a turn in it without a terminal.
+func dshRoute() targetRoute {
+	return targetRoute{
+		Name:          TargetDSH,
+		Format:        DSHTargetFormat,
+		HomeEnv:       dshHomeEnv,
+		BinaryDefault: DSHBinaryDefault,
+		PinVersion:    DSHFormatVersion,
+		FormatLimits:  dshFormatLimits(),
+		ResolveHome:   ResolveDSHHome,
+		Probe:         ProbeDSHBinary,
+		Facts:         dshFacts,
+		DryRunWarnings: func(facts targetFacts, probe harnessProbe) []string {
+			return nil
+		},
+		Convert: convertToDSHTarget,
+		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
+			return InstallDSHSession(session.Raw.(DSHSessionLog), in.Home)
+		},
+		StructureRoot: func(home string) string {
+			return filepath.Join(home, dshSessionsSubdir)
+		},
+		ReadBack: func(ctx context.Context, root string, session convertedTarget, cfg config.Config) (StructureVerification, error) {
+			return VerifyDSHSessionStructure(ctx, root, session.Raw.(DSHSessionLog), cfg)
+		},
+		Load: func(ctx context.Context, in targetVerificationInput) LoadVerification {
+			return VerifyDSHLoad(ctx, DSHLoadOptions{
+				Home: in.Home, Binary: in.Binary, SessionID: in.SessionID, Cwd: in.Cwd,
+				Directory: in.Directory, FileName: in.FileName, Installed: in.Path,
+				Timeout: in.Timeout, Stderr: in.Stderr,
+			})
+		},
+		Resume: func(ctx context.Context, in targetVerificationInput) ResumeVerification {
+			return VerifyDSHResume(ctx, DSHResumeOptions{
+				Home: in.Home, Binary: in.Binary, SessionID: in.SessionID, Cwd: in.Cwd,
+				SessionPath: in.Path, Prompt: in.Prompt, Timeout: in.Timeout, Stderr: in.Stderr,
+			})
+		},
+		Invocation: func(session convertedTarget, in targetInvocationInput) targetInvocation {
+			// The printed line starts the harness's ACP server with the data directory and working
+			// directory the session was verified under. Resuming the session is the protocol's
+			// session/resume request, which the format limit named resume_interface states.
+			binary := invocationBinary(in.Binary, in.Probe)
+			arguments := []string{binary, "--profile", dshProfileACP}
+			return targetInvocation{
+				Arguments:     arguments,
+				ExecArguments: append([]string(nil), arguments...),
+				Environment:   map[string]string{dshHomeEnv: in.Home},
+				WorkingDir:    session.Cwd,
+			}
+		},
+		Fields: func(session convertedTarget, facts targetFacts) targetFacts {
+			facts.CLIVersion = session.Raw.(DSHSessionLog).CLIVersion
+			return facts
+		},
+		StructureMethod:       structureMethodDSH,
+		StructureMethodDryRun: structureMethodDSHRun,
+		LoadMethod:            loadMethodDSH,
+		ResumeMethod:          resumeMethodDSH,
+		StructureReader:       structureReaderDSH,
+		Notices: func(session convertedTarget) []string {
+			return []string{fmt.Sprintf(
+				"DeepSeek Harness %s ships no profile that takes a resume flag: the printed command starts "+
+					"the harness's ACP server with DSH_HOME and the session's working directory, and "+
+					"resuming session %s is the session/resume request an ACP client sends to it",
+				session.Raw.(DSHSessionLog).CLIVersion, session.ID)}
+		},
+	}
+}
+
+// dshFacts records which version the log is written as -- the probed one when the installed binary
+// answered, else the pinned version this writer's format was verified against. No endpoint binding is
+// written: an assistant record's source names the route and model that produced that message, and the
+// harness restores the resumed turn's model from the target home's own configuration.
+func dshFacts(_ context.Context, in targetFactsInput) targetFacts {
+	facts := targetFacts{CLIVersion: DSHFormatVersion, CLIVersionSource: "writer-pin"}
+	if in.Probe.Version != "" {
+		facts.CLIVersion = in.Probe.Version
+		facts.CLIVersionSource = "probe"
+	}
+	facts.ProviderSource = "unrecorded"
+	facts.ProviderDetail = "no provider binding is recorded: each assistant record's source names the " +
+		"route and model that produced that message (the read's own provenance), never a target " +
+		"endpoint; the harness restores the resumed turn's model from the target home's configuration"
 	return facts
 }
 

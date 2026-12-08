@@ -3662,3 +3662,99 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   from the read) replaces the grouping; the closure's unit and the writer's coalescing then read that
   answer directly.
 - **Settled by:** `TestClaudeSelectedConversionPairsTheCodexProjectionGroupAsTheReadDid`.
+
+## Q-0014-01 — DeepSeek Harness native resume is its ACP profile, not a command line
+
+- **Status:** resolved (default taken by the 0014 implement stage, 2026-12-08)
+- **Question:** Goal 0014 requires a fresh turn that DSH itself runs in the converted session, and the
+  printed resume identity must be the ordinary one. DSH 0.1.2-alpha.4 ships no profile that accepts a
+  resume flag: `headless` takes a task only, the web profile serves a UI, and the TUI profile is not part
+  of this release. Which interface is the target's native resume, and what does the printed invocation
+  name?
+- **Options:** (a) print no resume command and report only the session id; (b) synthesize a profile patch
+  or a small client that DSH never ships; (c) treat the harness's own ACP profile (`dsh --profile acp`,
+  `session/resume` then `session/prompt`) as the native interface, print the command that starts it with
+  `DSH_HOME` and the session's working directory, and state the protocol step in a format limit and a
+  report notice.
+- **Default taken:** (c). (a) leaves a caller with an identity and no way to continue; (b) is a second
+  interface this project would own, which the core design forbids. Measured on 0.1.2-alpha.4: the ACP
+  profile resumes the converted session and completes a turn, and an unknown id is refused with
+  `session is not resumable`; the load arm needs no model access.
+- **Reversal:** a DSH release that ships a profile with a resume flag (or a first-class `dsh resume`
+  command) is printed instead; the protocol client stays as the verification seam.
+- **Settled by:** `TestVerifyDSHLoadResolvesTheInstalledSessionAndItsControl`,
+  `TestVerifyDSHResumeRunsOneTurnAndReportsItsGrowth`, and `scripts/dsh-native-check.py`'s turn.
+
+## Q-0014-02 — A source compaction boundary is omitted, not synthesized
+
+- **Status:** resolved (default taken by the 0014 implement stage, 2026-12-08)
+- **Question:** DSH expresses compaction as a surface replacement over its own event stream plus
+  `compaction/*` events. This writer can emit ordinary surface appends only. What happens to a source
+  whose read carries a compaction boundary and the history before it?
+- **Options:** (a) write every record before and after the boundary as ordinary history; (b) write only
+  the boundary's summary as a user message; (c) write the records after the last boundary, omit the
+  boundary and the records before it, and count both (`compaction_boundaries`,
+  `pre_compaction_history`; an empty summary is counted too).
+- **Default taken:** (c). (a) revives deliberately inactive history as active turns, which the core
+  design forbids; (b) presents a summary as something the user said and leaves a record DSH's own reader
+  would not classify as a boundary. (c) keeps the resumed context equal to the source's active context
+  and names what is missing. The summary text itself has no truthful slot in the target's surface, so it
+  is omitted with the boundary.
+- **Reversal:** a writer that emits DSH's own surface replacement (and its compaction events) can carry
+  both the summary and the boundary; until then the omission is stated.
+- **Settled by:** `TestDSHSessionDoesNotRevivePreCompactionHistory`.
+
+## Q-0014-03 — An assistant record's source names the route the read answered, and a missing model is a counted placeholder
+
+- **Status:** resolved (default taken by the 0014 implement stage, 2026-12-08)
+- **Question:** DSH's assistant `source` requires a non-empty provider and model, while the source read
+  answers the model each assistant record recorded and the harness that wrote it — not an endpoint this
+  target's home defines. A record may also record no model at all. What is written, and what does the
+  report claim?
+- **Options:** (a) ask the target harness for its default model and write that on every record; (b)
+  write the read's own route label as provider and the recorded model, and a placeholder when none was
+  recorded; (c) refuse a source whose assistant record recorded no model.
+- **Default taken:** (b), with the placeholder spelled `unrecorded` and counted under
+  `model_attribution_absent`. (a) would attribute every past message to a model that did not answer it,
+  and asking the harness writes its profile scaffolding into the home before installation, which a dry
+  run must not do; (c) refuses ordinary sessions for a field the target merely labels. Measured on
+  0.1.2-alpha.4: a message source naming another route loads and resumes, and the resumed turn's model
+  comes from the target home's configuration — the provenance is not a binding.
+- **Reversal:** a read that answers a session-level model, or a target format that permits an absent
+  model, replaces the placeholder; the binding question then moves to the target's own configuration.
+- **Settled by:** `TestDSHSessionWritesTheGenerationZeroLog` and
+  `TestDSHSessionCarriesDialogueAndToolPairsInOneStep`.
+
+## Q-0014-04 — The DeepSeek Harness route has no 0009b before-arm receipt
+
+- **Status:** resolved (default taken by the 0014 implement stage, 2026-12-08)
+- **Question:** `TestKeepAllConversionsMatchTheBeforeArmReceipts` re-derives every route's conversion
+  against the 0009b before arm. DSH's writer did not exist when that arm was recorded, so no honest
+  before-arm receipt exists for it.
+- **Options:** (a) generate a receipt today and call it the before arm; (b) skip the route silently;
+  (c) declare the route in `routesAddedAfterTheBeforeArm`: it has no receipt, the schema-coverage check
+  still walks its probe documents, and a receipt appearing for it later is a failure.
+- **Default taken:** (c). A receipt generated today would be this build's own output, not a before arm;
+  skipping silently would hide a future writer's minted identifiers from the schema check.
+- **Reversal:** the 0009b probe is regenerated against a revision whose arm includes the route; the set
+  entry then goes away and the receipt is committed.
+- **Settled by:** `TestKeepAllConversionsMatchTheBeforeArmReceipts` and
+  `TestKeepAllSchemasCoverEveryMintedValueInTheProbe`.
+
+## Q-0014-05 — One physical encoding per sessions root, and a profile-selected `none` root is only detectable by its existing files
+
+- **Status:** resolved (default taken by the 0014 implement stage, 2026-12-08)
+- **Question:** DSH's persistence backend refuses a sessions root that mixes its plaintext and zstd
+  artifacts (`checkRootEncoding`). This writer emits the default zstd generation. What does an install
+  do when the destination home's backend is configured for `compression: none`?
+- **Options:** (a) write the plaintext encoding when the home's profile says `none` — a second target
+  generation, and the profile is YAML composed from layers; (b) refuse only when a plaintext log is
+  already present, and otherwise install and let the harness's own loader reject the mismatch; (c)
+  refuse every home without proof of zstd — which would refuse the ordinary empty home.
+- **Default taken:** (b). A root that already holds `session.jsonl` files is refused before anything is
+  published (the existing sessions stay readable); an empty home whose profile selects `none` is not
+  detectable without parsing profile YAML, so the first load fails with DSH's own encoding-mismatch
+  error and removing the new file restores the home. The writer never writes a plaintext artifact.
+- **Reversal:** a supported way to read the effective profile encoding (the harness's own config
+  resolution, not a local YAML parser) lets the install refuse that empty-home case too.
+- **Settled by:** `TestDSHInstallRefusesAPlaintextRoot`.

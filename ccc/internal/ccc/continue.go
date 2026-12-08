@@ -625,6 +625,9 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		resumeName = route.BinaryDefault
 	}
 	invocation := route.Invocation(session, targetInvocationInput{Binary: resumeName, Probe: probe, Home: home})
+	if route.Notices != nil {
+		result.Warnings = append(result.Warnings, route.Notices(session)...)
+	}
 	fields := route.Fields(session, facts)
 	result.TargetSession = TargetReport{
 		Provider:            route.Name,
@@ -896,6 +899,17 @@ const (
 	structureReaderClaude = "Claude Code"
 	structureReaderPi     = "Pi"
 	structureReaderOMP    = "Oh My Pi"
+
+	// The DeepSeek Harness route's own sentences. Its native resume interface is its ACP profile,
+	// which is a stdio protocol rather than a resume flag, so the method sentence says which request
+	// was made rather than naming a command line that does not exist.
+	structureMethodDSH    = "the inherited AgentsView DeepSeek Harness reader over the installed session"
+	structureMethodDSHRun = "the inherited AgentsView DeepSeek Harness reader over a throw-away copy (dry run)"
+	structureReaderDSH    = "DeepSeek Harness"
+	loadMethodDSH         = "the target harness's own loader (dsh --profile acp, session/resume, with no " +
+		"model variables in its environment, plus an unknown-id control)"
+	resumeMethodDSH = "one turn in the installed session through the target harness's ACP interface " +
+		"(dsh --profile acp, session/resume then session/prompt)"
 
 	// The OMP route's own sentences. Its format is the Pi family's, but its harness is a different
 	// program with its own loader flags and its own data directory, so a reader sees which harness

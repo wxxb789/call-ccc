@@ -6,14 +6,15 @@ and the active goal remain the higher-order contract.
 
 ## Target Writers, Verification States & Native Checks
 
-- Every route (`--to codex`, `--to claude`, `--to pi`, `--to omp`, `--to opencode`) reports
+- Every route (`--to codex`, `--to claude`, `--to pi`, `--to omp`, `--to opencode`, `--to dsh`) reports
   **converted / installed / natively resumable** as three separate states. "Resumable" is only ever
   `verification.load` or `verification.resume` returning `verified`; every omission or narrowing is
   named in `conversion.losses[]`.
 - Native verification needs the target harness installed (and model access for a real turn), so it is
   **not** a gate step. Re-runnable scripts live in `scripts/`: `codex-native-check.py`,
   `claude-native-check.py`, `pi-native-check.py`, `omp-native-check.py`, and
-  `opencode-native-check.py` (directions `claude-to-opencode` and `opencode-to-codex`). Goal 0009d adds
+  `opencode-native-check.py` (directions `claude-to-opencode` and `opencode-to-codex`), and
+  `dsh-native-check.py` (goal 0014's DeepSeek Harness ACP load and turn). Goal 0009d adds
   `codex-selected-native-check.py`, the selected arm beside the unflagged Codex check: it converts with
   `--select`, drives Codex's own app server, and asserts the selected markers are in the harness's view
   and the excluded marker is not; it reuses the unflagged harness's app-server client, configuration
@@ -95,6 +96,45 @@ Every target writer reads message text through `dialogueOf`.
   `provider` on every assistant record (source model where present, else target default; target
   provider). Dry runs / missing binary omit them and disclose every absence. Opens with the 256-byte
   fixed-width empty title-slot line.
+
+## DeepSeek Harness Target & Source Rules
+
+- **Tested runtime:** DSH `0.1.2-alpha.4`. Its JSONL persistence writes format generation 0
+  (`session.jsonl[.zstd]`, header `version: 0`); the inherited reader also reads generations 1–4, but
+  this writer emits generation 0 only. A generation-4 source is read through the inherited provider
+  (the model/selection, system/message and role-tool shapes are the reader's own) and is converted
+  through the same route; a test pins that the written header stays 0 and no generation-4-only event
+  is copied.
+- **Target layout:** `<DSH_HOME>/sessions/<project-key>/<encoded-session-id>/session.jsonl.zstd`,
+  where the project key and id segment are the harness's own spellings (separator runs collapse to a
+  dash, other UTF-16 code units escape as `~XXXX`, the slug is bounded to 251 bytes). The first
+  Zstandard frame holds exactly the header line; event lines follow in complete frames. The installer
+  is exclusive (hard link) and never replaces an existing session. Because the harness's backend
+  refuses a sessions root that mixes its two physical encodings (`checkRootEncoding`), an install into
+  a home whose root already holds a plaintext `session.jsonl` is refused before anything is published;
+  the writer emits the default zstd generation only.
+- **Envelope:** each source prompt opens a turn; each assistant record is one step; a call and its
+  recorded result are written inside that step (`tool/call`, then `tool/result`). A call whose result
+  has no writable text is omitted and counted (`unpaired_tool_calls`) so the resumed provider never
+  sees an unanswered call; a result with no pending call is counted (`unpaired_tool_results`).
+- **Compaction:** DSH expresses compaction as surface replacement plus its own compaction events; this
+  writer does not synthesize that pair. Records before the last boundary are not written
+  (`pre_compaction_history`), the boundary is counted (`compaction_boundaries`), and post-boundary
+  records continue — inactive history is not revived as active turns.
+- **Provenance:** an assistant record's `source` names the route and model the read answered for that
+  message (never a target endpoint); the resumed turn's model comes from the target home's own
+  configuration. A source record with no model is written with the placeholder `unrecorded` and
+  counted (`model_attribution_absent`).
+- **Native resume:** 0.1.2-alpha.4 ships no profile with a resume flag. The native interface is the
+  ACP profile (`dsh --profile acp`): `session/resume`, then `session/prompt`. The load arm drives a
+  throw-away copy in a scratch home (a resume appends `session/end-seed` to the opened log) with the
+  model-reaching variables removed and an unknown-id control. The load process starts in the scratch
+  home, not the source workspace, so the harness's launcher cannot read a workspace `.env`; the resume
+  request still names the session's recorded cwd. The control must initialize and answer
+  `session/resume` with the harness's own invalid-params refusal; a crash, timeout or launch error is
+  not a refusal. The turn arm uses the caller's environment and requires a completed stop reason plus
+  visible log growth. The printed invocation starts that profile, and a format limit (`resume_interface`) and
+  a report notice say the session id is resumed by the protocol.
 
 ## OpenCode Target & Source Rules
 

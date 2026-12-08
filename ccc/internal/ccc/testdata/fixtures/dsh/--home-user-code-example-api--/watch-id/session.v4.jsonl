@@ -1,0 +1,13 @@
+{"agentPreset":"minimal","createdAt":1794938110000,"cwd":"/home/user/code/example-api","delegationDepth":0,"id":"watch-id","isSeeded":false,"type":"session","version":4}
+{"data":{"model":"example-model-2","provider":"example-proxy","reasoningEffort":"high"},"seq":0,"time":1794938110010,"type":"model/selection"}
+{"data":{"turn":1},"seq":1,"time":1794938110011,"type":"turn/start"}
+{"data":{"step":1,"turn":1},"seq":2,"time":1794938110012,"type":"step/start"}
+{"data":{"message":{"content":[{"text":"You are a helpful software engineer assistant.","type":"text"}],"id":"sys-1","role":"system","source":{"kind":"system-prompt"}},"step":1,"turn":1},"seq":3,"surfaceOp":"append","time":1794938110013,"type":"system/message"}
+{"data":{"content":[{"text":"hello","type":"text"}],"id":"u1","role":"user","source":{"kind":"user"}},"seq":4,"surfaceOp":"append","time":1794938110014,"type":"user/message"}
+{"data":{"header":{"config":{"model":"example-model-2","provider":"example-proxy"}},"reason":"initial"},"seq":5,"time":1794938110015,"type":"request/header"}
+{"data":{"message":{"content":[{"text":"think","type":"reasoning"},{"text":"answer","type":"text"}],"id":"a1","role":"assistant","source":{"kind":"model","model":"example-model-2","provider":"example-proxy"}},"step":1,"turn":1},"seq":6,"surfaceOp":"append","time":1794938110016,"type":"assistant/message"}
+{"data":{"arguments":"{}","callId":"call-1","name":"bash","step":1,"turn":1},"seq":7,"time":1794938110018,"type":"tool/call"}
+{"data":{"message":{"content":[{"text":"output","type":"text"}],"id":"tr1","isError":false,"role":"tool","source":{"callId":"call-1","kind":"tool"},"toolCallId":"call-1"},"step":1,"turn":1},"seq":8,"surfaceOp":"append","time":1794938110019,"type":"tool/result"}
+{"data":{"step":1,"turn":1},"seq":9,"time":1794938110020,"type":"step/end"}
+{"data":{"reason":{"kind":"completed"},"turn":1},"seq":10,"time":1794938110021,"type":"turn/end"}
+{"data":{"messageSeqs":[4],"source":{"kind":"fallback"},"title":"Hello"},"seq":11,"time":1794938110022,"type":"session/title"}

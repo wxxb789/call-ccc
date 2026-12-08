@@ -164,6 +164,24 @@ func keepAllSchemas() map[string]keepAllSchema {
 				{path: keepAllJSONPath{keepAllMember("messages"), keepAllElement, keepAllMember("content"), keepAllElement, keepAllMember("id")}, identity: "part"},
 			},
 		},
+		// A DeepSeek Harness log mints the session id, one message id per user/assistant/tool record,
+		// and (only where the source recorded none) a call id. The call id is written both on the
+		// assistant block that requests the call and on the log-only `tool/call` event, so it is a
+		// definition in two slots of one kind; a `tool/result` only references it.
+		TargetDSH: {
+			definitions: []keepAllJSONPattern{
+				{path: keepAllJSONPath{keepAllMember("id")}, identity: "session",
+					kindPath: keepAllJSONPath{keepAllMember("type")}, kindValue: "session"},
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("id")}, identity: "message"},
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("message"), keepAllMember("id")}, identity: "message"},
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("callId")}, identity: "call"},
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("id")}, identity: "call"},
+			},
+			references: []keepAllJSONPattern{
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("message"), keepAllMember("source"), keepAllMember("callId")}, identity: "call"},
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("toolCallId")}, identity: "call"},
+			},
+		},
 	}
 }
 
@@ -397,11 +415,25 @@ func keepAllCanonicalForm(route string, data, rerun []byte) (string, error) {
 	if !known {
 		return "", fmt.Errorf("no identifier schema is declared for route %q", route)
 	}
-	values, err := keepAllTargetValues(route, data)
+	// A DeepSeek Harness log is a Zstandard container: the comparison's byte-preserving rewrite runs
+	// over the decompressed lines, and the digest therefore covers the logical log rather than the
+	// container's framing. The writer's own tests pin the frames (header alone in the first frame).
+	if route == TargetDSH {
+		plain, err := dshDecompressLog(data)
+		if err != nil {
+			return "", fmt.Errorf("decompressing %s: %w", route, err)
+		}
+		plainRerun, err := dshDecompressLog(rerun)
+		if err != nil {
+			return "", fmt.Errorf("decompressing %s: the rerun: %w", route, err)
+		}
+		data, rerun = plain, plainRerun
+	}
+	values, err := keepAllDecodedValues(route, data)
 	if err != nil {
 		return "", err
 	}
-	again, err := keepAllTargetValues(route, rerun)
+	again, err := keepAllDecodedValues(route, rerun)
 	if err != nil {
 		return "", fmt.Errorf("canonicalising %s: the rerun: %w", route, err)
 	}
@@ -629,6 +661,19 @@ func keepAllAliasedValue(text string, path []keepAllJSONStep, schema keepAllSche
 // a legitimate tool argument the byte pass preserves verbatim -- and refusing it as malformed framing
 // would refuse a record the writer wrote.
 func keepAllTargetValues(route string, data []byte) ([]any, error) {
+	if route == TargetDSH {
+		plain, err := dshDecompressLog(data)
+		if err != nil {
+			return nil, fmt.Errorf("the DeepSeek Harness log is not a readable Zstandard container: %w", err)
+		}
+		return keepAllDecodedValues(route, plain)
+	}
+	return keepAllDecodedValues(route, data)
+}
+
+// keepAllDecodedValues decodes bytes that are already in the route's logical form: the canonical form
+// walk decompresses a DSH container once and then works on its plaintext lines.
+func keepAllDecodedValues(route string, data []byte) ([]any, error) {
 	if route == TargetOpenCode {
 		document, err := keepAllDecodeObject(data)
 		if err != nil {
@@ -636,6 +681,11 @@ func keepAllTargetValues(route string, data []byte) ([]any, error) {
 		}
 		return []any{document}, nil
 	}
+	return keepAllDecodeTranscriptLines(data)
+}
+
+// keepAllDecodeTranscriptLines decodes one line-terminated JSONL transcript.
+func keepAllDecodeTranscriptLines(data []byte) ([]any, error) {
 	if !bytes.HasSuffix(data, []byte("\n")) {
 		return nil, fmt.Errorf("the transcript does not end at a line feed: its last record is unterminated")
 	}
@@ -835,6 +885,9 @@ func keepAllProbeReceipts(t *testing.T) map[string]string {
 		if !ok {
 			t.Fatalf("probe label %q names no route", label)
 		}
+		if routesAddedAfterTheBeforeArm[route] {
+			continue
+		}
 		digest, err := keepAllCanonicalForm(route, run.target.Data, run.rerun.Data)
 		if err != nil {
 			t.Fatalf("canonicalising %s: %v", label, err)
@@ -843,6 +896,12 @@ func keepAllProbeReceipts(t *testing.T) map[string]string {
 	}
 	return receipts
 }
+
+// routesAddedAfterTheBeforeArm names routes whose writer did not exist when the 0009b before arm was
+// recorded. They have no before-arm receipt -- a receipt this build wrote today would not be a before
+// arm -- and their own conversion is pinned by their route tests and by the schema-coverage check
+// below, which walks every probe document on every current route.
+var routesAddedAfterTheBeforeArm = map[string]bool{TargetDSH: true}
 
 // TestKeepAllConversionsMatchTheBeforeArmReceipts is D1's gate-runnable half: every route's conversion
 // of every probe document still canonicalises to exactly what the before arm -- today's direct
@@ -854,6 +913,13 @@ func TestKeepAllConversionsMatchTheBeforeArmReceipts(t *testing.T) {
 	}
 	converted := keepAllProbeReceipts(t)
 	for label, want := range converted {
+		route, _, _ := strings.Cut(label, "/")
+		if routesAddedAfterTheBeforeArm[route] {
+			if _, recorded := keepAllBeforeArmReceipts[label]; recorded {
+				t.Errorf("%s: a before-arm receipt exists for a route added after the arm", label)
+			}
+			continue
+		}
 		recorded, ok := keepAllBeforeArmReceipts[label]
 		if !ok {
 			t.Errorf("%s: no before-arm receipt names it; regenerate docs/evidence/0009b-probe/", label)

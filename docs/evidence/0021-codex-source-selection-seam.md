@@ -1,7 +1,7 @@
 # Evidence — 0021 — Fan the selection seam out to the Codex source direction
 
 Branch `wxxb789/call-ccc-0021` at base `814f1eb` (0020's squash merge). Contract:
-[`docs/goals/0021-codex-source-selection-seam.md`](../goals/0021-codex-source-selection-seam.md); plan:
+[`docs/goals/0021-codex-source-selection-seam.md`](../goals/archive/0021-codex-source-selection-seam.md); plan:
 [`docs/plans/0021-codex-source-selection-seam.md`](../plans/0021-codex-source-selection-seam.md) (its
 "where the implementation departed" section names the choices the accepted plan left open); citations:
 [`0021-citations.tsv`](0021-citations.tsv).

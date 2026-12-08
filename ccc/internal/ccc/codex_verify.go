@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -660,12 +661,30 @@ func stringField(object map[string]any, key string) string {
 // sameFile reports whether two paths name the same file, following symlinks where the filesystem has
 // them and falling back to a cleaned path comparison where it does not.
 func sameFile(a, b string) bool {
+	a, b = trimWindowsVerbatimPath(a), trimWindowsVerbatimPath(b)
 	resolvedA, errA := filepath.EvalSymlinks(a)
 	resolvedB, errB := filepath.EvalSymlinks(b)
 	if errA != nil || errB != nil {
 		return filepath.Clean(a) == filepath.Clean(b)
 	}
 	return resolvedA == resolvedB
+}
+
+// trimWindowsVerbatimPath drops the \?\ prefix Windows' own canonicalisation adds, so a path one
+// program reports in that spelling and another reports plainly are compared as the one file they are.
+// The prefix is a Windows path grammar, so it is read only there: on another host the same bytes are a
+// file name like any other.
+func trimWindowsVerbatimPath(path string) string {
+	if runtime.GOOS != "windows" {
+		return path
+	}
+	if strings.HasPrefix(path, `\\?\UNC\`) {
+		return `\\` + path[len(`\\?\UNC\`):]
+	}
+	if strings.HasPrefix(path, `\\?\`) {
+		return path[len(`\\?\`):]
+	}
+	return path
 }
 
 func fileSize(path string) (int64, error) {
