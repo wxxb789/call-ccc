@@ -1,9 +1,11 @@
 package ccc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,15 +47,9 @@ var vscodeCopilotSourceRef = Ref{Provider: "vscode-copilot", ID: vscodeCopilotSo
 func vscodeCopilotSourceConfig(t *testing.T, root string) config.Config {
 	t.Helper()
 	cfg := fixtureConfig(t)
-	if root == "" {
-		return cfg
+	if root != "" {
+		cfg.AgentDirs[parser.AgentVSCodeCopilot] = []string{root}
 	}
-	dirs := make(map[parser.AgentType][]string, len(cfg.AgentDirs)+1)
-	for agent, roots := range cfg.AgentDirs {
-		dirs[agent] = roots
-	}
-	dirs[parser.AgentVSCodeCopilot] = []string{root}
-	cfg.AgentDirs = dirs
 	return cfg
 }
 
@@ -76,7 +72,7 @@ func vscodeCopilotSourceDocument(t *testing.T) map[string]any {
 	if err != nil {
 		t.Fatalf("reading the VS Code Copilot fixture %s: %v", path, err)
 	}
-	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var document map[string]any
 	if err := decoder.Decode(&document); err != nil {
@@ -188,17 +184,6 @@ func TestVSCodeCopilotSourceReadAnswersItsOwnProviderAndRecords(t *testing.T) {
 	}
 }
 
-// containsAll reports whether every needle occurs in text; it exists so the rendering assertion above
-// reads as one statement about the reader's Content rather than three.
-func containsAll(text string, needles ...string) bool {
-	for _, needle := range needles {
-		if !strings.Contains(text, needle) {
-			return false
-		}
-	}
-	return true
-}
-
 // TestVSCodeCopilotSourceResolvesByItsOwnPath pins the discovery half: the provider is one this reader's
 // configuration names, and a caller holding only the document the editor wrote resolves the same session
 // through the provider's own find path rather than through a path this build parsed itself.
@@ -245,18 +230,12 @@ func TestVSCodeCopilotSourceJSONLOperationLogReadsTheSameConversation(t *testing
 	if !ok || len(requests) != 3 {
 		t.Fatalf("the committed document holds %d request(s), want three", len(requests))
 	}
-	snapshot := make(map[string]any, len(document))
-	for key, value := range document {
-		snapshot[key] = value
-	}
+	snapshot := maps.Clone(document)
 	snapshot["requests"] = []any{}
 
 	first := requests[0].(map[string]any)
 	firstResponse := first["response"].([]any)
-	firstWithoutResponse := make(map[string]any, len(first))
-	for key, value := range first {
-		firstWithoutResponse[key] = value
-	}
+	firstWithoutResponse := maps.Clone(first)
 	firstWithoutResponse["response"] = []any{}
 
 	ops := []map[string]any{
@@ -423,7 +402,7 @@ func TestVSCodeCopilotSourceContinuesIntoCodexWithItsOwnEvidence(t *testing.T) {
 		t.Errorf("the installed file's call ids = %v, want the document's own id twice", callIDs)
 	}
 	for offset, want := range []string{vscodeCopilotSourceCapCommand, vscodeCopilotSourceTestsCommand} {
-		if offset >= len(arguments) || !containsAll(arguments[offset], want) {
+		if offset >= len(arguments) || !strings.Contains(arguments[offset], want) {
 			t.Errorf("call %d's written arguments = %v, want the document's own command %q", offset,
 				arguments, want)
 		}

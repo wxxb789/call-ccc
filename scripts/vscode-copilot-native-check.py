@@ -125,11 +125,11 @@ def loss_rows(document: dict) -> dict[str, dict]:
 
 def installed_records(path: Path) -> list[dict]:
     """The installed rollout's own records, refusing a line that is not one JSON object."""
-    problem = jsonl_parse_error(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    problem = jsonl_parse_error(text)
     if problem:
         raise ValueError(problem)
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
-            if line.strip()]
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
 def installed_evidence(records: list[dict]) -> tuple[str, list[str], list[tuple[str, str]]]:

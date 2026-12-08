@@ -1,5 +1,7 @@
 package main
 
+import "fmt"
+
 const (
 	vscodeCopilotSessionID = "aa11bb22-cc33-4dd4-ee55-ff6677889900"
 	// vscodeCopilotWorkspaceHash is the workspaceStorage directory name VS Code writes for one window.
@@ -58,10 +60,10 @@ func vscodeCopilotSession() map[string]any {
 				"outputTokens":  80,
 				"resolvedModel": "gpt-5.2",
 			}),
-			vscodeCopilotRequest(vscodeCopilotRequestSpacingMs, vscodeCopilotRetryFollowup, []any{
+			vscodeCopilotRequest(1, vscodeCopilotRetryFollowup, []any{
 				map[string]any{"value": vscodeCopilotRetryAnswer},
 			}, nil),
-			vscodeCopilotRequest(2*vscodeCopilotRequestSpacingMs, vscodeCopilotTestsQuestion, []any{
+			vscodeCopilotRequest(2, vscodeCopilotTestsQuestion, []any{
 				map[string]any{"value": "The retry tests live in "},
 				vscodeCopilotInvocation(true, "Ran a terminal command", "", ""),
 				vscodeCopilotInvocation(false, "Ran grep for the attempt limit", "Running grep for the attempt limit",
@@ -74,13 +76,13 @@ func vscodeCopilotSession() map[string]any {
 
 // vscodeCopilotRequest is one request record: the editor's prompt, the response items in the order the
 // editor rendered them, and the per-turn token accounting where the session recorded one.
-func vscodeCopilotRequest(offset int64, text string, response []any, metadata map[string]any) map[string]any {
+func vscodeCopilotRequest(index int, text string, response []any, metadata map[string]any) map[string]any {
 	request := map[string]any{
-		"requestId": vscodeCopilotSessionID + "-r" + vscodeCopilotSuffix(offset),
+		"requestId": fmt.Sprintf("%s-r%02d", vscodeCopilotSessionID, index+1),
 		"message":   map[string]any{"text": text, "parts": []any{}},
 		"response":  response,
 		"modelId":   "copilot/gpt-5.2",
-		"timestamp": vscodeCopilotInstant(offset),
+		"timestamp": vscodeCopilotInstant(int64(index) * vscodeCopilotRequestSpacingMs),
 	}
 	if metadata != nil {
 		request["result"] = map[string]any{"metadata": metadata}
@@ -116,15 +118,4 @@ func vscodeCopilotInvocation(hidden bool, pastTense, invocation, command string)
 
 func vscodeCopilotInstant(offset int64) int64 {
 	return vscodeCopilotFirstInstantMs + offset
-}
-
-func vscodeCopilotSuffix(offset int64) string {
-	switch offset {
-	case 0:
-		return "01"
-	case vscodeCopilotRequestSpacingMs:
-		return "02"
-	default:
-		return "03"
-	}
 }
