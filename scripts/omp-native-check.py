@@ -300,7 +300,7 @@ def omp_project_dir(cwd, home=None, tmp=None) -> str:
 
 def claude_project_dir(cwd) -> str:
     """The directory Claude Code files a session under for `cwd`: every character outside [A-Za-z0-9]
-    replaced by `-`. It mirrors the Go function ``ClaudeProjectDir`` (internal/ccc/claude_target.go)."""
+    replaced by `-`. It mirrors the Go function ``ClaudeProjectDir`` (internal/ccc/claude_wire.go)."""
     return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 
 
@@ -914,7 +914,7 @@ def omp_model_visible_roles(text: str) -> list[str]:
     **on the path the loader walks** (reported by the harness as ``compactionSummary``), then every
     message entry after it on that path, and nothing off the path.
 
-    It mirrors the Go function ``piModelVisibleRoles`` (internal/ccc/pi_verify.go) with OMP's own first
+    It mirrors the Go function ``piModelVisibleRoles`` (internal/ccc/pi_rpc.go) with OMP's own first
     line skipped: the walk starts at the file's last entry, follows ``parentId`` back to the tree's root
     and rebuilds the reversed path, so an entry the file holds but no later record hangs off is recorded
     history and not context. The title slot line (which carries no id) and the header are not entries of

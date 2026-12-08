@@ -30,7 +30,7 @@ import (
 //
 // Everything else -- the entry ids, the tree relations the source recorded, the dialogue projection,
 // the tool pairing, the compaction record's own semantics and every loss category -- is the family's
-// shared work (pi_target.go, route_shared.go), which is why this route is a shape and a spelling rather
+// shared work (pi_target.go, writer_shared.go, source_tree.go), which is why this route is a shape and a spelling rather
 // than a second writer.
 
 // piFamilyOMP is the family name OMP's own sentences in the report use, and the value the shared

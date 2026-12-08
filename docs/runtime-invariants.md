@@ -148,7 +148,7 @@ Every target writer reads message text through `dialogueOf`.
     up to `created` (`result_completion_adjustments`). Routes that state only the containing instant
     also report `result_record_instants`; unrepresentable `tool_result_sources` and
     `subagent_session_links` are counted on every route.
-  - Monotonic message clocks (`route_shared.go`'s `entryClock`) count substitutions as
+  - Monotonic message clocks (`writer_shared.go`'s `entryClock`) count substitutions as
     `substituted_record_instants`; a tool part's completion raises only session `time.updated`, not
     later messages' `created` floor.
   - Load verification uses `session export` (never `run`, which creates missing sessions). Every
