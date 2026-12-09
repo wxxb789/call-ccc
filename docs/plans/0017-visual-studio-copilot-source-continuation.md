@@ -1,6 +1,6 @@
 # Plan — 0017: Continue available Visual Studio Copilot trace history elsewhere
 
-Contract: [`docs/goals/0017-visual-studio-copilot-source-continuation.md`](../goals/0017-visual-studio-copilot-source-continuation.md).
+Contract: [`docs/goals/archive/0017-visual-studio-copilot-source-continuation.md`](../goals/archive/0017-visual-studio-copilot-source-continuation.md).
 Evidence: [`docs/evidence/0017-visual-studio-copilot-source-continuation.md`](../evidence/0017-visual-studio-copilot-source-continuation.md).
 Citations: [`docs/evidence/0017-citations.tsv`](../evidence/0017-citations.tsv).
 

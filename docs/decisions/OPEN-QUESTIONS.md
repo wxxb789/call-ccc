@@ -3858,3 +3858,126 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   `TestReaderOracleRefusesAUsageOnlyTrace`,
   `TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne`, and
   `scripts/visualstudio-copilot-native-check.py` (the refusal and the untouched target home).
+
+## Q-0010-01 — A compaction that changes nothing keeps the ordinary conversion path
+
+- **Status:** resolved (default taken by the 0010 implement stage, 2026-12-09)
+- **Question:** goal 0010 accepts compaction only on the five routes with a selection lowering, and its
+  all-protected edge requires the output to be "byte-identical (modulo fresh session ID/timestamps) to
+  uncompacted conversion". A compacted document that differs at all must lower through the selected
+  writer (whose closure, plan check and active-line answers are what make the compacted text
+  accountable), but the selected writer is stricter than the unflagged one — it refuses a record the
+  read establishes off its line and a closed unit split by a boundary, where the flagged baseline omits
+  and counts. Which writer publishes a run that changed nothing?
+- **Options:** (a) always the selected writer; (b) the unflagged writer when the transform produced no
+  span, the selected writer when it did; (c) never the selected writer, with compaction as a document
+  transform only.
+- **Default taken:** (b). A zero-span request (all protected, below threshold, or outside the named
+  regions) runs the ordinary identity path with the audit attached, so the acceptance clause holds by
+  construction and a document the seam cannot lower is still convertible when nothing needed changing.
+  A run with at least one span re-binds the closed selection over the compacted document and lets that
+  route's lowering publish it; if the seam refuses the document, the run refuses by name rather than
+  falling back to a writer that cannot prove the pairing.
+- **Reversal:** (a) is one branch in `runCompaction` (`compaction_selection.go`): always build the
+  selection and lower it; the all-protected edge then stops being byte-identical on routes whose
+  selected writer is stricter, which needs the owner's agreement rather than a preference.
+- **Settled by:** `TestCompactionOfAnAllProtectedStreamIsANoOp`,
+  `TestCompactionThatChangesNothingKeepsTheUnflaggedBytes`,
+  `TestCompactionLowersEverySeamRouteAndKeepsTheSourceIntact`, and
+  `TestCompactionRefusesAStreamTheSeamCannotLower`.
+
+## Q-0010-02 — Every modified value carries the provenance marker, normalization included
+
+- **Status:** resolved (default taken by the 0010 implement stage, 2026-12-09)
+- **Question:** light's rules name two markers of their own (`[ccc:compacted …]` for a bounded tool
+  result, `[ccc:repeated count=K]` for a folded line run) and describe whitespace normalization without
+  one. Is a value that only lost trailing spaces or blank lines marked?
+- **Options:** (a) mark every value the transform rewrote; (b) mark only excerpts and condensed inputs,
+  leaving normalization silent but audited.
+- **Default taken:** (a). The goal's provenance clause says every compacted text value uses the marker,
+  and a resumed agent reading the target cannot tell a normalized value from the source's bytes without
+  it. The cost is that a byte saved by whitespace normalization is partly spent on the marker; the audit
+  reports the real `compacted_bytes`, so a negative saving is visible rather than hidden. Line-run
+  folding keeps its own `[ccc:repeated count=K]` in place beside the value's marker.
+- **Reversal:** drop the marker append in `compactText` for the `compactionActionNormalized` arm; the
+  audit and the dispositions are unchanged.
+- **Settled by:** `TestCompactionLeavesBelowThresholdRecordsUntouched`,
+  `TestCompactionPoliciesAreDeterministicAndDistinct`, and
+  `TestCompactionReportReconcilesSpansTotalsAndDispositions`.
+
+## Q-0010-03 — A condensed tool input keeps only its top-level keys
+
+- **Status:** resolved (default taken by the 0010 implement stage, 2026-12-09)
+- **Question:** dense replaces a large tool-call argument object with the prescribed
+  `{"_ccc_compacted":true,…,"keys":[…]}`. The replacement drops every value and every nested key; is
+  that the intended precision, or should the writer keep a deeper shape?
+- **Options:** (a) exactly the goal's object, keys sorted; (b) a recursively truncated object that
+  preserves the argument skeleton; (c) refuse a tool call whose arguments exceed the threshold.
+- **Default taken:** (a). The goal prescribes the object and forbids forging tool semantics; a partial
+  argument tree is a shape the source never recorded, and a target loader may validate it. The call's
+  own id, name and pairing are untouched, the loss row `compacted_tool_inputs` counts every replacement,
+  and the original arguments remain in the source session.
+- **Reversal:** (b) is one function (`condensedToolInput`); the audit's `action` would need a fourth
+  value so a recursive truncation is not reported as the prescribed object.
+- **Settled by:** `TestCompactionCondensesALargeToolInputToValidJSON`.
+
+## Q-0010-04 — Only read-linked results are bounded; placeholders and block results stay whole
+
+- **Status:** resolved (default taken by the 0010 implement stage, 2026-12-09)
+- **Question:** the density policy bounds "an eligible linked tool result". A source read can also hold
+  an unpaired result (no call answers it), a persisted-output placeholder, and content blocks the text
+  channel cannot represent. Does compaction rewrite those?
+- **Options:** (a) rewrite every result on an eligible record; (b) rewrite only results the read links
+  to a call, leaving placeholders and block-bearing results untouched.
+- **Default taken:** (b). The closure's unit is the linked pair, and only that pairing makes the excerpt
+  accountable as the call's outcome. A persisted-output placeholder is not the tool's output (rewriting
+  it would present text the tool never produced), and a result whose content includes unrepresentable
+  blocks loses the writer's own `unrepresentable_result_blocks` count if its bytes are re-encoded.
+- **Reversal:** drop the `facts.Linked` and `blocks > 0` guards in `compactRecord`; the audit would then
+  name spans the route's own plan may omit.
+- **Settled by:** `TestCompactionPoliciesAreDeterministicAndDistinct` (a linked result is bounded and an
+  unpaired one stays whole), and the five-route lowering case.
+
+## Q-0010-05 — The compaction fixtures are linear, unique-uuid reads
+
+- **Status:** resolved (default taken by the 0010 implement stage, 2026-12-09)
+- **Question:** D4 asks for evidence-rich committed fixtures. A fixture written like the older Claude
+  transcript (a tool_use record without a uuid, a later answer whose parent skips the tool exchange)
+  makes the selected writers' active-line/reachability checks refuse the full stream, because the read
+  establishes no membership for the off-path records. Is that a defect to fix in the writers, or a
+  fixture shape to choose?
+- **Options:** (a) keep the older shape and accept that compaction cannot lower a full-selection stream
+  on Pi/OMP; (b) write the compaction fixtures as linear chains with a unique uuid on every record the
+  reader can attribute; (c) weaken the reachability checks for compacted runs.
+- **Default taken:** (b). The checks exist to keep a record from being published into a file where the
+  loader's walk cannot reach it, and a real transcript that names its parent chain that way is the shape
+  they are about. The older fixtures keep their shape; the compaction fixtures state a full chain so the
+  D4 arms exercise the transform rather than the membership guard. The Claude fixture's tool result is
+  recorded `is_error: true` because OpenCode's selected lowering requires a stated outcome word (the
+  existing 0020 contract), not because the transform needs an error.
+- **Reversal:** rewrite the fixture generators' chains back to the older shape and restrict the D4
+  matrix to the routes whose selected writer accepts it.
+- **Settled by:** `TestCompactionLowersEverySeamRouteAndKeepsTheSourceIntact`,
+  `TestCompactionKeepsAProtectedRecordVerbatimInTheInstalledArtifact`, and
+  `TestFixturesMatchTheirGenerator`.
+
+## Q-0010-06 — A zero-span run's 0009d plan columns state keep/kept
+
+- **Status:** resolved (default taken by the 0010 Stage 4 fix round, 2026-12-09)
+- **Question:** a compaction that changes nothing runs the identity path, whose writer produces no
+  per-record plan, so the disposition rows this transform emits carried empty `planned`/`disposition`
+  strings. Goal 0010 requires `record_dispositions` on every compacted run and reuses the 0009d table;
+  what do those two columns say when no selection lowering ran?
+- **Options:** (a) claim the selected writer's `emit`/`emitted`, which the identity writer never reported
+  and whose per-record item counts are unavailable; (b) clear the two columns (absent in JSON), as the
+  implicit run already clears `requirement`; (c) state the identity pass's own answer, `keep`/`kept`,
+  beside the compaction disposition the goal actually requires.
+- **Default taken:** (c). The goal's per-record contract is the compaction column; the plan columns are
+  the 0009d table's and must not invent an emission count, and (b) leaves a caller iterating the table
+  with a missing key where the schema declares one. `keep` says exactly what the identity pass did — the
+  read's records crossed as they were — and the closure's `omit`/`omitted` stays for a record the
+  implicit whole-read selection excluded.
+- **Reversal:** emit `emit`/`emitted` after teaching the identity writers to report per-record items, or
+  drop the two columns from rows this transform builds and disclose the absence in the audit detail.
+- **Settled by:** `TestCompactionOfAnAllProtectedStreamIsANoOp` (internal table) and
+  `TestCompactionZeroSpanRunReportsNoLossAndNamesEachRowsPlan` (the JSON surface).

@@ -106,5 +106,105 @@ class LastMeaningfulLine(unittest.TestCase):
         self.assertEqual(NATIVE_CHECK.last_meaningful_line(""), "")
 
 
+def compaction_document() -> dict:
+    """One compacted conversion report in the shape goal 0010's CLI writes."""
+    spans = [
+        {"ordinal": 0, "position": 0, "kind": "dialogue", "tool_use_id": "",
+         "original_bytes": 300, "compacted_bytes": 120,
+         "original_sha256": "a" * 64, "action": "excerpted"},
+        {"ordinal": 2, "position": 2, "kind": "tool_call_input", "tool_use_id": "call_1",
+         "original_bytes": 400, "compacted_bytes": 140,
+         "original_sha256": "b" * 64, "action": "condensed_json"},
+    ]
+    return {
+        "conversion": {
+            "state": "converted",
+            "selection": {
+                "spec": "0-",
+                "ordinal_space": {"min": 0, "max": 2, "records": 3, "contiguous": True},
+                "included": {"count": 3},
+                "excluded": {"count": 0},
+            },
+            "record_dispositions": [
+                {"position": position, "ordinal": position, "requirement": "selected",
+                 "planned": "emit", "disposition": "emitted", "items": 1,
+                 "compaction": "compacted" if position != 1 else "protected"}
+                for position in range(3)
+            ],
+            "losses": [
+                {"category": "compacted_dialogue", "disposition": "narrowed", "count": 1},
+                {"category": "compacted_tool_results", "disposition": "narrowed", "count": 0},
+                {"category": "compacted_tool_inputs", "disposition": "narrowed", "count": 1},
+            ],
+            "compaction": {
+                "policy": "dense",
+                "max_bytes": 256,
+                "protected_regions": {
+                    "explicit_protect": {"count": 1, "regions": ["1"]},
+                    "recent_tail": {"count": 0, "regions": None},
+                    "compact_boundary": {"count": 0, "regions": None},
+                    "system_record": {"count": 0, "regions": None},
+                },
+                "compacted_spans": spans,
+                "totals": {
+                    "records_inspected": 3, "records_protected": 1,
+                    "records_compacted": 2, "records_unchanged": 0,
+                    "original_bytes": 700, "compacted_bytes": 260, "bytes_saved": 440,
+                },
+            },
+        },
+    }
+
+
+class CompactionChecks(unittest.TestCase):
+    """The compaction arm's report reading, with one red arm per assertion it makes."""
+
+    def run_checks(self, subject: dict) -> bool:
+        saved = list(NATIVE_CHECK.RESULTS)
+        NATIVE_CHECK.RESULTS.clear()
+        try:
+            return NATIVE_CHECK.compaction_checks(subject, "dense")
+        finally:
+            NATIVE_CHECK.RESULTS[:] = saved
+
+    def test_a_coherent_report_passes(self) -> None:
+        self.assertTrue(self.run_checks(compaction_document()))
+
+    def test_a_different_policy_is_red(self) -> None:
+        subject = compaction_document()
+        subject["conversion"]["compaction"]["policy"] = "light"
+        self.assertFalse(self.run_checks(subject))
+
+    def test_an_empty_span_set_is_red(self) -> None:
+        subject = compaction_document()
+        subject["conversion"]["compaction"]["compacted_spans"] = []
+        self.assertFalse(self.run_checks(subject))
+
+    def test_totals_that_are_not_the_spans_sums_are_red(self) -> None:
+        subject = compaction_document()
+        subject["conversion"]["compaction"]["totals"]["bytes_saved"] = 1
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_short_digest_is_red(self) -> None:
+        subject = compaction_document()
+        subject["conversion"]["compaction"]["compacted_spans"][0]["original_sha256"] = "abc"
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_record_without_a_compaction_disposition_is_red(self) -> None:
+        subject = compaction_document()
+        subject["conversion"]["record_dispositions"][1].pop("compaction")
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_missing_loss_category_is_red(self) -> None:
+        subject = compaction_document()
+        subject["conversion"]["losses"].pop()
+        self.assertFalse(self.run_checks(subject))
+
+    def test_no_protected_region_is_red(self) -> None:
+        subject = compaction_document()
+        subject["conversion"]["compaction"]["protected_regions"]["explicit_protect"]["count"] = 0
+        self.assertFalse(self.run_checks(subject))
+
+
 if __name__ == "__main__":
     unittest.main()

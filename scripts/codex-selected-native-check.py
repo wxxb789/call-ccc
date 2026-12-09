@@ -27,7 +27,17 @@ inside that directory and nothing else is written. It is **not** a gate step: it
     python3 scripts/codex-selected-native-check.py --selection 0-3 \
         --expect "I will read the retry policy first." \
         --exclude "Four attempts with exponential backoff"
+    python3 scripts/codex-selected-native-check.py --compaction light
+    python3 scripts/codex-selected-native-check.py --compaction dense --compaction-protect 0-1
     python3 scripts/codex-selected-native-check.py --json
+
+`--compaction POLICY` is goal 0010's arm: it converts the evidence-rich compaction fixture with
+`--compact POLICY`, the whole stream selected (`0-`) and the protected regions named, then asks the same
+Codex loader to read the installed session. Its report checks read `conversion.compaction` (policy,
+spans, reconciled totals, full digests, one compaction disposition per record and the narrowed loss
+categories), and its view checks require the provenance marker `[ccc:compacted policy=…` and every
+protected text — the multi-byte prompt included — in the loader's own answer. Nothing about the
+compacted document is claimed from the file alone: the assertions are read off `thread/read`.
 
 Exit codes: 0 every check passed; 1 a check failed; 2 the harness could not run (no Codex, no Go
 toolchain, a missing fixture).
@@ -88,6 +98,15 @@ DEFAULT_SELECTION = "0-3"
 DEFAULT_EXPECTED = ("Summarize the retry policy in internal/retry/policy.go.",
                     "I will read the retry policy first.")
 DEFAULT_EXCLUDED = ("Four attempts with exponential backoff",)
+
+#: Goal 0010's compaction arm: the evidence-rich fixture, the prompt the harness's own view must show
+#: verbatim (multi-byte text included), and the regions the default run protects.
+COMPACTION_SESSION = "d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58"
+COMPACTION_PROMPT = ("Summarize the retry policy for the 重试预算 🚀, then read "
+                     "internal/retry/policy.go.")
+COMPACTION_SELECTION = "0-"
+COMPACTION_PROTECT = "0-1"
+COMPACTION_LOSSES = ("compacted_dialogue", "compacted_tool_results", "compacted_tool_inputs")
 
 
 def last_meaningful_line(text: str) -> str:
@@ -175,14 +194,71 @@ def selection_checks(document: dict, expected_selection: str) -> bool:
     return ok and omitted_ok
 
 
+def compaction_checks(document: dict, policy: str) -> bool:
+    """Record the compaction audit's own report checks, and answer whether they passed."""
+    conversion = document.get("conversion") or {}
+    compaction = conversion.get("compaction") or {}
+    spans = compaction.get("compacted_spans") or []
+    totals = compaction.get("totals") or {}
+    ok = compaction.get("policy") == policy and bool(spans)
+    record("the conversion reports the compaction it performed",
+           ok,
+           f"policy={compaction.get('policy')!r}, spans={len(spans)}, "
+           f"totals={totals}")
+    original = sum(int(span.get("original_bytes") or 0) for span in spans)
+    compacted = sum(int(span.get("compacted_bytes") or 0) for span in spans)
+    reconciled = (int(totals.get("original_bytes") or 0) == original
+                  and int(totals.get("compacted_bytes") or 0) == compacted
+                  and int(totals.get("bytes_saved") or 0) == original - compacted
+                  and int(totals.get("records_compacted") or 0) > 0)
+    record("the audit's totals are the spans' own sums", reconciled,
+           f"spans {original} -> {compacted}, totals {totals.get('original_bytes')} -> "
+           f"{totals.get('compacted_bytes')}")
+    ok = ok and reconciled
+    digests = all(isinstance(span.get("original_sha256"), str)
+                  and len(span["original_sha256"]) == 64 for span in spans)
+    record("every span names its full pre-compaction digest", digests,
+           f"{len(spans)} span(s)")
+    ok = ok and digests
+    dispositions = conversion.get("record_dispositions") or []
+    space = ((conversion.get("selection") or {}).get("ordinal_space") or {})
+    records = int(space.get("records") or 0)
+    covered = (records > 0 and len(dispositions) == records
+               and all(row.get("compaction") for row in dispositions))
+    record("every source record carries its compaction disposition", covered,
+           f"{len(dispositions)} row(s) for {records} record(s)")
+    ok = ok and covered
+    losses = {loss.get("category"): loss for loss in conversion.get("losses") or []
+              if loss.get("disposition") == "narrowed"}
+    losses_ok = all(category in losses for category in COMPACTION_LOSSES)
+    record("every compaction loss category is reported as narrowed", losses_ok,
+           ", ".join(f"{category}={losses.get(category, {}).get('count')}"
+                     for category in COMPACTION_LOSSES))
+    ok = ok and losses_ok
+    protected_regions = compaction.get("protected_regions") or {}
+    explicit = protected_regions.get("explicit_protect") or {}
+    protected_ok = int(explicit.get("count") or 0) > 0
+    record("the audit names the protected regions", protected_ok,
+           f"explicit={explicit.get('count')} regions={explicit.get('regions')}")
+    return ok and protected_ok
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", type=Path, default=HERE.parent)
     parser.add_argument("--codex", default="codex", help="the Codex binary to verify against")
-    parser.add_argument("--session", default=SOURCE_SESSION,
-                        help="the Claude fixture session id to convert")
-    parser.add_argument("--selection", default=DEFAULT_SELECTION,
-                        help=f"the ordinal specification the conversion carries (default: {DEFAULT_SELECTION})")
+    parser.add_argument("--session", default=None,
+                        help=f"the Claude fixture session id to convert (default: {SOURCE_SESSION}, or "
+                             f"{COMPACTION_SESSION} with --compaction)")
+    parser.add_argument("--selection", default=None,
+                        help=f"the ordinal specification the conversion carries (default: "
+                             f"{DEFAULT_SELECTION}, or {COMPACTION_SELECTION} with --compaction)")
+    parser.add_argument("--compaction", choices=("light", "dense"),
+                        help="also compact the selected stream with this policy (goal 0010)")
+    parser.add_argument("--compaction-protect", default=COMPACTION_PROTECT,
+                        help=f"the ordinals the compaction arm protects (default: {COMPACTION_PROTECT})")
+    parser.add_argument("--compaction-protect-recent", type=int, default=0,
+                        help="the recent-tail count the compaction arm protects (default: 0)")
     parser.add_argument("--expect", action="append", default=None,
                         help="a text the target's own view must show (repeatable; defaults to the fixture's "
                              "selected prompt and first answer)")
@@ -196,13 +272,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="also print a machine-readable summary")
     args = parser.parse_args(argv)
 
-    expected = tuple(args.expect or DEFAULT_EXPECTED)
-    excluded = tuple(args.exclude or DEFAULT_EXCLUDED)
+    session = args.session or (COMPACTION_SESSION if args.compaction else SOURCE_SESSION)
+    selection = args.selection or (COMPACTION_SELECTION if args.compaction else DEFAULT_SELECTION)
+    if args.compaction:
+        expected = tuple(args.expect or (COMPACTION_PROMPT,))
+        excluded = tuple(args.exclude or ())
+    else:
+        expected = tuple(args.expect or DEFAULT_EXPECTED)
+        excluded = tuple(args.exclude or DEFAULT_EXCLUDED)
     repo = args.repo.resolve()
     fixture_root = repo / FIXTURE_ROOT
-    candidates = sorted((fixture_root / SOURCE_PROVIDER).glob(f"*/{args.session}.jsonl"))
+    candidates = sorted((fixture_root / SOURCE_PROVIDER).glob(f"*/{session}.jsonl"))
     if len(candidates) != 1:
-        print(f"expected exactly one {SOURCE_PROVIDER} fixture named {args.session}.jsonl below "
+        print(f"expected exactly one {SOURCE_PROVIDER} fixture named {session}.jsonl below "
               f"{fixture_root / SOURCE_PROVIDER}, found {len(candidates)}", file=sys.stderr)
         return 2
     source = candidates[0]
@@ -230,7 +312,10 @@ def main(argv: list[str] | None = None) -> int:
     print(seeded)
     print(f"source:      {source.relative_to(repo)}")
     print(f"copy:        {copy.relative_to(scratch)}")
-    print(f"selection:   {args.selection}")
+    print(f"selection:   {selection}")
+    if args.compaction:
+        print(f"compaction:  {args.compaction} (protect {args.compaction_protect!r}, "
+              f"recent {args.compaction_protect_recent})")
     print(f"scratch:     {scratch}")
     print()
 
@@ -244,11 +329,16 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         record("ccc builds with the flags upstream ships", True)
 
-        convert = run([
-            str(repo / BINARY), "continue", f"{SOURCE_PROVIDER}:{args.session}", "--to", "codex",
-            "--select", args.selection, "--target-home", str(home), "--target-binary", codex,
+        convert_args = [
+            str(repo / BINARY), "continue", f"{SOURCE_PROVIDER}:{session}", "--to", "codex",
+            "--select", selection, "--target-home", str(home), "--target-binary", codex,
             "--verify", "none", "--json",
-        ], cwd=repo, env={
+        ]
+        if args.compaction:
+            convert_args += ["--compact", args.compaction,
+                             "--protect", args.compaction_protect,
+                             "--protect-recent", str(args.compaction_protect_recent)]
+        convert = run(convert_args, cwd=repo, env={
             "CLAUDE_PROJECTS_DIR": str(source_root),
             "AGENTSVIEW_DATA_DIR": str(scratch / "data"),
         })
@@ -271,7 +361,10 @@ def main(argv: list[str] | None = None) -> int:
         verification = document.get("verification") or {}
         structure = verification.get("structure") or {}
 
-        selection_ok = selection_checks(document, args.selection)
+        selection_ok = selection_checks(document, selection)
+        if args.compaction:
+            compaction_ok = compaction_checks(document, args.compaction)
+            selection_ok = selection_ok and compaction_ok
         structure_ok = structure.get("state") == "verified" and (structure.get("selection") or {}).get(
             "records") == len(conversion.get("record_dispositions") or [])
         record("the offline read-back verified the selected artifact against its plan", structure_ok,
@@ -335,6 +428,13 @@ def main(argv: list[str] | None = None) -> int:
         for marker in excluded:
             record(f"the target's own view omits the excluded marker: {marker!r}", marker not in history,
                    f"{len(history)} characters of view")
+        if args.compaction:
+            provenance = f"[ccc:compacted policy={args.compaction}"
+            record("the target's own view carries the compaction provenance marker",
+                   provenance in history, f"{len(history)} characters of view")
+            for text in expected:
+                record(f"the target's own view shows the protected text verbatim: {text[:48]!r}",
+                       text in history, f"{len(history)} characters of view")
 
         fixture_after = tree_digest(fixture_root)
         moved = sorted([name for name, digest in fixture_before.items()
@@ -356,7 +456,8 @@ def main(argv: list[str] | None = None) -> int:
                 "results": [{"check": n, "state": s, "detail": d} for n, s, d in RESULTS],
                 "target_session": thread_id,
                 "installed": str(installed),
-                "selection": args.selection,
+                "selection": selection,
+                "compaction": args.compaction,
                 "codex": codex,
                 "codex_home": str(home),
             }, indent=2))

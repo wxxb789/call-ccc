@@ -23,6 +23,7 @@ var ErrNoTargetCwd = errors.New("the source session records no working directory
 const (
 	DispositionOmitted           = "omitted"
 	DispositionCarriedWithCaveat = "carried-with-caveat"
+	DispositionNarrowed          = "narrowed"
 )
 
 // Loss is one category of source evidence a conversion did not carry unchanged.

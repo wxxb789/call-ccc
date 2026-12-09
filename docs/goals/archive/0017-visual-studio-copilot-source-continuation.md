@@ -1,9 +1,9 @@
 # 0017 — Continue available Visual Studio Copilot conversation history elsewhere
 
-**Status:** Implemented on `wxxb789/ccc-0017-s1`; awaiting operator acceptance (implemented 2026-12-09).
-Acceptance surface: [`docs/evidence/0017-visual-studio-copilot-source-continuation.md`](../evidence/0017-visual-studio-copilot-source-continuation.md)
-and [`docs/evidence/0017-citations.tsv`](../evidence/0017-citations.tsv).  
-**Prerequisite:** [0002 — Continue a Claude Code session in Codex](archive/0002-claude-to-codex-continuation.md). Independent of 0003–0016.
+**Status:** Accepted: merged onto `main` as `40db1af`; archived (implemented and merged 2026-12-09, PR #41).
+Acceptance surface: [`docs/evidence/0017-visual-studio-copilot-source-continuation.md`](../../evidence/0017-visual-studio-copilot-source-continuation.md)
+and [`docs/evidence/0017-citations.tsv`](../../evidence/0017-citations.tsv).  
+**Prerequisite:** [0002 — Continue a Claude Code session in Codex](0002-claude-to-codex-continuation.md). Independent of 0003–0016.
 
 ## Intended advance
 
