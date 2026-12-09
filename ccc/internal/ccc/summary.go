@@ -87,6 +87,25 @@ func CheckSummaryRequest(opts ContinueOptions) error {
 	return err
 }
 
+func summaryStyleFlag(flag, value string) (string, error) {
+	switch value {
+	case SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions:
+		return value, nil
+	}
+	return "", fmt.Errorf(
+		"%w: %s names %q; the styles are %s, %s and %s (case-sensitive)",
+		ErrBadSummary, flag, value, SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions)
+}
+
+func summaryByteBudget(value int) (int, error) {
+	if value < summaryMinMaxBytes || value > summaryMaxMaxBytes {
+		return 0, fmt.Errorf(
+			"%w: --summary-max-bytes names %d; the budget is between %d and %d bytes",
+			ErrBadSummary, value, summaryMinMaxBytes, summaryMaxMaxBytes)
+	}
+	return value, nil
+}
+
 func newSummarySettings(opts ContinueOptions) (summarySettings, error) {
 	settings := summarySettings{
 		mode: SummaryModePrepend, keepRecent: summaryDefaultKeepRecent, maxBytes: summaryDefaultMaxBytes,
@@ -102,14 +121,11 @@ func newSummarySettings(opts ContinueOptions) (summarySettings, error) {
 			ErrBadSummary, summaryFlags(opts))
 	}
 	if opts.Summary != nil {
-		switch *opts.Summary {
-		case SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions:
-			settings.style = *opts.Summary
-		default:
-			return summarySettings{}, fmt.Errorf(
-				"%w: --summary names %q; the styles are %s, %s and %s (case-sensitive)",
-				ErrBadSummary, *opts.Summary, SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions)
+		style, err := summaryStyleFlag("--summary", *opts.Summary)
+		if err != nil {
+			return summarySettings{}, err
 		}
+		settings.style = style
 	}
 	if opts.SummaryFile != nil {
 		settings.file = opts.SummaryFile
@@ -145,12 +161,11 @@ func newSummarySettings(opts ContinueOptions) (summarySettings, error) {
 		settings.keepRecent = *opts.SummaryKeepRecent
 	}
 	if opts.SummaryMaxBytes != nil {
-		if *opts.SummaryMaxBytes < summaryMinMaxBytes || *opts.SummaryMaxBytes > summaryMaxMaxBytes {
-			return summarySettings{}, fmt.Errorf(
-				"%w: --summary-max-bytes names %d; the budget is between %d and %d bytes",
-				ErrBadSummary, *opts.SummaryMaxBytes, summaryMinMaxBytes, summaryMaxMaxBytes)
+		budget, err := summaryByteBudget(*opts.SummaryMaxBytes)
+		if err != nil {
+			return summarySettings{}, err
 		}
-		settings.maxBytes = *opts.SummaryMaxBytes
+		settings.maxBytes = budget
 	}
 	return settings, nil
 }
@@ -211,17 +226,18 @@ func runSummary(
 	if err != nil {
 		return nil, err
 	}
-	var binding boundSource = keepAll(stream)
+	var binding boundSource
+	var positions []int
 	if selection != nil {
 		binding = selection.binding
-	}
-	handles := binding.recordHandles()
-	positions := allPositions(binding)
-	if selection != nil {
 		if positions, err = carriedPositions(binding, selection); err != nil {
 			return nil, err
 		}
+	} else {
+		binding = keepAll(stream)
+		positions = allPositions(binding)
 	}
+	handles := binding.recordHandles()
 	ordinals := recordOrdinals(stream)
 	space := ordinalSpaceOf(ordinals)
 	if settings.regionsSet {
@@ -349,14 +365,15 @@ func summaryDispositionRows(
 			Position: position, Ordinal: message.Ordinal, Requirement: "not-required",
 			Planned: planName(planOmit), Disposition: "omitted", PulledBy: -1,
 		}
-		if base, ok := compactionBySource[position]; ok {
+		base, compacted := compactionBySource[position]
+		if compacted {
 			row = base
 			row.Position = position
 		}
 		if writer, ok := writerBySource[position]; ok {
 			row = writer
 		}
-		if base, ok := compactionBySource[position]; ok {
+		if compacted {
 			row.Compaction = base.Compaction
 		}
 		mark := run.dispositions[position]
@@ -589,6 +606,7 @@ func buildSummaryStream(
 func closeWholeStream(conversation Conversation) (closedSelection, error) {
 	binding := keepAll(conversation)
 	handles := binding.recordHandles()
+	bounds := make([]boundRecord, len(handles))
 	positionOf := make(map[recordHandle]int, len(handles))
 	ordinalOf := make(map[recordHandle]int, len(handles))
 	for index, handle := range handles {
@@ -596,16 +614,14 @@ func closeWholeStream(conversation Conversation) (closedSelection, error) {
 		if !held {
 			return closedSelection{}, errBindingGap
 		}
+		bounds[index] = bound
 		positionOf[handle] = index
 		ordinalOf[handle] = bound.message.Ordinal
 	}
 	product := closedSelection{binding: binding}
 	product.records = make([]closedRecord, 0, len(handles))
-	for _, handle := range handles {
-		bound, held := binding.record(handle)
-		if !held {
-			return closedSelection{}, errBindingGap
-		}
+	for index, handle := range handles {
+		bound := bounds[index]
 		product.records = append(product.records, closedRecord{
 			id: handle, message: bound.message, requirement: requirementSelected, pulledBy: -1,
 		})
@@ -632,7 +648,7 @@ func closeWholeStream(conversation Conversation) (closedSelection, error) {
 			if facts.Linked {
 				planned = planEmit
 				if callPosition, placed := positionOf[facts.Call.Record]; !placed ||
-					callPosition > positionOf[handle] {
+					callPosition > index {
 					return closedSelection{}, fmt.Errorf(
 						"%w: the tool call recorded at ordinal %d and the result recorded at ordinal %d "+
 							"that answers it would be carried with the result first",
@@ -645,11 +661,7 @@ func closeWholeStream(conversation Conversation) (closedSelection, error) {
 			})
 		}
 	}
-	for _, handle := range handles {
-		bound, held := binding.record(handle)
-		if !held {
-			return closedSelection{}, errBindingGap
-		}
+	for _, bound := range bounds {
 		for _, result := range bound.results {
 			facts, held := binding.result(result)
 			if !held {

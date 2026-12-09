@@ -122,7 +122,6 @@ type summaryCall struct {
 	id            string
 	name          string
 	ordinal       int
-	position      int
 	keys          []string
 	filePath      string
 	result        *summaryResult
@@ -132,7 +131,6 @@ type summaryCall struct {
 type summaryResult struct {
 	id         string
 	ordinal    int
-	position   int
 	status     string
 	bytes      int
 	sha256     string
@@ -141,7 +139,6 @@ type summaryResult struct {
 
 type summarySpanRecord struct {
 	ordinal  int
-	position int
 	role     string
 	dialogue recordDialogue
 	calls    []summaryCall
@@ -221,8 +218,8 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 			}
 			text, _ := resultText(result)
 			entry := summaryResult{
-				id: result.ToolUseID, ordinal: bound.message.Ordinal, position: position,
-				status: summaryResultOutcome(facts), bytes: len(text), sha256: shortSHA256(text),
+				id: result.ToolUseID, ordinal: bound.message.Ordinal,
+				status: summaryResultOutcome(facts), bytes: len(text), sha256: prefix8(fullSHA256(text)),
 				unresolved: result.PersistedOutputUnresolved,
 			}
 			if result.PersistedOutputUnresolved {
@@ -241,8 +238,13 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 			}
 			if inSpan[callPosition] && inSpan[position] {
 				linked[facts.Call] = entry
-			} else if inSpan[callPosition] || inSpan[position] {
+				continue
+			}
+			if inSpan[callPosition] || inSpan[position] {
 				outside[facts.Call] = true
+				if inSpan[position] && !inSpan[callPosition] {
+					unpairedResults++
+				}
 			}
 		}
 	}
@@ -279,7 +281,7 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 			recordRef.DialogueSHA256 = fullSHA256(dialogue.Text)
 		}
 		spanRecord := summarySpanRecord{
-			ordinal: message.Ordinal, position: position, role: message.Role,
+			ordinal: message.Ordinal, role: message.Role,
 			dialogue: dialogue, boundary: message.IsCompactBoundary,
 		}
 		for callIndex, call := range message.ToolCalls {
@@ -296,7 +298,7 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 			}
 			entry := summaryCall{
 				id: strings.TrimSpace(call.ToolUseID), name: name,
-				ordinal: message.Ordinal, position: position, filePath: strings.TrimSpace(call.FilePath),
+				ordinal: message.Ordinal, filePath: strings.TrimSpace(call.FilePath),
 			}
 			if keys, object := topLevelJSONKeys(call.InputJSON); object {
 				entry.keys = keys
@@ -320,30 +322,12 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 				recordRef.ToolUseIDs = append(recordRef.ToolUseIDs, entry.id)
 			}
 		}
-		for index := range message.ToolResults {
-			span.coverage.ToolResults++
-			facts, held := binding.result(bound.results[index])
-			if !held {
-				return summarySpan{}, errBindingGap
-			}
-			if !facts.Linked {
-				continue
-			}
-			callPosition, placed := positionOf[facts.Call.Record]
-			if !placed {
-				return summarySpan{}, errBindingGap
-			}
-			if !inSpan[callPosition] {
-				unpairedResults++
-			}
-		}
+		span.coverage.ToolResults += len(message.ToolResults)
 		span.refs = append(span.refs, recordRef)
 		span.records = append(span.records, spanRecord)
 	}
 	span.coverage.RecordCount = len(positions)
 	span.coverage.SummarizedRegions = spellOrdinalRuns(ordinals)
-	span.refs = emptyRefs(span.refs)
-	span.coverage.SummarizedRegions = emptyIfNil(span.coverage.SummarizedRegions)
 	if len(positions) == 0 {
 		span.omissions = append(span.omissions,
 			"empty_session: the read returned no records, so there is no recorded dialogue, tool call, "+
@@ -369,7 +353,6 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 			"tool_call_projection_outside_span: %d projected call row(s) stand without their invocation's "+
 				"head inside the span", projectionOutside))
 	}
-	span.omissions = emptyIfNil(span.omissions)
 	return span, nil
 }
 
@@ -468,10 +451,6 @@ type hashWriter interface {
 func fullSHA256(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
-}
-
-func shortSHA256(text string) string {
-	return fullSHA256(text)[:8]
 }
 
 func emptyIfNil(values []string) []string {

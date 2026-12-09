@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,7 +21,7 @@ const summarizeUsage = "usage: ccc summarize <provider>:<session-id-or-path> [--
 
 func runSummarize(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("summarize", flag.ContinueOnError)
-	style := flags.String("style", "", "summary style: brief (default), evidence or decisions")
+	style := flags.String("style", ccc.SummaryStyleBrief, "summary style: brief (default), evidence or decisions")
 	format := flags.String("format", "", "output format: markdown (default) or json")
 	asJSON := flags.Bool("json", false, "write the summary artifact as JSON")
 	output := flags.String("output", "", "write the artifact to PATH exclusively")
@@ -38,12 +37,10 @@ func runSummarize(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, summarizeUsage)
 		return exitUsage
 	}
-	styleSupplied, formatSupplied, selectSupplied := false, false, false
+	formatSupplied, selectSupplied := false, false
 	strictSupplied, maxBytesSupplied := false, false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "style":
-			styleSupplied = true
 		case "format":
 			formatSupplied = true
 		case "select":
@@ -54,10 +51,6 @@ func runSummarize(args []string, stdout, stderr io.Writer) int {
 			maxBytesSupplied = true
 		}
 	})
-	effectiveStyle := ccc.SummaryStyleBrief
-	if styleSupplied {
-		effectiveStyle = *style
-	}
 	asJSONOutput := *asJSON
 	if formatSupplied {
 		switch *format {
@@ -91,7 +84,7 @@ func runSummarize(args []string, stdout, stderr io.Writer) int {
 		Config:      cfg,
 		Reader:      newSummarizeReader(cfg),
 		ArchivePath: cfg.DBPath,
-		Style:       effectiveStyle,
+		Style:       *style,
 	}
 	if selectSupplied {
 		options.Selection = selectFlag
@@ -136,13 +129,11 @@ func summarizeDocument(artifact ccc.SummaryArtifact, asJSON bool) ([]byte, error
 	if !asJSON {
 		return []byte(artifact.Envelope() + "\n"), nil
 	}
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(artifact); err != nil {
+	document, err := json.MarshalIndent(artifact, "", "  ")
+	if err != nil {
 		return nil, fmt.Errorf("encoding the summary artifact: %w", err)
 	}
-	return buffer.Bytes(), nil
+	return append(document, '\n'), nil
 }
 
 func writeSummaryExclusive(path string, document []byte) error {

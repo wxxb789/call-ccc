@@ -35,22 +35,17 @@ func SummarizeSource(ctx context.Context, opts SummarizeOptions) (SummaryArtifac
 				"source reads (%s, %s)", ErrSummaryUnsupported, opts.Ref.Provider, claudeCodeProvider,
 			codexProvider)
 	}
-	style := opts.Style
-	switch style {
-	case SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions:
-	default:
-		return SummaryArtifact{}, fmt.Errorf(
-			"%w: --style names %q; the styles are %s, %s and %s (case-sensitive)",
-			ErrBadSummary, style, SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions)
+	style, err := summaryStyleFlag("--style", opts.Style)
+	if err != nil {
+		return SummaryArtifact{}, err
 	}
 	maxBytes := summaryDefaultMaxBytes
 	if opts.MaxBytes != nil {
-		if *opts.MaxBytes < summaryMinMaxBytes || *opts.MaxBytes > summaryMaxMaxBytes {
-			return SummaryArtifact{}, fmt.Errorf(
-				"%w: --summary-max-bytes names %d; the budget is between %d and %d bytes",
-				ErrBadSummary, *opts.MaxBytes, summaryMinMaxBytes, summaryMaxMaxBytes)
+		budget, err := summaryByteBudget(*opts.MaxBytes)
+		if err != nil {
+			return SummaryArtifact{}, err
 		}
-		maxBytes = *opts.MaxBytes
+		maxBytes = budget
 	}
 	strict := opts.StrictSelection != nil && *opts.StrictSelection
 	if opts.Selection == nil && opts.StrictSelection != nil {

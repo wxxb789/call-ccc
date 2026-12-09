@@ -29,16 +29,14 @@ func renderSummaryBody(artifact SummaryArtifact, span summarySpan) string {
 		renderSummaryTools(&out, span)
 		renderSummaryLatest(&out, span)
 		renderSummaryEvidence(&out, span)
+	case SummaryStyleDecisions:
+		renderSummaryHeader(&out, artifact, "decisions")
+		renderSummaryDecisions(&out, span)
 	default:
-		if artifact.Style == SummaryStyleDecisions {
-			renderSummaryHeader(&out, artifact, "decisions")
-			renderSummaryDecisions(&out, span)
-		} else {
-			renderSummaryHeader(&out, artifact, "brief")
-			renderSummaryOpening(&out, span)
-			renderSummaryTools(&out, span)
-			renderSummaryLatest(&out, span)
-		}
+		renderSummaryHeader(&out, artifact, "brief")
+		renderSummaryOpening(&out, span)
+		renderSummaryTools(&out, span)
+		renderSummaryLatest(&out, span)
 	}
 	renderSummaryDisclosure(&out, span)
 	body := strings.TrimRight(out.String(), "\n") + "\n"
@@ -252,7 +250,7 @@ func summaryID(id string) string {
 }
 
 func summaryExcerpt(text string) string {
-	text = strings.Join(strings.Fields(summaryValidText(text)), " ")
+	text = summaryOneLine(summaryValidText(text))
 	if len(text) <= summaryExcerptBytes {
 		return text
 	}

@@ -564,23 +564,8 @@ def main(argv: list[str] | None = None) -> int:
         record("the reported resume invocation names the installed data directory and the session",
                invocation_ok, f"resume: {target.get('resume_command', '')}")
 
-        view: list[str] = []
-        kinds: list[str] = []
-        server = CODEX_NATIVE.AppServer(codex, home)
-        try:
-            server.handshake()
-            loaded = server.call("thread/resume", {"threadId": thread_id})
-            loaded_thread = loaded.get("thread") or {}
-            record("the target harness's own loader opens the selected session",
-                   loaded_thread.get("id") == thread_id and
-                   same_session_path(str(loaded_thread.get("path") or ""), installed),
-                   f"thread/resume -> {loaded_thread.get('id')} [{loaded_thread.get('historyMode')}] "
-                   f"path={loaded_thread.get('path')}")
-            view, kinds = CODEX_NATIVE.thread_view(server, thread_id)
-        except RuntimeError as failure:
-            record("the target harness's own loader opens the selected session", False, str(failure))
-        finally:
-            server.close()
+        opened, view, kinds, load_detail = load_codex_view(codex, home, thread_id, installed)
+        record("the target harness's own loader opens the selected session", opened, load_detail)
 
         history = "\n".join(view)
         if view:
