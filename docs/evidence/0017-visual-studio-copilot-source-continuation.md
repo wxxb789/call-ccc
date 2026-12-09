@@ -1,7 +1,7 @@
 # Evidence — 0017 — Continue available Visual Studio Copilot trace history elsewhere
 
 Branch `wxxb789/ccc-0017-s1` at base `5b1bd819` (`main` after #40). Contract:
-[`docs/goals/0017-visual-studio-copilot-source-continuation.md`](../goals/0017-visual-studio-copilot-source-continuation.md);
+[`docs/goals/archive/0017-visual-studio-copilot-source-continuation.md`](../goals/archive/0017-visual-studio-copilot-source-continuation.md);
 plan: [`docs/plans/0017-visual-studio-copilot-source-continuation.md`](../plans/0017-visual-studio-copilot-source-continuation.md);
 citations: [`0017-citations.tsv`](0017-citations.tsv).
 

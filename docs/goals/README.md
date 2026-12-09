@@ -20,14 +20,14 @@ The normal feedback window is approximately 12 hours of agent work. If a goal pr
 | [0009c](archive/0009c-selection-closure.md) | Selection and closure by construction, pure and offline | 0009b | Accepted: merged onto `main` as `5dad1c9`; archived |
 | [0009d](archive/0009d-codex-lowering.md) | Lower closed units to Codex; prove native acceptance | 0009c | Accepted: merged onto `main` as `df20848`; archived |
 | [0009f](archive/0009f-oracle-lock.md) | Make the frozen oracle mechanically enforced, and give it one reproducing generator | 0009a | Accepted: merged onto `main` as `0075078`; archived |
-| [0010](0010-selective-compaction.md) | Compress selected regions while protecting others | 0009d, then the four route increments | Provisional |
+| [0010](0010-selective-compaction.md) | Compress selected regions while protecting others | 0009d and 0018–0021 (all accepted) | Ready (refined 2026-12-09) |
 | [0011](0011-context-summaries.md) | Produce explicit reusable summaries | 0009d, then the four route increments | Provisional; independent of 0010 |
 | [0012](0012-minimal-content-redaction.md) | Minimal opt-in redaction with visible changes | 0009d, then the four route increments | Provisional; independent of 0010/0011 |
 | [0013](0013-persisted-reasoning-traces.md) | Safe editing of exposed, persisted reasoning traces | 0009d, then the four route increments | Provisional; independent of 0010–0012 |
 | [0014](archive/0014-deepseek-harness-continuation.md) | Native two-way DeepSeek Harness continuation | 0002 | Accepted: merged onto `main` as `6bea9f6`; archived |
 | [0015](0015-github-copilot-cli-continuation.md) | Native two-way GitHub Copilot CLI continuation | 0002 | **Deferred 2026-11-21 (owner):** the runtime needs a GitHub Copilot entitlement the owner will bring on another machine, and he does not want Copilot installed on this host; the goal text and its `Done when` are unchanged |
 | [0016](archive/0016-vscode-copilot-source-continuation.md) | Continue VS Code Copilot history in another harness | 0002 | Accepted: merged onto `main` as `5b1bd819`; archived |
-| [0017](0017-visual-studio-copilot-source-continuation.md) | Continue available Visual Studio Copilot trace history elsewhere | 0002 | Implemented on `wxxb789/ccc-0017-s1`; awaiting operator acceptance (activated 2026-12-09 from the owner's deferral) |
+| [0017](archive/0017-visual-studio-copilot-source-continuation.md) | Continue available Visual Studio Copilot trace history elsewhere | 0002 | Accepted: merged onto `main` as `40db1af`; archived |
 | [0018](archive/0018-pi-selection-seam.md) | Fan the selection seam out to Pi | 0009d | Accepted: merged onto `main` as `6371db25`; archived |
 | [0019](archive/0019-omp-selection-seam.md) | Fan the selection seam out to Oh My Pi | 0009d | Accepted: merged onto `main` as `0fd4a16`; archived |
 | [0020](archive/0020-opencode-selection-seam.md) | Fan the selection seam out to OpenCode | 0009d | Accepted: merged onto `main` as `814f1eb`; archived |
