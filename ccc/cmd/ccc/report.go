@@ -285,9 +285,9 @@ func writeSummary(out io.Writer, report ccc.ConversionReport) {
 	if summary.Mode == ccc.SummaryModeReplace {
 		fmt.Fprintf(out, ", keep recent %d", summary.KeepRecent)
 	}
-	fmt.Fprintf(out, "\n  summary src:  source sha256 %s, body sha256 %s (%d byte(s))\n",
-		digestPrefix(summary.SourceRecordsSHA256), digestPrefix(summary.SummarySHA256),
-		summary.SummaryBytes)
+	fmt.Fprintf(out, "\n  summary src:  envelope %d byte(s); source sha256 %s; body sha256 %s\n",
+		summary.SummaryBytes, digestPrefix(summary.SourceRecordsSHA256),
+		digestPrefix(summary.SummarySHA256))
 	fmt.Fprintf(out, "  summary set:  summarized %v; replaced %v; retained %v; closure %v\n",
 		summary.SummarizedRegions, summary.ReplacedRegions, summary.RetainedRegions,
 		summary.RetainedClosureRegions)

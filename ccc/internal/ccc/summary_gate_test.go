@@ -38,6 +38,7 @@ func TestSummaryGateRefusesThePairBeforeDependentFlags(t *testing.T) {
 func TestSummaryGateRefusesMalformedRequests(t *testing.T) {
 	empty, brief, padded, unknown := "", SummaryStyleBrief, " brief ", "Brief"
 	external := "summary.md"
+	emptyFile, paddedFile := "", "  "
 	prepend, replace, badMode := SummaryModePrepend, SummaryModeReplace, "REPLACE"
 	emptyRegions, malformedRegions, overlapRegions := "", "3-1", "0-2,2-4"
 	negative, tooSmall, tooLarge := -1, summaryMinMaxBytes-1, summaryMaxMaxBytes+1
@@ -62,6 +63,10 @@ func TestSummaryGateRefusesMalformedRequests(t *testing.T) {
 			want: "case-sensitive"},
 		{name: "both-sources", opts: ContinueOptions{Target: TargetCodex, Ref: ref, Summary: &brief, SummaryFile: &external},
 			want: "supply one"},
+		{name: "empty-file", opts: ContinueOptions{Target: TargetCodex, Ref: ref, SummaryFile: &emptyFile},
+			want: "names no path"},
+		{name: "padded-file", opts: ContinueOptions{Target: TargetCodex, Ref: ref, SummaryFile: &paddedFile},
+			want: "names no path"},
 		{name: "dependent-without-primary",
 			opts: ContinueOptions{Target: TargetCodex, Ref: ref, SummaryMode: &replace}, want: "requires"},
 		{name: "unknown-mode", opts: valid(func(o *ContinueOptions) { o.SummaryMode = &badMode }),
@@ -121,5 +126,30 @@ func TestSummaryRefusalClassification(t *testing.T) {
 		if IsSummaryRefusal(err) {
 			t.Errorf("%v is classified as a usage refusal", err)
 		}
+	}
+}
+
+func TestSummarizeRequestChecksTheProviderFirst(t *testing.T) {
+	badStyle := "Brief"
+	if err := CheckSummarizeRequest(SummarizeOptions{
+		Ref: Ref{Provider: "pi"}, Style: badStyle,
+	}); !errors.Is(err, ErrSummaryUnsupported) {
+		t.Errorf("an unsupported provider with a bad style = %v, want ErrSummaryUnsupported", err)
+	}
+	if err := CheckSummarizeRequest(SummarizeOptions{
+		Ref: Ref{Provider: "claude"}, Style: badStyle,
+	}); !errors.Is(err, ErrBadSummary) || !strings.Contains(err.Error(), "case-sensitive") {
+		t.Errorf("a supported provider with a bad style = %v, want the style refusal", err)
+	}
+	tooSmall := summaryMinMaxBytes - 1
+	if err := CheckSummarizeRequest(SummarizeOptions{
+		Ref: Ref{Provider: "claude"}, Style: SummaryStyleBrief, MaxBytes: &tooSmall,
+	}); !errors.Is(err, ErrBadSummary) || !strings.Contains(err.Error(), "between") {
+		t.Errorf("an out-of-range budget = %v, want the budget refusal", err)
+	}
+	if err := CheckSummarizeRequest(SummarizeOptions{
+		Ref: Ref{Provider: "claude"}, Style: SummaryStyleBrief,
+	}); err != nil {
+		t.Errorf("a valid request was refused: %v", err)
 	}
 }

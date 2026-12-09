@@ -1,0 +1,149 @@
+package ccc
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSummaryExternalArtifactRefusesATamperedOrUnknownRecord(t *testing.T) {
+	read := summaryTestConversation()
+	base, span, err := newSummaryArtifact(read, []int{0, 1, 2, 3, 4}, SummaryStyleBrief, SummaryOriginGenerated)
+	if err != nil {
+		t.Fatalf("building the artifact: %v", err)
+	}
+	base.BodyMarkdown = renderSummaryBody(base, span)
+	base.BodyBytes = len(base.BodyMarkdown)
+	base.BodySHA256 = fullSHA256(base.BodyMarkdown)
+	cases := []struct {
+		name   string
+		mutate func(*SummaryArtifact)
+		want   string
+	}{
+		{name: "tampered-sha", mutate: func(a *SummaryArtifact) { a.BodySHA256 = strings.Repeat("0", 64) },
+			want: "body_sha256"},
+		{name: "wrong-bytes", mutate: func(a *SummaryArtifact) { a.BodyBytes++ }, want: "body_bytes"},
+		{name: "missing-bytes", mutate: func(a *SummaryArtifact) { a.BodyBytes = 0 }, want: "body_bytes"},
+		{name: "unknown-style", mutate: func(a *SummaryArtifact) { a.Style = "verbose" }, want: "style"},
+		{name: "empty-style", mutate: func(a *SummaryArtifact) { a.Style = "" }, want: "style"},
+		{name: "unknown-origin", mutate: func(a *SummaryArtifact) { a.Origin = "handwritten" }, want: "origin"},
+		{name: "empty-origin", mutate: func(a *SummaryArtifact) { a.Origin = "" }, want: "origin"},
+	}
+	for _, item := range cases {
+		t.Run(item.name, func(t *testing.T) {
+			artifact := base
+			item.mutate(&artifact)
+			encoded, err := json.Marshal(artifact)
+			if err != nil {
+				t.Fatalf("encoding the artifact: %v", err)
+			}
+			path := filepath.Join(t.TempDir(), item.name+".json")
+			if err := os.WriteFile(path, encoded, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err = runSummary(read, read, nil, "", ContinueOptions{
+				Ref: Ref{Provider: "claude", ID: "summary-session"}, Target: TargetCodex,
+				SummaryFile: &path,
+			})
+			if !errors.Is(err, ErrSummaryInputInvalid) {
+				t.Fatalf("error = %v, want ErrSummaryInputInvalid", err)
+			}
+			if !strings.Contains(err.Error(), item.want) {
+				t.Errorf("error = %v, want it to name %q", err, item.want)
+			}
+		})
+	}
+}
+
+func TestSummaryExternalPlainTextMayStartWithABrace(t *testing.T) {
+	read := summaryTestConversation()
+	directory := t.TempDir()
+	prose := "{retry policy}: four attempts, no more.\n"
+	path := filepath.Join(directory, "handoff.md")
+	if err := os.WriteFile(path, []byte(prose), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run, err := runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "summary-session"}, Target: TargetCodex, SummaryFile: &path,
+	})
+	if err != nil {
+		t.Fatalf("carrying a plain-text summary that starts with a brace: %v", err)
+	}
+	if run.artifact.Origin != SummaryOriginExternalFile || run.artifact.Style != SummaryStyleExternal {
+		t.Errorf("plain-text provenance = origin %q style %q", run.artifact.Origin, run.artifact.Style)
+	}
+	if run.artifact.BodyMarkdown != prose || run.report.InputFile != "handoff.md" {
+		t.Errorf("plain-text body = %q, input = %q", run.artifact.BodyMarkdown, run.report.InputFile)
+	}
+	object := filepath.Join(directory, "claims.md")
+	if err := os.WriteFile(object, []byte(`{"note":"handoff"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "summary-session"}, Target: TargetCodex, SummaryFile: &object,
+	})
+	if !errors.Is(err, ErrSummaryInputInvalid) || !strings.Contains(err.Error(), "schema") {
+		t.Errorf("a JSON object that is not a summary artifact error = %v, want the schema refusal", err)
+	}
+}
+
+func TestSummaryOversizedFileNamesItsOwnSize(t *testing.T) {
+	read := summaryTestConversation()
+	path := filepath.Join(t.TempDir(), "large.md")
+	if err := os.WriteFile(path, []byte(strings.Repeat("a", 300)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	max := summaryMinMaxBytes
+	_, err := runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "summary-session"}, Target: TargetCodex,
+		SummaryFile: &path, SummaryMaxBytes: &max,
+	})
+	if !errors.Is(err, ErrSummaryInputInvalid) {
+		t.Fatalf("error = %v, want ErrSummaryInputInvalid", err)
+	}
+	if !strings.Contains(err.Error(), "300 byte(s)") {
+		t.Errorf("error = %v, want the file's own 300 bytes reported", err)
+	}
+	if strings.Contains(err.Error(), "257 byte(s)") {
+		t.Errorf("error = %v, want the read's bounded length not reported as the file's size", err)
+	}
+}
+
+func TestSummaryKeepsRawSourceIdentityAndSpellsItInTheEnvelope(t *testing.T) {
+	read := summaryTestConversation()
+	read.Source.SessionID = "weird id=x[1]"
+	artifact, _, err := newSummaryArtifact(read, []int{0}, SummaryStyleBrief, SummaryOriginGenerated)
+	if err != nil {
+		t.Fatalf("building the artifact: %v", err)
+	}
+	artifact.BodyMarkdown = "the handoff\n"
+	artifact.BodyBytes = len(artifact.BodyMarkdown)
+	artifact.BodySHA256 = fullSHA256(artifact.BodyMarkdown)
+	if artifact.Source.SessionID != read.Source.SessionID {
+		t.Errorf("artifact session = %q, want the read's own %q",
+			artifact.Source.SessionID, read.Source.SessionID)
+	}
+	envelope := artifact.Envelope()
+	firstLine, _, _ := strings.Cut(envelope, "\n")
+	if !strings.Contains(firstLine, "source=claude:weird_id_x_1_") {
+		t.Errorf("envelope = %q, want the source token escaped", firstLine)
+	}
+	encoded, err := json.Marshal(artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "artifact.json")
+	if err := os.WriteFile(path, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := loadSummaryFile(path, summaryDefaultMaxBytes, read)
+	if err != nil {
+		t.Fatalf("loading the artifact it just wrote: %v", err)
+	}
+	if loaded.body != artifact.BodyMarkdown || loaded.style != SummaryStyleBrief {
+		t.Errorf("loaded body/style = %q/%q, want the artifact's own", loaded.body, loaded.style)
+	}
+}

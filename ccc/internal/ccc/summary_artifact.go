@@ -167,8 +167,8 @@ func newSummaryArtifact(
 		Origin: origin,
 		Style:  style,
 		Source: SummarySource{
-			Provider:     summaryToken(stream.Source.Provider),
-			SessionID:    summaryToken(stream.Source.SessionID),
+			Provider:     stream.Source.Provider,
+			SessionID:    stream.Source.SessionID,
 			Cwd:          stream.Source.Cwd,
 			ReadFrom:     stream.Fidelity.ReadFrom,
 			OrdinalSpace: ordinalSpaceOf(recordOrdinals(stream)),
@@ -222,7 +222,7 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 				status: summaryResultOutcome(facts), bytes: len(text), sha256: prefix8(fullSHA256(text)),
 				unresolved: result.PersistedOutputUnresolved,
 			}
-			if result.PersistedOutputUnresolved {
+			if result.PersistedOutputUnresolved && inSpan[position] {
 				unresolvedOutputs++
 			}
 			if !facts.Linked {
@@ -240,11 +240,13 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 				linked[facts.Call] = entry
 				continue
 			}
-			if inSpan[callPosition] || inSpan[position] {
+			// Only a call inside the span points at its counterpart's place: a call outside it is not
+			// summarized, so its result's absence from the span is not an outcome this span withholds.
+			if inSpan[callPosition] && !inSpan[position] {
 				outside[facts.Call] = true
-				if inSpan[position] && !inSpan[callPosition] {
-					unpairedResults++
-				}
+			}
+			if inSpan[position] && !inSpan[callPosition] {
+				unpairedResults++
 			}
 		}
 	}
@@ -252,6 +254,7 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 	span := summarySpan{toolNames: map[string]int{}}
 	ordinals := make([]int, 0, len(positions))
 	projectionOutside := 0
+	unresolvedDialogue, unprojectedDialogue := 0, 0
 	for _, position := range positions {
 		if position < 0 || position >= len(bounds) {
 			return summarySpan{}, errBindingGap
@@ -269,6 +272,12 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 			span.coverage.CompactionBoundaries++
 		}
 		dialogue := dialogueOf(message)
+		switch dialogueLossOf(dialogue) {
+		case dialogueLossUnresolved:
+			unresolvedDialogue++
+		case dialogueLossUnprojected:
+			unprojectedDialogue++
+		}
 		recordRef := SummaryRecordRef{
 			Ordinal:                message.Ordinal,
 			Position:               position,
@@ -339,6 +348,19 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 					"selection left every record out, or the records it named carry nothing a target can "+
 					"hold), so there is no dialogue, tool call, tool result or compaction boundary in it")
 		}
+	}
+	if unresolvedDialogue > 0 {
+		span.omissions = append(span.omissions, fmt.Sprintf(
+			"unresolved_dialogue: %d record(s) in the summarized span carry text the read did not establish "+
+				"as the model's own words (a persisted reasoning trace rendered into the record, or calls a "+
+				"reader may have inlined there); that text is not restated, and the count is not a claim "+
+				"that the record wrote none", unresolvedDialogue))
+	}
+	if unprojectedDialogue > 0 {
+		span.omissions = append(span.omissions, fmt.Sprintf(
+			"unprojected_dialogue: %d record(s) in the summarized span answer no source projection, so the "+
+				"text restated for them is the reader's own Content rather than an answer the source gave",
+			unprojectedDialogue))
 	}
 	if unresolvedOutputs > 0 {
 		span.omissions = append(span.omissions, fmt.Sprintf(
@@ -422,6 +444,7 @@ func summaryRecordsDigest(stream Conversation, positions []int) string {
 		}
 		summaryDigestField(hash, "ordinal", fmt.Sprintf("%d", message.Ordinal))
 		summaryDigestField(hash, "role", message.Role)
+		summaryDigestField(hash, "content", message.Content)
 		summaryDigestField(hash, "dialogue", dialogueOf(message).Text)
 		summaryDigestField(hash, "thinking", message.Thinking)
 		summaryDigestField(hash, "system", fmt.Sprintf("%t", message.IsSystem))
@@ -476,7 +499,7 @@ func emptyRefs(refs []SummaryRecordRef) []SummaryRecordRef {
 
 func summaryToken(value string) string {
 	return strings.Map(func(r rune) rune {
-		if r <= ' ' || r == ']' || r == '[' {
+		if r <= ' ' || r == ']' || r == '[' || r == '=' {
 			return '_'
 		}
 		return r

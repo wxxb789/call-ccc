@@ -39,6 +39,7 @@ func runSummarize(args []string, stdout, stderr io.Writer) int {
 	}
 	formatSupplied, selectSupplied := false, false
 	strictSupplied, maxBytesSupplied := false, false
+	outputSupplied := false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "format":
@@ -49,8 +50,33 @@ func runSummarize(args []string, stdout, stderr io.Writer) int {
 			strictSupplied = true
 		case "summary-max-bytes":
 			maxBytesSupplied = true
+		case "output":
+			outputSupplied = true
 		}
 	})
+	ref, err := parseRef(operands[0])
+	if err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		return exitUsage
+	}
+	options := ccc.SummarizeOptions{Ref: ref, Style: *style}
+	if selectSupplied {
+		options.Selection = selectFlag
+	}
+	if strictSupplied {
+		options.StrictSelection = strictSelection
+	}
+	if maxBytesSupplied {
+		options.MaxBytes = maxBytes
+	}
+	if err := ccc.CheckSummarizeRequest(options); err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		return exitUsage
+	}
+	if outputSupplied && strings.TrimSpace(*output) == "" {
+		fmt.Fprintf(stderr, "ccc: %v: --output names no path; supply the file to write\n", ccc.ErrBadSummary)
+		return exitUsage
+	}
 	asJSONOutput := *asJSON
 	if formatSupplied {
 		switch *format {
@@ -69,32 +95,14 @@ func runSummarize(args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 	}
-	ref, err := parseRef(operands[0])
-	if err != nil {
-		fmt.Fprintf(stderr, "ccc: %v\n", err)
-		return exitUsage
-	}
 	cfg, err := readConfiguration(*dataDir)
 	if err != nil {
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
 		return exitFailure
 	}
-	options := ccc.SummarizeOptions{
-		Ref:         ref,
-		Config:      cfg,
-		Reader:      newSummarizeReader(cfg),
-		ArchivePath: cfg.DBPath,
-		Style:       *style,
-	}
-	if selectSupplied {
-		options.Selection = selectFlag
-	}
-	if strictSupplied {
-		options.StrictSelection = strictSelection
-	}
-	if maxBytesSupplied {
-		options.MaxBytes = maxBytes
-	}
+	options.Config = cfg
+	options.Reader = newSummarizeReader(cfg)
+	options.ArchivePath = cfg.DBPath
 	artifact, err := ccc.SummarizeSource(context.Background(), options)
 	if err != nil {
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
@@ -108,7 +116,7 @@ func runSummarize(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
 		return exitFailure
 	}
-	if strings.TrimSpace(*output) == "" {
+	if !outputSupplied {
 		if _, err := stdout.Write(document); err != nil {
 			fmt.Fprintf(stderr, "ccc: writing the summary: %v\n", err)
 			return exitFailure
@@ -155,11 +163,31 @@ func writeSummaryExclusive(path string, document []byte) error {
 	if err := temp.Close(); err != nil {
 		return fmt.Errorf("writing the summary: %w", err)
 	}
-	if err := os.Link(tempName, path); err != nil {
+	if err := linkSummaryFile(tempName, path); err == nil {
+		return nil
+	} else if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%w: %s", ccc.ErrTargetExists, path)
+	}
+	// A filesystem that does not support hard links (a FAT volume, some network shares) answers EPERM or
+	// ENOTSUP; the exclusive create carries the same no-overwrite rule, at the cost of the link's atomic
+	// publish.
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return fmt.Errorf("%w: %s", ccc.ErrTargetExists, path)
 		}
 		return fmt.Errorf("writing the summary: %w", err)
 	}
+	if _, err := file.Write(document); err != nil {
+		file.Close()
+		os.Remove(path)
+		return fmt.Errorf("writing the summary: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		os.Remove(path)
+		return fmt.Errorf("writing the summary: %w", err)
+	}
 	return nil
 }
+
+var linkSummaryFile = os.Link

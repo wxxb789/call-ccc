@@ -12,7 +12,9 @@ func (artifact SummaryArtifact) Envelope() string {
 	if len(artifact.Coverage.SummarizedRegions) > 0 {
 		ordinals = strings.Join(artifact.Coverage.SummarizedRegions, ",")
 	}
-	source := artifact.Source.Provider + ":" + artifact.Source.SessionID
+	// The envelope is the machine-read line: its `key=value` fields and `[…]` groups take one token, so
+	// the source is spelled as one here and kept byte-raw in the artifact's own JSON.
+	source := summaryToken(artifact.Source.Provider) + ":" + summaryToken(artifact.Source.SessionID)
 	return fmt.Sprintf(
 		"[ccc:summary schema=%s origin=%s style=%s source=%s ordinals=%s source_sha256=%s summary_sha256=%s]\n%s\n[/ccc:summary]",
 		artifact.Schema, artifact.Origin, artifact.Style, source, ordinals,
@@ -76,7 +78,8 @@ func renderSummaryHeader(out *strings.Builder, artifact SummaryArtifact, style s
 func renderSummaryOpening(out *strings.Builder, span summarySpan) {
 	out.WriteString("## Opening user intent\n\n")
 	for _, record := range span.records {
-		if !strings.EqualFold(strings.TrimSpace(record.role), "user") || record.dialogue.Text == "" {
+		if !strings.EqualFold(strings.TrimSpace(record.role), "user") ||
+			record.dialogue.State == dialogueUnestablished || record.dialogue.Text == "" {
 			continue
 		}
 		fmt.Fprintf(out, "- ordinal %d: %s\n\n", record.ordinal, summaryExcerpt(record.dialogue.Text))
@@ -162,7 +165,8 @@ func renderSummaryDecisions(out *strings.Builder, span summarySpan) {
 	out.WriteString("## Requests / prompts\n\n")
 	requests := 0
 	for _, record := range span.records {
-		if !strings.EqualFold(strings.TrimSpace(record.role), "user") || record.dialogue.Text == "" {
+		if !strings.EqualFold(strings.TrimSpace(record.role), "user") ||
+			record.dialogue.State == dialogueUnestablished || record.dialogue.Text == "" {
 			continue
 		}
 		requests++

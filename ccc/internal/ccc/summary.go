@@ -3,6 +3,7 @@ package ccc
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -128,6 +129,10 @@ func newSummarySettings(opts ContinueOptions) (summarySettings, error) {
 		settings.style = style
 	}
 	if opts.SummaryFile != nil {
+		if strings.TrimSpace(*opts.SummaryFile) == "" {
+			return summarySettings{}, fmt.Errorf(
+				"%w: --summary-file names no path; supply the file that holds the summary", ErrBadSummary)
+		}
 		settings.file = opts.SummaryFile
 	}
 	if opts.SummaryMode != nil {
@@ -236,8 +241,12 @@ func runSummary(
 	} else {
 		binding = keepAll(stream)
 		positions = allPositions(binding)
+		if positions, err = summaryLinePositions(binding, positions); err != nil {
+			return nil, err
+		}
 	}
 	handles := binding.recordHandles()
+	carried := positions
 	ordinals := recordOrdinals(stream)
 	space := ordinalSpaceOf(ordinals)
 	if settings.regionsSet {
@@ -297,10 +306,10 @@ func runSummary(
 	}
 	report := summaryReport(artifact, settings, summarized, retained, closurePulled,
 		ordinals, external)
-	if settings.regionsSet {
+	if settings.regionsSet && selection != nil {
 		var notApplicable []int
-		carriedSet := make(map[int]bool, len(positions))
-		for _, position := range positions {
+		carriedSet := make(map[int]bool, len(carried))
+		for _, position := range carried {
 			carriedSet[position] = true
 		}
 		for position, message := range stream.Messages {
@@ -339,6 +348,26 @@ func summaryRequirements(selection *closedSelection) map[int]string {
 		}
 	}
 	return requirements
+}
+
+// summaryLinePositions drops the records the read establishes off its own selected line. With no
+// --select to name records explicitly, the unflagged conversion lowers the line and counts an off-line
+// record as inactive_branch_records; carrying one into the summary's closed selection would instead ask
+// a linear target to revive it (or refuse the whole run with ErrUnrepresentableSelection). Membership the
+// read did not establish is kept: there the unflagged writer writes the record too.
+func summaryLinePositions(binding boundSource, positions []int) ([]int, error) {
+	handles := binding.recordHandles()
+	carried := make([]int, 0, len(positions))
+	for _, position := range positions {
+		if position < 0 || position >= len(handles) {
+			return nil, errBindingGap
+		}
+		if onLine, known := binding.onSourceLine(handles[position]); known && !onLine {
+			continue
+		}
+		carried = append(carried, position)
+	}
+	return carried, nil
 }
 
 func summaryDispositionRows(
@@ -402,8 +431,9 @@ func summaryDispositionRows(
 }
 
 // The seam's own delivery rule bounds what the carried set is: a record with nothing to hold is omitted
-// (recordCarriesNothing) rather than lowered as an empty container, so a summary that planned one in
-// would refuse a conversion the unsummarized run never asked the writer to make.
+// (recordCarriesNothing, or a bookkeeping row's text no target holds) rather than lowered as an empty
+// container or planned in for a refusal, so a summary never refuses a conversion the unsummarized run
+// performs cleanly.
 func summaryDeliverablePositions(
 	binding boundSource, handles []recordHandle, positions []int,
 ) ([]int, error) {
@@ -424,12 +454,33 @@ func summaryDeliverablePositions(
 				break
 			}
 		}
-		if recordCarriesNothing(bound.message, linkedResult) {
+		if recordCarriesNothing(bound.message, linkedResult) ||
+			summaryCarriesOnlySuppressedText(bound.message) {
 			continue
 		}
 		delivered = append(delivered, position)
 	}
 	return delivered, nil
+}
+
+// summaryCarriesOnlySuppressedText answers whether a record's whole content is bookkeeping text no target
+// lowers: a system or other-role row's words have no target record (every writer counts them under its own
+// system/other-role loss), and with no call, no result, no trace and no compaction boundary the unflagged
+// conversion drops the record. Tool evidence keeps a row: the writers carry calls from such rows even
+// while they suppress the text, so dropping one would lose recorded invocations.
+func summaryCarriesOnlySuppressedText(message Message) bool {
+	if len(message.ToolCalls) > 0 || len(message.ToolResults) > 0 || message.IsCompactBoundary ||
+		strings.TrimSpace(message.Thinking) != "" {
+		return false
+	}
+	if message.IsSystem {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(message.Role)) {
+	case "user", "assistant":
+		return false
+	}
+	return true
 }
 
 func checkSummaryRegions(regions []selectionRegion, space OrdinalSpace, spelled string) error {
@@ -536,6 +587,7 @@ func summaryRegions(
 			changed = true
 		}
 	}
+	closurePulled = canonicalOrdinals(closurePulled)
 	var summarized, retainedPositions []int
 	for _, position := range carried {
 		if retained[position] {
@@ -567,6 +619,23 @@ func summaryDispositions(
 		}
 	}
 	return marks
+}
+
+// canonicalOrdinals answers one ascending run-ready sequence: a caller reading retained_closure_regions
+// sees ["2-3"], never a pull order.
+func canonicalOrdinals(values []int) []int {
+	if len(values) == 0 {
+		return nil
+	}
+	sorted := append([]int(nil), values...)
+	sort.Ints(sorted)
+	unique := sorted[:1]
+	for _, value := range sorted[1:] {
+		if value != unique[len(unique)-1] {
+			unique = append(unique, value)
+		}
+	}
+	return unique
 }
 
 func summaryLosses(artifact SummaryArtifact, settings summarySettings, summarized []int) []Loss {
@@ -611,6 +680,12 @@ func buildSummaryStream(
 		}
 	}
 	summaryUUID := "ccc-summary-" + prefix8(artifact.Coverage.SourceRecordsSHA256)
+	for suffix := 2; ; suffix++ {
+		if _, taken := sourcePosition[summaryUUID]; !taken {
+			break
+		}
+		summaryUUID = fmt.Sprintf("ccc-summary-%s-%d", prefix8(artifact.Coverage.SourceRecordsSHA256), suffix)
+	}
 	summary := Message{
 		Ordinal: -1, Role: "user", Dialogue: artifact.Envelope(), DialogueProjected: true,
 		SourceUUID: summaryUUID,

@@ -116,6 +116,29 @@ SUMMARY_DISPOSITIONS = ("summarized_kept", "summarized_replaced", "retained", "o
 SUMMARY_MAX_BYTES = 65536
 
 
+def region_count(regions: object) -> int | None:
+    """The ordinals one region list spells, or ``None`` when a member is not a closed run.
+
+    Every region the report writes comes from the summary core's run spelling, so an open or reversed
+    run here is a report the check cannot reconcile rather than a shape to guess at.
+    """
+    if not isinstance(regions, list):
+        return None
+    total = 0
+    for region in regions:
+        first, _, last = str(region).strip().partition("-")
+        if not first.isdigit() or (last and not last.isdigit()):
+            return None
+        if last:
+            low, high = int(first), int(last)
+            if high < low:
+                return None
+            total += high - low + 1
+        else:
+            total += 1
+    return total
+
+
 def last_meaningful_line(text: str) -> str:
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
     return lines[-1] if lines else ""
@@ -297,6 +320,26 @@ def summary_checks(
     record("the summary totals reconcile with the disposition table", reconciled,
            f"totals={totals}, rows={counts}, summary_bytes={summary.get('summary_bytes')}")
     ok = ok and reconciled
+    spelled = {name: region_count(summary.get(field)) for name, field in (
+        ("summarized", "summarized_regions"), ("replaced", "replaced_regions"),
+        ("retained", "retained_regions"))}
+    spelled_ok = (
+        spelled["summarized"] is not None and spelled["replaced"] is not None
+        and spelled["retained"] is not None
+        and spelled["summarized"] == int(totals.get("records_summarized") or 0)
+        and spelled["replaced"] == int(totals.get("records_replaced") or 0)
+        and spelled["retained"] == int(totals.get("records_retained") or 0)
+    )
+    record("the region lists spell the totals' own record counts", spelled_ok,
+           f"regions={spelled}, totals={totals}")
+    ok = ok and spelled_ok
+    plan = ((document.get("verification") or {}).get("structure") or {}).get("selection") or {}
+    planned = int(plan.get("records") or 0)
+    expected_planned = 1 + counts["retained"] + counts["summarized_kept"]
+    plan_ok = planned == expected_planned and int(plan.get("planned_emit") or 0) == expected_planned
+    record("the plan holds the summary record plus every carried record", plan_ok,
+           f"planned={plan}, expected={expected_planned}")
+    ok = ok and plan_ok
     losses = {loss.get("category"): loss for loss in conversion.get("losses") or []}
     added = losses.get("summary_context_added") or {}
     added_ok = added.get("count") == 1 and added.get("disposition") == "carried-with-caveat"

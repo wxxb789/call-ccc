@@ -38,9 +38,17 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 		return summaryExternal{}, fmt.Errorf("%w: reading %s: %v", ErrSummaryInputInvalid, trimmed, err)
 	}
 	if len(data) > maxBytes {
+		held := int64(len(data))
+		if info.Mode().IsRegular() && info.Size() > held {
+			held = info.Size()
+		}
+		if info.Mode().IsRegular() {
+			return summaryExternal{}, fmt.Errorf(
+				"%w: %s holds %d byte(s), above --summary-max-bytes %d",
+				ErrSummaryInputInvalid, trimmed, held, maxBytes)
+		}
 		return summaryExternal{}, fmt.Errorf(
-			"%w: %s holds %d byte(s), above --summary-max-bytes %d",
-			ErrSummaryInputInvalid, trimmed, len(data), maxBytes)
+			"%w: %s exceeds --summary-max-bytes %d", ErrSummaryInputInvalid, trimmed, maxBytes)
 	}
 	if len(data) == 0 || strings.TrimSpace(string(data)) == "" {
 		return summaryExternal{}, fmt.Errorf(
@@ -64,6 +72,22 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 			"%w: %s states schema %q, and a JSON summary artifact names %q",
 			ErrSummaryInputInvalid, trimmed, artifact.Schema, SummarySchema)
 	}
+	switch artifact.Origin {
+	case SummaryOriginGenerated, SummaryOriginExternalFile:
+	default:
+		return summaryExternal{}, fmt.Errorf(
+			"%w: %s holds a %s artifact whose origin %q is neither %q nor %q",
+			ErrSummaryInputInvalid, trimmed, SummarySchema, artifact.Origin,
+			SummaryOriginGenerated, SummaryOriginExternalFile)
+	}
+	switch artifact.Style {
+	case SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions, SummaryStyleExternal:
+	default:
+		return summaryExternal{}, fmt.Errorf(
+			"%w: %s holds a %s artifact whose style %q is not one of %s, %s, %s or %s",
+			ErrSummaryInputInvalid, trimmed, SummarySchema, artifact.Style,
+			SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions, SummaryStyleExternal)
+	}
 	if err := summaryArtifactSourceMatches(artifact, read); err != nil {
 		return summaryExternal{}, err
 	}
@@ -81,10 +105,18 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 			"%w: %s holds a %d-byte summary body, above --summary-max-bytes %d",
 			ErrSummaryInputInvalid, trimmed, len(artifact.BodyMarkdown), maxBytes)
 	}
-	switch artifact.Style {
-	case SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions, SummaryStyleExternal:
-		external.style = artifact.Style
+	if artifact.BodyBytes != len(artifact.BodyMarkdown) {
+		return summaryExternal{}, fmt.Errorf(
+			"%w: %s holds a %s artifact whose body_bytes %d does not match its %d-byte body",
+			ErrSummaryInputInvalid, trimmed, SummarySchema, artifact.BodyBytes,
+			len(artifact.BodyMarkdown))
 	}
+	if digest := fullSHA256(artifact.BodyMarkdown); !strings.EqualFold(artifact.BodySHA256, digest) {
+		return summaryExternal{}, fmt.Errorf(
+			"%w: %s holds a %s artifact whose body_sha256 %q does not match its body",
+			ErrSummaryInputInvalid, trimmed, SummarySchema, artifact.BodySHA256)
+	}
+	external.style = artifact.Style
 	external.body = artifact.BodyMarkdown
 	return external, nil
 }
@@ -93,7 +125,15 @@ func summaryFileClaimsArtifact(path string, data []byte) bool {
 	if strings.EqualFold(filepath.Ext(path), ".json") {
 		return true
 	}
-	return strings.HasPrefix(strings.TrimSpace(string(data)), "{")
+	text := strings.TrimSpace(string(data))
+	if !strings.HasPrefix(text, "{") {
+		return false
+	}
+	if strings.Contains(text, SummarySchema) {
+		return true
+	}
+	var object map[string]json.RawMessage
+	return json.Unmarshal([]byte(text), &object) == nil
 }
 
 func summaryArtifactSourceMatches(artifact SummaryArtifact, read Conversation) error {

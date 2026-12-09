@@ -167,6 +167,7 @@ def summary_document(origin: str = "generated", mode: str = "prepend") -> dict:
     ]
     replaced = 0 if mode == "prepend" else 1
     retained = 2
+    carried = 1 + retained + (1 if mode == "prepend" else 0)
     losses = [
         {"category": "summary_context_added", "disposition": "carried-with-caveat", "count": 1},
     ]
@@ -183,7 +184,7 @@ def summary_document(origin: str = "generated", mode: str = "prepend") -> dict:
                 "mode": mode,
                 "max_bytes": 4096,
                 "keep_recent": 1 if mode == "replace" else 0,
-                "summarized_regions": ["0-1"] if mode == "replace" else ["0"],
+                "summarized_regions": ["0"],
                 "replaced_regions": ["0"] if mode == "replace" else [],
                 "retained_regions": ["1-2"],
                 "retained_closure_regions": [],
@@ -203,6 +204,13 @@ def summary_document(origin: str = "generated", mode: str = "prepend") -> dict:
             },
             "record_dispositions": rows,
             "losses": losses,
+        },
+        "verification": {
+            "structure": {
+                "state": "verified",
+                "selection": {"records": carried, "planned_emit": carried,
+                              "planned_omit": 0, "emitted": carried, "omitted": 0},
+            },
         },
     }
 
@@ -265,6 +273,36 @@ class SummaryChecks(unittest.TestCase):
         subject["conversion"]["summary"]["input_file"] = ""
         self.assertFalse(self.run_checks(
             subject, origin="external-file", style="brief", mode="prepend", keep_recent=2))
+
+    def test_a_region_list_that_disagrees_with_its_total_is_red(self) -> None:
+        subject = summary_document()
+        subject["conversion"]["summary"]["summarized_regions"] = ["0-1"]
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="prepend", keep_recent=2))
+
+    def test_a_replaced_region_that_disagrees_with_its_total_is_red(self) -> None:
+        subject = summary_document(mode="replace")
+        subject["conversion"]["summary"]["replaced_regions"] = ["0-1"]
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="replace", keep_recent=1))
+
+    def test_an_open_region_is_red(self) -> None:
+        subject = summary_document()
+        subject["conversion"]["summary"]["retained_regions"] = ["1-"]
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="prepend", keep_recent=2))
+
+    def test_a_plan_without_the_summary_record_is_red(self) -> None:
+        subject = summary_document()
+        subject["verification"]["structure"]["selection"]["records"] = 3
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="prepend", keep_recent=2))
+
+    def test_a_plan_that_omits_a_retained_record_is_red(self) -> None:
+        subject = summary_document()
+        subject["verification"]["structure"]["selection"]["planned_emit"] = 3
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="prepend", keep_recent=2))
 
 
 class SummaryFileStyle(unittest.TestCase):

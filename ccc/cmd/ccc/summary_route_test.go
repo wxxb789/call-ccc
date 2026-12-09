@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -135,6 +136,8 @@ func TestTheSeamPairsRefuseABadSummaryRequestBeforeTheSourceIsOpened(t *testing.
 			want: []string{"empty specification"}},
 		{name: "malformed-regions", args: []string{"--summary", "brief", "--summary-regions", "3-1"},
 			want: []string{"cannot be read"}},
+		{name: "empty-file", args: []string{"--summary-file", ""}, want: []string{"names no path"}},
+		{name: "padded-file", args: []string{"--summary-file", "   "}, want: []string{"names no path"}},
 	}
 	for _, arm := range arms {
 		for _, pair := range selectionPairCases() {
@@ -219,8 +222,36 @@ func TestSummaryContinueReportsTheHandoffAndItsDispositions(t *testing.T) {
 	if !strings.Contains(stdout, "summary:") || !strings.Contains(stdout, "summary src:") {
 		t.Errorf("human output has no summary block:\n%s", stdout)
 	}
+	if !strings.Contains(stdout, "summary src:  envelope ") {
+		t.Errorf("human output does not label the summary's byte count as the envelope's:\n%s", stdout)
+	}
 	if strings.Contains(stdout, "重试预算") {
 		t.Error("human output printed the summary body")
+	}
+}
+
+func TestSummarizeOutputFallsBackWhenHardLinksAreUnavailable(t *testing.T) {
+	original := linkSummaryFile
+	t.Cleanup(func() { linkSummaryFile = original })
+	linkSummaryFile = func(oldname, newname string) error {
+		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: os.ErrPermission}
+	}
+	path := filepath.Join(t.TempDir(), "summary.json")
+	if err := writeSummaryExclusive(path, []byte("the summary")); err != nil {
+		t.Fatalf("writing the summary without hard links: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading the output: %v", err)
+	}
+	if string(data) != "the summary" {
+		t.Errorf("output = %q, want the document written", data)
+	}
+	if err := writeSummaryExclusive(path, []byte("again")); !errors.Is(err, ccc.ErrTargetExists) {
+		t.Errorf("second write = %v, want ErrTargetExists", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "the summary" {
+		t.Errorf("a refused write changed the file to %q (error %v)", data, err)
 	}
 }
 
@@ -359,6 +390,8 @@ func TestSummarizeRefusesBadRequestsBeforeTheSourceIsOpened(t *testing.T) {
 	}{
 		{name: "unsupported-provider", args: []string{"pi:01a1c335-7098-71c2-a91b-b5295c0464f5"},
 			want: "not a source this build summarizes"},
+		{name: "provider-before-format", args: []string{"pi:01a1c335-7098-71c2-a91b-b5295c0464f5",
+			"--format", "yaml"}, want: "not a source this build summarizes"},
 		{name: "empty-style", args: []string{"claude:x", "--style", ""}, want: "case-sensitive"},
 		{name: "unknown-style", args: []string{"claude:x", "--style", "Brief"}, want: "case-sensitive"},
 		{name: "conflicting-formats", args: []string{"claude:x", "--format", "markdown", "--json"},
@@ -371,6 +404,8 @@ func TestSummarizeRefusesBadRequestsBeforeTheSourceIsOpened(t *testing.T) {
 			want: "backwards"},
 		{name: "empty-select", args: []string{"claude:x", "--select", ""},
 			want: "empty specification"},
+		{name: "empty-output", args: []string{"claude:x", "--output", ""}, want: "names no path"},
+		{name: "padded-output", args: []string{"claude:x", "--output", "   "}, want: "names no path"},
 	}
 	for _, arm := range arms {
 		t.Run(arm.name, func(t *testing.T) {

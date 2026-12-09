@@ -14,13 +14,25 @@ D1-styles	TestSummaryStylesAreDeterministicAndDistinct	./internal/ccc	styles and
 D1-slices	TestSummaryArtifactSerializesEmptySlicesAsArrays	./internal/ccc	artifact contract
 D1-utf8	TestSummaryBoundedUTF8NeverSplitsRunes	./internal/ccc	byte bounding
 D1-digest	TestSummaryInvalidUTF8IsSanitizedWhileTheDigestHashesSourceBytes	./internal/ccc	provenance digest
+D1-digest-content	TestSummaryRecordsDigestHashesRawContent	./internal/ccc	provenance digest
 D1-dialogue	TestSummaryRespectsDialogueProvenance	./internal/ccc	dialogueOf
+D1-dialogue-disclosure	TestSummaryDisclosesDialogueItCouldNotEstablish	./internal/ccc	dialogueOf
 D1-single-turn	TestSummarySingleTurnUsesTheWholeSessionAndReplaceKeepsTheDefaultTail	./internal/ccc	edge cases
 D1-external	TestSummaryExternalFileIsValidatedAndStamped	./internal/ccc	external input
 D1-external-refusals	TestSummaryExternalFileRefusals	./internal/ccc	external input
+D1-artifact-fields	TestSummaryExternalArtifactRefusesATamperedOrUnknownRecord	./internal/ccc	external input
+D1-artifact-plain-text	TestSummaryExternalPlainTextMayStartWithABrace	./internal/ccc	external input
+D1-artifact-size	TestSummaryOversizedFileNamesItsOwnSize	./internal/ccc	external input
+D1-span-counts	TestSummarySpanCountsOnlyItsOwnUnpairedFacts	./internal/ccc	artifact contract
+D1-delivery	TestSummaryLeavesOutBookkeepingRowsWithNoEvidence	./internal/ccc	artifact contract
+D1-active-line	TestSummaryLeavesOutRecordsTheReadEstablishesOffItsLine	./internal/ccc	artifact contract
+D1-source-identity	TestSummaryKeepsRawSourceIdentityAndSpellsItInTheEnvelope	./internal/ccc	artifact contract
+D1-summary-uuid	TestSummarySyntheticRecordAvoidsASourceUUIDCollision	./internal/ccc	artifact contract
+D1-branch	TestSummaryBranchedClaudeTranscriptContinuesWithASummary	./internal/ccc	edge cases
 D1-regions	TestSummaryRegionsRefuseAnOrdinalTheReadDoesNotHold	./internal/ccc	regions
 D1-replace-prefix	TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix	./internal/ccc	replace mode
 D1-selection	TestSummarizeSourceSelectsAClosedSubset	./internal/ccc	summarize --select
+D1-source-parity	TestSummarizeSourceAgreesWithTheContinueSummary	./internal/ccc	summarize --select
 D1-source-reject	TestSummarySourceRejectsArchivesAndUncharacterizedProviders	./internal/ccc	source gating
 D2-gate-pair	TestSummaryGateRefusesThePairBeforeDependentFlags	./internal/ccc	pre-read gating
 D2-gate-flags	TestSummaryGateRefusesMalformedRequests	./internal/ccc	pre-read gating
@@ -29,13 +41,17 @@ D2-zero-reader-pair	TestSummaryFlagsAreRefusedOutsideTheSeamPairsBeforeTheSource
 D2-zero-reader-flags	TestTheSeamPairsRefuseABadSummaryRequestBeforeTheSourceIsOpened	./cmd/ccc	zero-reader gating
 D2-invalid-file	TestSummaryContinueRefusesAnInvalidFileWithNothingWritten	./cmd/ccc	external input
 D2-summarize-gate	TestSummarizeRefusesBadRequestsBeforeTheSourceIsOpened	./cmd/ccc	summarize gating
+D2-summarize-order	TestSummarizeRequestChecksTheProviderFirst	./internal/ccc	summarize gating
 D2-output	TestSummarizeWritesMarkdownJSONAndAnExclusiveFile	./cmd/ccc	summarize output
+D2-output-fallback	TestSummarizeOutputFallsBackWhenHardLinksAreUnavailable	./cmd/ccc	summarize output
 D2-empty-session	TestSummaryEmptySessionConvertsWithZeroRecords	./internal/ccc	edge cases
 D2-archive	TestSummaryRefusesAnArchiveReadAfterReadingIt	./internal/ccc	post-read refusal
 D3-report	TestSummaryContinueReportsTheHandoffAndItsDispositions	./cmd/ccc	audit report
 D3-compose	TestSummaryComposesWithSelectionAndCompaction	./internal/ccc	composition
 D3-not-applicable	TestSummaryNamesNotApplicableRegionsWithoutRevivingThem	./internal/ccc	composition
+D3-not-applicable-scope	TestSummaryNamesNoNotApplicableRegionWithoutASelect	./internal/ccc	composition
 D3-replace-closure	TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix	./internal/ccc	closure
+D3-closure-order	TestSummaryClosurePullsAreCanonical	./internal/ccc	closure
 D4-routes	TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact	./internal/ccc	multi-target lowering
 D4-closure-routes	TestSummaryReplacePullsAClosureCounterpartOnEverySeamRoute	./internal/ccc	multi-target closure
 D4-strict	TestSummaryContinueStrictRefusesASplitBoundary	./cmd/ccc	strict boundary

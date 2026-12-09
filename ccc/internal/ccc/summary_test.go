@@ -587,3 +587,340 @@ func TestSummaryRefusesAnArchiveReadAfterReadingIt(t *testing.T) {
 		t.Errorf("a refused archive read wrote %d entr(ies) under the target home", len(entries))
 	}
 }
+
+func summarySpanOmission(span summarySpan, prefix string) string {
+	for _, omission := range span.omissions {
+		if strings.HasPrefix(omission, prefix) {
+			return omission
+		}
+	}
+	return ""
+}
+
+func TestSummarySpanCountsOnlyItsOwnUnpairedFacts(t *testing.T) {
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "reading a", DialogueProjected: true,
+			SourceUUID: "c1", ToolCalls: []ToolCall{{ToolUseID: "call-in", Name: "Read",
+				InputJSON: `{"file_path":"a"}`}}},
+		Message{Ordinal: 2, Role: "user", SourceUUID: "r1", ToolResults: []ToolResult{{
+			ToolUseID: "call-in", Status: "completed", ContentRaw: "ok"}}},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "reading b", DialogueProjected: true,
+			SourceUUID: "c2", ToolCalls: []ToolCall{{ToolUseID: "call-out", Name: "Read",
+				InputJSON: `{"file_path":"b"}`}}},
+		Message{Ordinal: 4, Role: "user", SourceUUID: "r2", ToolResults: []ToolResult{{
+			ToolUseID: "call-out", Status: "completed", ContentRaw: "unread",
+			PersistedOutputUnresolved: true}}},
+	)
+	cases := []struct {
+		name string
+		span []int
+		want []string
+		deny []string
+	}{
+		{name: "call-inside-result-outside", span: []int{0, 1},
+			want: []string{"results_outside_span: 1"}, deny: []string{"unpaired_tool_results", "unresolved_tool_outputs"}},
+		{name: "result-inside-call-outside", span: []int{0, 2},
+			want: []string{"unpaired_tool_results: 1"},
+			deny: []string{"results_outside_span", "unresolved_tool_outputs"}},
+		{name: "unresolved-result-inside", span: []int{4},
+			want: []string{"unresolved_tool_outputs: 1", "unpaired_tool_results: 1"},
+			deny: []string{"results_outside_span"}},
+		{name: "no-result-in-span", span: []int{0},
+			want: nil, deny: []string{"unresolved_tool_outputs", "unpaired_tool_results", "results_outside_span"}},
+	}
+	for _, item := range cases {
+		t.Run(item.name, func(t *testing.T) {
+			span, err := buildSummarySpan(read, item.span)
+			if err != nil {
+				t.Fatalf("building the span: %v", err)
+			}
+			for _, prefix := range item.want {
+				if got := summarySpanOmission(span, prefix); got == "" ||
+					!strings.HasPrefix(got, prefix+" ") {
+					t.Errorf("omissions = %q, want %q", span.omissions, prefix)
+				}
+			}
+			for _, prefix := range item.deny {
+				if got := summarySpanOmission(span, prefix); got != "" {
+					t.Errorf("omissions hold %q, want no %s", got, prefix)
+				}
+			}
+		})
+	}
+}
+
+func TestSummaryDisclosesDialogueItCouldNotEstablish(t *testing.T) {
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Content: "[Thinking]\nthe plan\n[/Thinking]\nThen I ran it.",
+			ContentRendersThinking: true, Thinking: "the plan", SourceUUID: "a1"},
+		Message{Ordinal: 2, Role: "assistant", Content: "the reader's own words", SourceUUID: "a2"},
+	)
+	for _, style := range []string{SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions} {
+		options := ContinueOptions{
+			Ref: Ref{Provider: "claude", ID: "source-session"}, Target: TargetCodex, Summary: &style,
+		}
+		run, err := runSummary(read, read, nil, "", options)
+		if err != nil {
+			t.Fatalf("%s: summarizing: %v", style, err)
+		}
+		omitted := strings.Join(run.artifact.Sections.Omissions, "\n")
+		if !strings.Contains(omitted, "unresolved_dialogue: 1 record(s)") {
+			t.Errorf("%s: omissions = %q, want the unresolved dialogue disclosed", style, omitted)
+		}
+		if !strings.Contains(omitted, "unprojected_dialogue: 1 record(s)") {
+			t.Errorf("%s: omissions = %q, want the unprojected dialogue disclosed", style, omitted)
+		}
+		if !strings.Contains(run.artifact.BodyMarkdown, "## Disclosure") ||
+			!strings.Contains(run.artifact.BodyMarkdown, "unresolved_dialogue:") {
+			t.Errorf("%s: body lacks the disclosure:\n%s", style, run.artifact.BodyMarkdown)
+		}
+		if strings.Contains(run.artifact.BodyMarkdown, "Then I ran it.") {
+			t.Errorf("%s: the unresolved record's rendering leaked into the body:\n%s",
+				style, run.artifact.BodyMarkdown)
+		}
+		if !strings.Contains(run.artifact.BodyMarkdown, "the reader's own words") {
+			t.Errorf("%s: the unprojected record's own text is not restated:\n%s",
+				style, run.artifact.BodyMarkdown)
+		}
+	}
+}
+
+func TestSummaryBranchedClaudeTranscriptContinuesWithASummary(t *testing.T) {
+	conversation := readCraftedClaude(t, craftedClaudeSession, craftedClaudeDagFiles())
+	if conversation.Branch == nil || !conversation.Branch.Resolved || conversation.Branch.Joined {
+		t.Fatalf("the crafted read's branch answer = %+v, want resolved and not joined", conversation.Branch)
+	}
+	style := SummaryStyleBrief
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: craftedClaudeSession}, Target: TargetCodex,
+		Config: fixtureConfig(t), Reader: &summaryFakeReader{conversation: conversation},
+		TargetHome: t.TempDir(), TargetBinary: missingTargetBinary, Verify: VerifyNone, Summary: &style,
+	})
+	if err != nil {
+		t.Fatalf("continuing a branched Claude transcript with a summary: %v", err)
+	}
+	if result.Conversion.Summary == nil || result.Conversion.Summary.Totals.RecordsSummarized != 2 {
+		t.Errorf("summary report = %+v, want the read's two delivered records summarized",
+			result.Conversion.Summary)
+	}
+	if result.Verification.Structure.State != VerificationStateVerified {
+		t.Errorf("structure = %+v", result.Verification.Structure)
+	}
+}
+
+type summaryOffLineBinding struct {
+	boundSource
+	handle recordHandle
+}
+
+func (b summaryOffLineBinding) onSourceLine(id recordHandle) (bool, bool) {
+	if id == b.handle {
+		return false, true
+	}
+	return b.boundSource.onSourceLine(id)
+}
+
+func TestSummaryLeavesOutRecordsTheReadEstablishesOffItsLine(t *testing.T) {
+	read := summaryTestConversation()
+	binding := keepAll(read)
+	handles := binding.recordHandles()
+	offLine := summaryOffLineBinding{boundSource: binding, handle: handles[2]}
+	positions, err := summaryLinePositions(offLine, allPositions(binding))
+	if err != nil {
+		t.Fatalf("filtering the line: %v", err)
+	}
+	want := []int{0, 1, 3, 4}
+	if len(positions) != len(want) {
+		t.Fatalf("positions = %v, want %v", positions, want)
+	}
+	for index := range want {
+		if positions[index] != want[index] {
+			t.Errorf("positions = %v, want %v", positions, want)
+			break
+		}
+	}
+	kept, err := summaryLinePositions(binding, allPositions(binding))
+	if err != nil || len(kept) != len(read.Messages) {
+		t.Errorf("a read with no established membership kept %v (error %v), want every record", kept, err)
+	}
+}
+
+func TestSummaryLeavesOutBookkeepingRowsWithNoEvidence(t *testing.T) {
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "hello", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", IsSystem: true, Content: "bookkeeping text",
+			Dialogue: "bookkeeping text", SourceUUID: "s1"},
+		Message{Ordinal: 2, Role: "assistant", IsSystem: true, SourceUUID: "s2",
+			ToolCalls: []ToolCall{{ToolUseID: "call-b", Name: "Bash", InputJSON: `{"command":"true"}`}}},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "hi", DialogueProjected: true, SourceUUID: "a3"},
+	)
+	binding := keepAll(read)
+	positions, err := summaryDeliverablePositions(binding, binding.recordHandles(), allPositions(binding))
+	if err != nil {
+		t.Fatalf("planning the delivery: %v", err)
+	}
+	want := []int{0, 2, 3}
+	if len(positions) != len(want) {
+		t.Fatalf("delivered positions = %v, want %v", positions, want)
+	}
+	for index := range want {
+		if positions[index] != want[index] {
+			t.Errorf("delivered positions = %v, want %v", positions, want)
+			break
+		}
+	}
+}
+
+func TestSummaryRecordsDigestHashesRawContent(t *testing.T) {
+	build := func(content string) Conversation {
+		return testConversation(
+			Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
+			Message{Ordinal: 1, Role: "assistant", Content: content, ContentRendersThinking: true,
+				Thinking: "the plan", SourceUUID: "a1"},
+		)
+	}
+	first, second := build("[Thinking]\nthe plan\n[/Thinking]\nran it"),
+		build("[Thinking]\nthe plan\n[/Thinking]\nran it twice")
+	firstSpan, err := buildSummarySpan(first, []int{0, 1})
+	if err != nil {
+		t.Fatalf("building the first span: %v", err)
+	}
+	if firstSpan.records[1].dialogue.Text != "" {
+		t.Fatalf("the unresolved record carries dialogue %q", firstSpan.records[1].dialogue.Text)
+	}
+	firstDigest := summaryRecordsDigest(first, []int{0, 1})
+	secondDigest := summaryRecordsDigest(second, []int{0, 1})
+	if firstDigest == secondDigest {
+		t.Errorf("digest = %s for both raw Contents, want the raw bytes hashed", firstDigest)
+	}
+}
+
+func TestSummaryClosurePullsAreCanonical(t *testing.T) {
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "early call", DialogueProjected: true,
+			SourceUUID: "c1", ToolCalls: []ToolCall{{ToolUseID: "call-early", Name: "Read",
+				InputJSON: `{"file_path":"a"}`}}},
+		Message{Ordinal: 2, Role: "user", Dialogue: "note", DialogueProjected: true, SourceUUID: "u2"},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "thinking", DialogueProjected: true, SourceUUID: "a3"},
+		Message{Ordinal: 4, Role: "user", Dialogue: "more", DialogueProjected: true, SourceUUID: "u4"},
+		Message{Ordinal: 5, Role: "assistant", Dialogue: "late call", DialogueProjected: true,
+			SourceUUID: "c5", ToolCalls: []ToolCall{{ToolUseID: "call-late", Name: "Read",
+				InputJSON: `{"file_path":"b"}`}}},
+		Message{Ordinal: 6, Role: "user", SourceUUID: "r6", ToolResults: []ToolResult{{
+			ToolUseID: "call-late", Status: "completed", ContentRaw: "late"}}},
+		Message{Ordinal: 7, Role: "user", SourceUUID: "r7", ToolResults: []ToolResult{{
+			ToolUseID: "call-early", Status: "completed", ContentRaw: "early"}}},
+	)
+	binding := keepAll(read)
+	settings := summarySettings{mode: SummaryModeReplace, keepRecent: 2}
+	summarized, retained, closure, err := summaryRegions(
+		read, binding, binding.recordHandles(), allPositions(binding), settings, false)
+	if err != nil {
+		t.Fatalf("planning the replace: %v", err)
+	}
+	if len(closure) != 2 || closure[0] != 1 || closure[1] != 5 {
+		t.Errorf("closure pulls = %v, want the ascending ordinals 1 and 5", closure)
+	}
+	if len(summarized) != 4 || len(retained) != 4 {
+		t.Errorf("summarized = %v, retained = %v", summarized, retained)
+	}
+}
+
+func TestSummarySyntheticRecordAvoidsASourceUUIDCollision(t *testing.T) {
+	read := summaryTestConversation()
+	digest := summaryRecordsDigest(read, []int{0, 1, 2, 3, 4})
+	taken := "ccc-summary-" + prefix8(digest)
+	read.Messages[4].SourceUUID = taken
+	artifact, _, err := newSummaryArtifact(
+		read, []int{0, 1, 2, 3, 4}, SummaryStyleBrief, SummaryOriginGenerated)
+	if err != nil {
+		t.Fatalf("building the artifact: %v", err)
+	}
+	combined, _ := buildSummaryStream(read, []int{4}, artifact)
+	if len(combined.Messages) != 2 {
+		t.Fatalf("the combined stream holds %d message(s), want the summary and the kept record",
+			len(combined.Messages))
+	}
+	summaryUUID := combined.Messages[0].SourceUUID
+	if summaryUUID == taken {
+		t.Errorf("the summary record reuses the source's own uuid %q", taken)
+	}
+	if summaryUUID != taken+"-2" {
+		t.Errorf("summary uuid = %q, want the next free spelling %q", summaryUUID, taken+"-2")
+	}
+}
+
+func TestSummaryNamesNoNotApplicableRegionWithoutASelect(t *testing.T) {
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "hello", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "system", SourceUUID: "s1"},
+		Message{Ordinal: 2, Role: "assistant", Dialogue: "hi", DialogueProjected: true, SourceUUID: "a2"},
+	)
+	regions := "1"
+	style := SummaryStyleBrief
+	run, err := runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "source-session"}, Target: TargetCodex,
+		Summary: &style, SummaryRegions: &regions,
+	})
+	if err != nil {
+		t.Fatalf("summarizing: %v", err)
+	}
+	if run.report.NotApplicable != nil {
+		t.Errorf("not-applicable = %+v, want none without --select", run.report.NotApplicable)
+	}
+	if !strings.Contains(run.report.Detail, "no carried record lies") {
+		t.Errorf("detail = %q, want the named region answered as not carried", run.report.Detail)
+	}
+}
+
+func TestSummarizeSourceAgreesWithTheContinueSummary(t *testing.T) {
+	read := summaryTestConversation()
+	read.Messages = append(read.Messages, Message{Ordinal: 5, Role: "system"})
+	style := SummaryStyleBrief
+	run, err := runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "summary-session"}, Target: TargetCodex, Summary: &style,
+	})
+	if err != nil {
+		t.Fatalf("summarizing through the continue path: %v", err)
+	}
+	artifact, err := SummarizeSource(context.Background(), SummarizeOptions{
+		Ref:    Ref{Provider: "claude", ID: "summary-session"},
+		Reader: &summaryFakeReader{conversation: read}, Style: SummaryStyleBrief,
+	})
+	if err != nil {
+		t.Fatalf("summarizing through the standalone path: %v", err)
+	}
+	if artifact.Coverage.RecordCount != run.artifact.Coverage.RecordCount {
+		t.Errorf("record counts = %d (standalone) and %d (continue)",
+			artifact.Coverage.RecordCount, run.artifact.Coverage.RecordCount)
+	}
+	if strings.Join(artifact.Coverage.SummarizedRegions, ",") !=
+		strings.Join(run.artifact.Coverage.SummarizedRegions, ",") {
+		t.Errorf("summarized regions = %v (standalone) and %v (continue)",
+			artifact.Coverage.SummarizedRegions, run.artifact.Coverage.SummarizedRegions)
+	}
+	if artifact.Coverage.SourceRecordsSHA256 != run.artifact.Coverage.SourceRecordsSHA256 ||
+		artifact.BodySHA256 != run.artifact.BodySHA256 {
+		t.Errorf("digests = %+v (standalone) and %+v (continue)", artifact.Coverage, run.artifact.Coverage)
+	}
+	if artifact.Coverage.RecordCount != len(read.Messages)-1 {
+		t.Errorf("record count = %d, want the %d delivered records", artifact.Coverage.RecordCount,
+			len(read.Messages)-1)
+	}
+}
+
+func TestSummaryRenderersDoNotRestateUnestablishedDialogue(t *testing.T) {
+	span := summarySpan{records: []summarySpanRecord{{
+		ordinal: 1, role: "user",
+		dialogue: recordDialogue{Text: "leaked rendering", State: dialogueUnestablished},
+	}}}
+	var out strings.Builder
+	renderSummaryOpening(&out, span)
+	renderSummaryDecisions(&out, span)
+	if strings.Contains(out.String(), "leaked rendering") {
+		t.Errorf("renderers published unestablished text:\n%s", out.String())
+	}
+}
