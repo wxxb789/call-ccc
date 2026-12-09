@@ -138,11 +138,7 @@ func TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact(t *testing.T) {
 	}
 }
 
-// TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute pins the fidelity audit on the
-// records the summary's delivery rule filters: no writer lowers their text, so only the writer's own
-// count over the withheld set can keep its omission categories level with the unflagged conversion. The
-// reasoning-only rows of roles other than the assistant's are the round-3 case: no target persists their
-// trace, so every route withholds them and states the role's own omission beside it.
+// Withheld bookkeeping, sidechain, and non-assistant trace-only rows must preserve unflagged loss counts.
 func TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute(t *testing.T) {
 	conversation := testConversation(
 		Message{Ordinal: 0, Role: "user", Dialogue: "hello", DialogueProjected: true},
@@ -405,9 +401,7 @@ func summaryCompactionConversation() Conversation {
 	return read
 }
 
-// TestSummaryHandoffFollowsTheLastCompactionBoundary pins that a resumed target rebuilds its model
-// context from the last compaction boundary: the handoff record has to arrive after that boundary on the
-// leaf's own branch, or the installed file carries a summary the resumed agent never reads.
+// Resumed targets rebuild context from the last compaction boundary, so the handoff must follow it on the leaf branch.
 func TestSummaryHandoffFollowsTheLastCompactionBoundary(t *testing.T) {
 	read := summaryCompactionConversation()
 	arms := []struct {
@@ -593,13 +587,7 @@ func summaryEntryBoundary(target, line string) bool {
 	return strings.Contains(line, `"type":"compaction"`)
 }
 
-// TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream pins review round 3's P1: the carried
-// Codex reader answers a readable reasoning item as an assistant row with a non-empty trace and an
-// explicitly empty dialogue projection. Claude Code records reasoning only as its provider's own signed
-// artifact, so its writer holds no record for the row and the unflagged conversion counts reasoning_text.
-// A summary that planned the row as required refused the whole conversion with
-// ErrUnrepresentableSelection; the delivery rule withholds it instead, and the unflagged omission, the
-// installed transcript's silence about the trace and the structural read-back all survive.
+// Claude drops plaintext reasoning, so Codex reasoning-only rows must be withheld instead of aborting conversion.
 func TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream(t *testing.T) {
 	const trace = "The budget constant is the one to cite."
 	fixture := fixturePath(t, filepath.Join("codex", "2026", "05", "08",
@@ -699,13 +687,7 @@ func TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream(t *testing
 	}
 }
 
-// TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute completes the round-3 audit on the
-// shapes the seam's writers answer without a target record. A reasoning-only row is planned only where
-// the target persists the trace: Pi and OMP write it as a `thinking` block, OpenCode as a reasoning part,
-// and each selected lowering must count the written block as the record's own evidence. Codex records
-// reasoning only as its provider's artifact, so it withholds the row exactly as Claude Code does. A
-// sidechain turn has no record on any route, so every route withholds it, and each writer's own count
-// keeps the omission its unflagged conversion states.
+// Reasoning-only rows lower only on trace-persisting targets (Pi/OMP/OpenCode); sidechains are withheld on every route.
 func TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute(t *testing.T) {
 	const (
 		trace     = "The budget constant is the one to cite."
@@ -782,10 +764,7 @@ func TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute(t *testing.
 	}
 }
 
-// TestSummaryKeepsACompactionBoundaryThatCarriesATrace pins review round 3's second finding: the
-// delivery rule asked the reasoning-only shape before the boundary one, so a boundary record that carries
-// a trace and no dialogue projection was withheld on the two routes whose writers hold no trace row --
-// the boundary a resume reads never reached the transcript and the trace was counted as reasoning_text.
+// Compaction boundaries carrying a trace must stay deliverable on routes that withhold reasoning-only rows.
 func TestSummaryKeepsACompactionBoundaryThatCarriesATrace(t *testing.T) {
 	const digest = "The session compacted after the budget review."
 	conversation := testConversation(
@@ -841,10 +820,7 @@ func TestSummaryKeepsACompactionBoundaryThatCarriesATrace(t *testing.T) {
 	}
 }
 
-// TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow pins the line the delivery rule
-// draws: `ccc summarize` has no target, so a reasoning-only record stays in its coverage; a target whose
-// writer records reasoning only as its provider's own artifact withholds the row from its own stream and
-// states the omission through the writer's count instead.
+// Standalone `ccc summarize` has no target delivery filter, whereas targeted Codex summaries withhold reasoning-only rows.
 func TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow(t *testing.T) {
 	read := testConversation(
 		Message{Ordinal: 0, Role: "user", Dialogue: "Which constant holds the budget?",
@@ -1436,6 +1412,58 @@ func TestSummaryWithheldUnresolvedRowDispositionIsOmittedNotSummarizedKept(t *te
 	}
 	if got := result.Conversion.Dispositions[0].Summary; got != SummaryDispositionSummarizedKept {
 		t.Errorf("kept row 0 summary disposition = %q, want %q", got, SummaryDispositionSummarizedKept)
+	}
+	if result.Conversion.Summary.Totals.RecordsSummarized != 2 {
+		t.Errorf("records_summarized = %d, want 2", result.Conversion.Summary.Totals.RecordsSummarized)
+	}
+	reconcileSummaryDispositions(t, result)
+}
+
+// Sidechain calls withheld by summary delivery must also withhold on-line pure tool_result rows.
+func TestSummarySidechainCallWithholdsLinkedPureToolResultRow(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", IsSidechain: true, Dialogue: "subagent call",
+			DialogueProjected: true,
+			ToolCalls:         []ToolCall{{ToolUseID: "call-side", Name: "Read", InputJSON: `{"file_path":"a"}`}}},
+		Message{Ordinal: 2, Role: "user", DialogueProjected: true, SourceUUID: "r2", SourceParentUUID: "u0",
+			ToolResults: []ToolResult{{ToolUseID: "call-side", Status: "completed", ContentRaw: "out"}}},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "done", DialogueProjected: true,
+			SourceUUID: "a3", SourceParentUUID: "r2"},
+	)
+	style := SummaryStyleBrief
+	in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
+	for _, target := range []string{TargetCodex, TargetOpenCode} {
+		t.Run(target, func(t *testing.T) {
+			route, err := targetRouteFor(target)
+			if err != nil {
+				t.Fatalf("route %q: %v", target, err)
+			}
+			unflagged, err := convertWithBinding(route, conversation, in)
+			if err != nil {
+				t.Fatalf("unflagged: %v", err)
+			}
+			run, err := runSummary(conversation, conversation, nil, "", ContinueOptions{
+				Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+			})
+			if err != nil {
+				t.Fatalf("runSummary: %v", err)
+			}
+			selected, err := route.ConvertSelected(*run.selection, in)
+			if err != nil {
+				t.Fatalf("ConvertSelected: %v", err)
+			}
+			for _, category := range []string{"sidechain_messages", "unpaired_tool_results"} {
+				got := lossCount(t, selected.Losses, category)
+				want := lossCount(t, unflagged.Losses, category)
+				if want.Count == 0 {
+					t.Fatalf("unflagged %s = 0, case proves nothing", category)
+				}
+				if got.Count != want.Count || got.Disposition != want.Disposition {
+					t.Errorf("%s = %+v with summary, %+v unflagged", category, got, want)
+				}
+			}
+		})
 	}
 }
 

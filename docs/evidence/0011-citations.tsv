@@ -72,5 +72,6 @@ D4-offline-orphan-result	TestSummaryLinearActiveLineFilterWithholdsOrphanedToolR
 D4-select-prepend-required	TestSummaryPrependRespectsExplicitSelectWhitespaceOrphanRow	./internal/ccc	composition
 D4-compact-branch-filter	TestSummaryWithImplicitCompactionFiltersInactiveBranches	./internal/ccc	composition
 D4-withheld-disposition	TestSummaryWithheldUnresolvedRowDispositionIsOmittedNotSummarizedKept	./internal/ccc	audit report
+D4-sidechain-orphan-result	TestSummarySidechainCallWithholdsLinkedPureToolResultRow	./internal/ccc	multi-target lowering
 D4-linear-unresolved-parents	TestSummaryLinearLegacyBranchWalkPreservesUnresolvedSourceParents	./internal/ccc	multi-target lowering
 D4-strict	TestSummaryContinueStrictRefusesASplitBoundary	./cmd/ccc	strict boundary

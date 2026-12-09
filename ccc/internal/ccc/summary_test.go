@@ -173,6 +173,7 @@ func TestSummaryRespectsDialogueProvenance(t *testing.T) {
 	read.Messages[1] = Message{
 		Ordinal: 1, Role: "assistant", Content: "rendered reasoning the model never wrote",
 		Thinking: "a private trace", ContentRendersThinking: true,
+		ToolCalls: []ToolCall{{ToolUseID: "call-unresolved", Name: "Read", InputJSON: `{"file_path":"/work/example/a.go"}`}},
 	}
 	read.Messages[2] = Message{Ordinal: 2, Role: "assistant", Content: "unprojected reader text"}
 	run, err := runSummary(read, read, nil, "", summaryOptions(SummaryStyleEvidence))
@@ -823,7 +824,8 @@ func TestSummaryDisclosesDialogueItCouldNotEstablish(t *testing.T) {
 	read := testConversation(
 		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
 		Message{Ordinal: 1, Role: "assistant", Content: "[Thinking]\nthe plan\n[/Thinking]\nThen I ran it.",
-			ContentRendersThinking: true, Thinking: "the plan", SourceUUID: "a1"},
+			ContentRendersThinking: true, Thinking: "the plan", SourceUUID: "a1",
+			ToolCalls: []ToolCall{{ToolUseID: "call-unresolved", Name: "Bash", InputJSON: `{"command":"pwd"}`}}},
 		Message{Ordinal: 2, Role: "assistant", Content: "the reader's own words", SourceUUID: "a2"},
 	)
 	for _, style := range []string{SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions} {

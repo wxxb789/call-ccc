@@ -300,20 +300,6 @@ func runSummaryWithBinding(
 	if err != nil {
 		return nil, err
 	}
-	// Keep records with unresolved dialogue (and no tool evidence or retained trace) in the summarized
-	// span so the summary discloses unresolved_dialogue, while withholding them from the target stream
-	// where a writer would refuse or drop them and counting their unflagged omission instead.
-	if !explicitSelect {
-		var unresolvedWithheld []Message
-		retained, unresolvedWithheld, err = summaryWithholdUnresolvedRetained(
-			binding, handles, retained, summaryDelivery{
-				targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly,
-			})
-		if err != nil {
-			return nil, err
-		}
-		withheld = append(withheld, unresolvedWithheld...)
-	}
 	artifact, span, err := newSummaryArtifact(stream, summarized, settings.style, SummaryOriginGenerated)
 	if err != nil {
 		return nil, err
@@ -548,114 +534,83 @@ func summaryDeliverablePositions(
 	for index, handle := range handles {
 		positionOf[handle] = index
 	}
-	active := make(map[int]bool, len(positions))
+	// Fixed-point filter so linked-call survival checks only deliverable (non-withheld) calls: a
+	// pure tool_result linked to a withheld call (e.g. sidechain) is withheld too.
+	kept := make(map[int]bool, len(positions))
+	bounds := make(map[int]boundRecord, len(positions))
 	for _, position := range positions {
-		active[position] = true
+		bound, held := binding.record(handles[position])
+		if !held {
+			return nil, nil, errBindingGap
+		}
+		bounds[position] = bound
+		kept[position] = true
+	}
+	withheldFlags := make(map[int]bool, len(positions))
+	for changed := true; changed; {
+		changed = false
+		for _, position := range positions {
+			if !kept[position] {
+				continue
+			}
+			bound := bounds[position]
+			if bound.message.IsSidechain || delivery.withholdsReasoning(bound.message) ||
+				summaryCarriesOnlySuppressedText(bound.message) {
+				kept[position] = false
+				withheldFlags[position] = true
+				changed = true
+				continue
+			}
+			// Empty/whitespace compaction boundaries stay deliverable for summaries without altering
+			// plain --select's D2 omission of empty containers.
+			if bound.message.IsCompactBoundary {
+				continue
+			}
+			linkedResult := false
+			for _, result := range bound.results {
+				facts, held := binding.result(result)
+				if !held {
+					return nil, nil, errBindingGap
+				}
+				if facts.Linked {
+					if callPos, ok := positionOf[facts.Call.Record]; ok && kept[callPos] {
+						linkedResult = true
+						break
+					}
+				}
+			}
+			if recordCarriesNothing(bound.message, linkedResult) {
+				kept[position] = false
+				if delivery.targeted {
+					withheldFlags[position] = true
+				}
+				changed = true
+				continue
+			}
+			if delivery.withholdsNoTargetHistory(bound.message, linkedResult) {
+				kept[position] = false
+				withheldFlags[position] = true
+				changed = true
+				continue
+			}
+		}
 	}
 	delivered := make([]int, 0, len(positions))
 	var withheld []Message
 	for _, position := range positions {
-		bound, held := binding.record(handles[position])
-		if !held {
-			return nil, nil, errBindingGap
-		}
-		if bound.message.IsSidechain || delivery.withholdsReasoning(bound.message) {
-			withheld = append(withheld, bound.message)
-			continue
-		}
-		if summaryCarriesOnlySuppressedText(bound.message) {
-			withheld = append(withheld, bound.message)
-			continue
-		}
-		// Empty/whitespace compaction boundaries stay deliverable for summaries without altering
-		// plain --select's D2 omission of empty containers.
-		if bound.message.IsCompactBoundary {
+		if kept[position] {
 			delivered = append(delivered, position)
-			continue
+		} else if withheldFlags[position] {
+			withheld = append(withheld, bounds[position].message)
 		}
-		linkedResult := false
-		for _, result := range bound.results {
-			facts, held := binding.result(result)
-			if !held {
-				return nil, nil, errBindingGap
-			}
-			if facts.Linked {
-				if callPos, ok := positionOf[facts.Call.Record]; ok && active[callPos] {
-					linkedResult = true
-					break
-				}
-			}
-		}
-		if recordCarriesNothing(bound.message, linkedResult) {
-			if delivery.targeted {
-				withheld = append(withheld, bound.message)
-			}
-			continue
-		}
-		if delivery.withholdsNoTargetHistory(bound.message, linkedResult) {
-			withheld = append(withheld, bound.message)
-			continue
-		}
-		delivered = append(delivered, position)
 	}
 	return delivered, withheld, nil
-}
-
-func summaryWithholdUnresolvedRetained(
-	binding boundSource, handles []recordHandle, retained []int, delivery summaryDelivery,
-) ([]int, []Message, error) {
-	positionOf := make(map[recordHandle]int, len(handles))
-	for index, handle := range handles {
-		positionOf[handle] = index
-	}
-	active := make(map[int]bool, len(retained))
-	for _, position := range retained {
-		active[position] = true
-	}
-	kept := make([]int, 0, len(retained))
-	var withheld []Message
-	for _, position := range retained {
-		bound, held := binding.record(handles[position])
-		if !held {
-			return nil, nil, errBindingGap
-		}
-		if bound.message.IsCompactBoundary || len(bound.message.ToolCalls) > 0 {
-			kept = append(kept, position)
-			continue
-		}
-		linkedResult := false
-		for _, result := range bound.results {
-			facts, held := binding.result(result)
-			if !held {
-				return nil, nil, errBindingGap
-			}
-			if facts.Linked {
-				if callPos, ok := positionOf[facts.Call.Record]; ok && active[callPos] {
-					linkedResult = true
-					break
-				}
-			}
-		}
-		if linkedResult {
-			kept = append(kept, position)
-			continue
-		}
-		role := parser.RoleType(bound.message.Role)
-		hasThinking := strings.TrimSpace(bound.message.Thinking) != ""
-		if dialogueOf(bound.message).State == dialogueUnestablished &&
-			!(role == parser.RoleAssistant && hasThinking && !delivery.withholdsReasoningOnly) {
-			withheld = append(withheld, bound.message)
-			continue
-		}
-		kept = append(kept, position)
-	}
-	return kept, withheld, nil
 }
 
 // withholdsNoTargetHistory answers whether a record that carries text or a trace would still produce no
 // target item on this route (or trigger selectionDroppedText) without tool evidence: whitespace-only
 // dialogue (except an assistant row with thinking on Pi/OMP/OpenCode, which still writes the thinking
-// block), or a non-user/non-assistant row without tool evidence.
+// block), unresolved dialogue with no retained trace, or a non-user/non-assistant row without tool evidence.
 func (d summaryDelivery) withholdsNoTargetHistory(message Message, linkedResult bool) bool {
 	if !d.targeted || message.IsCompactBoundary || len(message.ToolCalls) > 0 || linkedResult {
 		return false
@@ -669,6 +624,9 @@ func (d summaryDelivery) withholdsNoTargetHistory(message Message, linkedResult 
 		return false
 	}
 	dialogue := dialogueOf(message)
+	if dialogue.State == dialogueUnestablished {
+		return true
+	}
 	if dialogue.Text != "" && strings.TrimSpace(dialogue.Text) == "" {
 		return true
 	}
@@ -815,22 +773,14 @@ func summaryDispositions(
 	mode string, records int, summarized, retained []int,
 ) map[int]string {
 	marks := make(map[int]string, records)
-	retainedSet := make(map[int]bool, len(retained))
-	for _, position := range retained {
-		retainedSet[position] = true
-	}
 	for position := range records {
 		marks[position] = SummaryDispositionOmitted
 	}
 	for _, position := range summarized {
 		if mode == SummaryModeReplace {
 			marks[position] = SummaryDispositionSummarizedReplaced
-		} else if retainedSet[position] {
-			marks[position] = SummaryDispositionSummarizedKept
 		} else {
-			// Prepend records withheld from target emission (e.g. unresolved dialogue) were never kept
-			// verbatim in the target stream; report omitted instead of summarized_kept.
-			marks[position] = SummaryDispositionOmitted
+			marks[position] = SummaryDispositionSummarizedKept
 		}
 	}
 	for _, position := range retained {
