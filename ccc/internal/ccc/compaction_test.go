@@ -60,14 +60,9 @@ func compactionOptions(policy string, mutate func(*ContinueOptions)) ContinueOpt
 	return options
 }
 
-func compactionRunFor(t *testing.T, conversation Conversation, options ContinueOptions) (*compactionRun, error) {
-	t.Helper()
-	return runCompaction(conversation, nil, options)
-}
-
 func mustCompactionRun(t *testing.T, conversation Conversation, options ContinueOptions) *compactionRun {
 	t.Helper()
-	run, err := compactionRunFor(t, conversation, options)
+	run, err := runCompaction(conversation, nil, options)
 	if err != nil {
 		t.Fatalf("compacting: %v", err)
 	}
@@ -113,11 +108,6 @@ func TestCompactionPoliciesAreDeterministicAndDistinct(t *testing.T) {
 		if got, want := conversationJSON(t, again.outcome.conversation),
 			conversationJSON(t, run.outcome.conversation); got != want {
 			t.Errorf("policy %s is not deterministic: the document moved between runs", run.outcome.report.Policy)
-		}
-		if got, want := conversationJSON(t, Conversation{Messages: nil, Source: again.outcome.conversation.Source,
-			Fidelity: again.outcome.conversation.Fidelity}), conversationJSON(t, Conversation{Messages: nil,
-			Source: run.outcome.conversation.Source, Fidelity: run.outcome.conversation.Fidelity}); got != want {
-			t.Errorf("policy %s changed the document's provenance", run.outcome.report.Policy)
 		}
 		first, err := json.Marshal(run.outcome.report.CompactedSpans)
 		if err != nil {
@@ -312,9 +302,6 @@ func TestCompactionTruncationNeverSplitsAUTF8Rune(t *testing.T) {
 			t.Fatalf("policy %s answered no span at a 64-byte threshold", policy)
 		}
 		for _, span := range run.outcome.report.CompactedSpans {
-			if !utf8.ValidString(span.OriginalSHA256) {
-				t.Fatalf("policy %s: the audit is not UTF-8", policy)
-			}
 			message := run.outcome.conversation.Messages[span.Position]
 			var text string
 			switch span.Kind {
@@ -493,7 +480,7 @@ func TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec(t *testing.T) {
 					options.Protect = &spec
 				}
 			})
-			_, err := compactionRunFor(t, empty, options)
+			_, err := runCompaction(empty, nil, options)
 			if !errors.Is(err, ErrBadCompaction) {
 				t.Fatalf("error = %v, want ErrBadCompaction", err)
 			}
@@ -509,7 +496,7 @@ func TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec(t *testing.T) {
 func TestCompactionRefusesAnUncharacterizedRead(t *testing.T) {
 	archived := compactionConversation()
 	archived.Fidelity.ReadFrom = archiveRead
-	_, err := compactionRunFor(t, archived, compactionOptions(CompactionPolicyLight, nil))
+	_, err := runCompaction(archived, nil, compactionOptions(CompactionPolicyLight, nil))
 	if !errors.Is(err, ErrCompactionSourceUnsupported) {
 		t.Fatalf("error = %v, want ErrCompactionSourceUnsupported", err)
 	}

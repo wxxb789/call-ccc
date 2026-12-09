@@ -31,8 +31,10 @@ part, the cut is marked `…[this record's elision]`.
   five pointer fields, the post-read placement, the conversion switch (zero spans: ordinary path;
   otherwise the compacted selection), `conversion.compaction`, the `compaction` column on the 0009d
   disposition rows and the `narrowed` disposition.
-- **`ccc/cmd/ccc/main.go`** — the five flags with presence tracking, `takesValue`, the help text, the
-  request gate before configuration, the usage/failure exit mapping and the human `compaction:` block.
+- **`ccc/cmd/ccc/main.go`, `ccc/cmd/ccc/report.go`** — the five flags with presence tracking,
+  `takesValue`, the help text, the request gate before configuration and the usage/failure exit mapping
+  in `main.go`; the human `compaction:` block beside the report lines the CLI already printed, now in
+  `report.go`.
 - **`ccc/internal/ccc/fixturegen`** — a Claude and a Codex compaction fixture: large tool output with
   multi-byte text, trailing whitespace and a repeated run; a large argument object; a source compaction
   boundary; a linear unique-uuid chain.

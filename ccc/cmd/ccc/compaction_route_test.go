@@ -61,9 +61,6 @@ func TestCompactionFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpened(t *
 					if code != exitUsage {
 						t.Errorf("exit %d, want %d (stdout %q, stderr %q)", code, exitUsage, stdout, stderr)
 					}
-					if !strings.Contains(stderr, "compaction") && !strings.Contains(stderr, arm.want) {
-						t.Errorf("stderr = %q, want the named compaction refusal", stderr)
-					}
 					if !strings.Contains(stderr, arm.want) {
 						t.Errorf("stderr = %q, want it to name %s", stderr, arm.want)
 					}

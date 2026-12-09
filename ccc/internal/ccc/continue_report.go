@@ -77,8 +77,8 @@ type SelectionDisposition struct {
 	Position    int      `json:"position"`
 	Ordinal     int      `json:"ordinal"`
 	Requirement string   `json:"requirement,omitempty"`
-	Planned     string   `json:"planned,omitempty"`
-	Disposition string   `json:"disposition,omitempty"`
+	Planned     string   `json:"planned"`
+	Disposition string   `json:"disposition"`
 	PulledBy    int      `json:"pulled_by"`
 	Items       int      `json:"items"`
 	Lost        []string `json:"lost,omitempty"`

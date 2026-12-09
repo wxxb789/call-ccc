@@ -29,31 +29,29 @@ func (plan *compactionPlan) apply() (compactionOutcome, error) {
 		conversation: frozenConversation(plan.read),
 		counts:       map[string]int{},
 	}
-	carried := make(map[int]bool, len(plan.carried))
-	for _, position := range plan.carried {
-		carried[position] = true
-	}
 	rows := make([]SelectionDisposition, len(plan.read.Messages))
-	reasonOrdinals := map[string][]int{}
+	var explicit, recentTail, boundary, system []int
 	protected, compacted := 0, 0
 	var spans []CompactionSpan
 	for position, message := range plan.read.Messages {
 		row := SelectionDisposition{Position: position, Ordinal: message.Ordinal, PulledBy: -1}
 		switch protection := plan.protected[position]; {
-		case !carried[position]:
+		case !plan.carried[position]:
 			row.Compaction = CompactionDispositionOmitted
 		case protection.protected():
 			row.Compaction = CompactionDispositionProtected
 			protected++
-			for name, guarded := range map[string]bool{
-				"explicit_protect": protection.explicit,
-				"recent_tail":      protection.recentTail,
-				"compact_boundary": protection.boundary,
-				"system_record":    protection.system,
-			} {
-				if guarded {
-					reasonOrdinals[name] = append(reasonOrdinals[name], message.Ordinal)
-				}
+			if protection.explicit {
+				explicit = append(explicit, message.Ordinal)
+			}
+			if protection.recentTail {
+				recentTail = append(recentTail, message.Ordinal)
+			}
+			if protection.boundary {
+				boundary = append(boundary, message.Ordinal)
+			}
+			if protection.system {
+				system = append(system, message.Ordinal)
 			}
 		case plan.eligible[position]:
 			record, recordSpans, err := plan.compactRecord(position, message)
@@ -95,10 +93,10 @@ func (plan *compactionPlan) apply() (compactionOutcome, error) {
 		ProtectRecent:    plan.settings.protectRecent,
 		EligibleRegions:  spellOrdinalRuns(plan.eligibleOrdinals()),
 		ProtectedRegions: CompactionProtected{
-			ExplicitProtect: compactionClass(reasonOrdinals["explicit_protect"]),
-			RecentTail:      compactionClass(reasonOrdinals["recent_tail"]),
-			CompactBoundary: compactionClass(reasonOrdinals["compact_boundary"]),
-			SystemRecord:    compactionClass(reasonOrdinals["system_record"]),
+			ExplicitProtect: compactionClass(explicit),
+			RecentTail:      compactionClass(recentTail),
+			CompactBoundary: compactionClass(boundary),
+			SystemRecord:    compactionClass(system),
 		},
 		CompactedSpans: spans,
 		Totals:         totals,
@@ -122,9 +120,9 @@ func (plan *compactionPlan) apply() (compactionOutcome, error) {
 // eligibleOrdinals answers the ordinal values of the eligible carried records, in the read's order.
 func (plan *compactionPlan) eligibleOrdinals() []int {
 	var ordinals []int
-	for _, position := range plan.carried {
+	for position, message := range plan.read.Messages {
 		if plan.eligible[position] {
-			ordinals = append(ordinals, plan.read.Messages[position].Ordinal)
+			ordinals = append(ordinals, message.Ordinal)
 		}
 	}
 	return ordinals
@@ -139,7 +137,7 @@ func (plan *compactionPlan) compactRecord(
 	compacted := frozenRecord(message)
 	var spans []CompactionSpan
 	if text, writable := compactionDialogueText(compacted); writable {
-		if next, action, changed := plan.compactDialogue(text); changed {
+		if next, action, changed := plan.compactText(text, plan.settings.dialogueBytes); changed {
 			applyCompactionDialogue(&compacted, next)
 			spans = append(spans, newCompactionSpan(
 				message.Ordinal, position, compactionSpanDialogue, "", text, next, action))
@@ -180,7 +178,7 @@ func (plan *compactionPlan) compactRecord(
 		if blocks > 0 || text == "" || strings.TrimSpace(text) == "" {
 			continue
 		}
-		next, action, changed := plan.compactToolResult(text)
+		next, action, changed := plan.compactText(text, plan.settings.maxBytes)
 		if !changed {
 			continue
 		}
@@ -211,38 +209,18 @@ func applyCompactionDialogue(message *Message, text string) {
 	message.Content = text
 }
 
-// compactDialogue applies the policy to one dialogue value. Under light the value is normalized and, only
-// when the caller set an explicit threshold, bounded; under dense it is normalized and then condensed to
-// its leading bytes past the policy's threshold.
-func (plan *compactionPlan) compactDialogue(text string) (string, string, bool) {
+// compactText applies the policy to one text value: it is normalized first and, past limit bytes, excerpted
+// (light keeps a head and a tail, dense a leading excerpt). limit 0 means the value is never bounded.
+func (plan *compactionPlan) compactText(text string, limit int) (string, string, bool) {
 	candidate, action := normalizeCompactionText(text), ""
 	if candidate != text && strings.TrimSpace(candidate) != "" {
 		action = compactionActionNormalized
 	} else {
 		candidate = text
 	}
-	if plan.settings.dialogueBytes > 0 && len(candidate) > plan.settings.dialogueBytes {
+	if limit > 0 && len(candidate) > limit {
 		headTail := plan.settings.policy == CompactionPolicyLight
-		return compactionExcerpt(candidate, text, plan.settings.dialogueBytes, plan.settings.policy, headTail),
-			compactionActionExcerpted, true
-	}
-	if action == "" {
-		return "", "", false
-	}
-	return appendCompactionMarker(candidate, compactionMarker(plan.settings.policy, text)), action, true
-}
-
-// compactToolResult applies the policy to one linked result's decoded output.
-func (plan *compactionPlan) compactToolResult(text string) (string, string, bool) {
-	candidate, action := normalizeCompactionText(text), ""
-	if candidate != text && strings.TrimSpace(candidate) != "" {
-		action = compactionActionNormalized
-	} else {
-		candidate = text
-	}
-	if len(candidate) > plan.settings.maxBytes {
-		headTail := plan.settings.policy == CompactionPolicyLight
-		return compactionExcerpt(candidate, text, plan.settings.maxBytes, plan.settings.policy, headTail),
+		return compactionExcerpt(candidate, text, limit, plan.settings.policy, headTail),
 			compactionActionExcerpted, true
 	}
 	if action == "" {
@@ -463,12 +441,12 @@ func (outcome *compactionOutcome) compactionLosses() []Loss {
 func (outcome *compactionOutcome) dispositionsWithCompaction(
 	writerRows []SelectionDisposition, implicit bool,
 ) []SelectionDisposition {
+	if len(writerRows) == 0 {
+		return outcome.dispositions
+	}
 	compaction := make(map[int]string, len(outcome.dispositions))
 	for _, row := range outcome.dispositions {
 		compaction[row.Position] = row.Compaction
-	}
-	if len(writerRows) == 0 {
-		return outcome.dispositions
 	}
 	rows := make([]SelectionDisposition, len(writerRows))
 	copy(rows, writerRows)

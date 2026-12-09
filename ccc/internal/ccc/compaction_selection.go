@@ -23,17 +23,18 @@ func runCompaction(read Conversation, selection *closedSelection, opts ContinueO
 		return nil, err
 	}
 	if !characterizedRead(read) {
-		return nil, &compactionSourceRefusal{
-			readFrom: read.Fidelity.ReadFrom, provider: read.Source.Provider,
-		}
+		return nil, fmt.Errorf(
+			"%w: compaction requires the established call↔result facts of a characterized source read "+
+				"(the Claude Code transcript or the Codex rollout), and this run read %q from %q",
+			ErrCompactionSourceUnsupported, read.Fidelity.ReadFrom, read.Source.Provider)
 	}
-	binding := boundSource(keepAll(read))
 	var implicit *closedSelection
+	var binding boundSource
 	var positions []int
 	var implicitErr error
 	if selection == nil {
 		var full closedSelection
-		full, _, implicitErr = wholeReadSelection(read)
+		full, implicitErr = wholeReadSelection(read)
 		if implicitErr == nil {
 			implicit = &full
 			// The implicit selection minted its own handles; the plan must query the binding that
@@ -43,13 +44,13 @@ func runCompaction(read Conversation, selection *closedSelection, opts ContinueO
 				return nil, err
 			}
 		} else {
+			binding = boundSource(keepAll(read))
 			positions = allPositions(binding)
 		}
 	} else {
 		// The selection's binding is the one that minted the handles the transform must query, and it
 		// is over the same document order the positions name.
 		binding = selection.binding
-		var err error
 		if positions, err = carriedPositions(binding, selection); err != nil {
 			return nil, err
 		}
@@ -83,17 +84,3 @@ func runCompaction(read Conversation, selection *closedSelection, opts ContinueO
 	run.selection = &compacted
 	return run, nil
 }
-
-// compactionSourceRefusal is ErrCompactionSourceUnsupported as a value naming what was read.
-type compactionSourceRefusal struct {
-	readFrom string
-	provider string
-}
-
-func (e *compactionSourceRefusal) Error() string {
-	return fmt.Sprintf("%s: compaction requires the established call↔result facts of a characterized "+
-		"source read (the Claude Code transcript or the Codex rollout), and this run read %q from %q",
-		ErrCompactionSourceUnsupported, e.readFrom, e.provider)
-}
-
-func (e *compactionSourceRefusal) Unwrap() error { return ErrCompactionSourceUnsupported }

@@ -4,33 +4,32 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// compactionRouteCase is one of the five routes compaction is accepted on, with the fixture that
-// exercises the transform's own shapes for its source direction.
+// compactionRouteCase is one of the five routes compaction is accepted on, with the committed fixture
+// that exercises the transform's own shapes for its source direction.
 type compactionRouteCase struct {
 	name   string
 	ref    Ref
 	target string
+	source string
 }
 
 func compactionRouteCases() []compactionRouteCase {
-	claudeSource := []struct {
-		target string
-	}{{TargetCodex}, {TargetPi}, {TargetOMP}, {TargetOpenCode}}
-	cases := make([]compactionRouteCase, 0, len(claudeSource)+1)
-	for _, item := range claudeSource {
+	claudeSource := "claude/-home-user-code-compaction/" + claudeCompactionFixtureRef.ID + ".jsonl"
+	targets := []string{TargetCodex, TargetPi, TargetOMP, TargetOpenCode}
+	cases := make([]compactionRouteCase, 0, len(targets)+1)
+	for _, target := range targets {
 		cases = append(cases, compactionRouteCase{
-			name: "claude-to-" + item.target, ref: claudeCompactionFixtureRef, target: item.target,
+			name: "claude-to-" + target, ref: claudeCompactionFixtureRef, target: target, source: claudeSource,
 		})
 	}
 	return append(cases, compactionRouteCase{
 		name: "codex-to-claude", ref: codexCompactionFixtureRef, target: TargetClaude,
+		source: "codex/2026/05/08/rollout-2026-05-08T08-45-00-" + codexCompactionFixtureRef.ID + ".jsonl",
 	})
 }
 
@@ -93,7 +92,7 @@ func TestCompactionLowersEverySeamRouteAndKeepsTheSourceIntact(t *testing.T) {
 	denseCounts := map[string]CompactionTotals{}
 	for _, item := range compactionRouteCases() {
 		t.Run(item.name, func(t *testing.T) {
-			sourcePath := fixturePath(t, fixtureRelativePath(t, item.ref))
+			sourcePath := fixturePath(t, item.source)
 			sourceBefore := hashFile(t, sourcePath)
 			home := t.TempDir()
 
@@ -172,35 +171,6 @@ func TestCompactionLowersEverySeamRouteAndKeepsTheSourceIntact(t *testing.T) {
 			}
 		}
 	}
-}
-
-// fixtureRelativePath answers one fixture reference's committed file, relative to the fixture root.
-func fixtureRelativePath(t *testing.T, ref Ref) string {
-	t.Helper()
-	root := fixtureRoot(t)
-	var found []string
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		name := strings.TrimSuffix(entry.Name(), ".jsonl")
-		if name != ref.ID && !strings.HasSuffix(name, "-"+ref.ID) {
-			return nil
-		}
-		relative, relErr := filepath.Rel(root, path)
-		if relErr != nil {
-			return relErr
-		}
-		found = append(found, filepath.ToSlash(relative))
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("finding the %s:%s fixture: %v", ref.Provider, ref.ID, err)
-	}
-	if len(found) != 1 {
-		t.Fatalf("found %d fixture file(s) for %s:%s: %v", len(found), ref.Provider, ref.ID, found)
-	}
-	return found[0]
 }
 
 // TestCompactionKeepsAProtectedRecordVerbatimInTheInstalledArtifact pins the protected half on a real

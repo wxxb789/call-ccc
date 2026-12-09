@@ -233,8 +233,8 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	dispositions := session.Dispositions
 	var compactionReport *CompactionReport
 	if compaction != nil {
-		report := compaction.outcome.report
-		compactionReport = &report
+		report := &compaction.outcome.report
+		compactionReport = report
 		losses = append(losses, compaction.outcome.compactionLosses()...)
 		dispositions = compaction.outcome.dispositionsWithCompaction(session.Dispositions, compaction.implicit)
 		if compaction.outcome.spans == 0 {

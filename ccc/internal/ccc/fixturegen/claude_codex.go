@@ -36,16 +36,16 @@ const (
 	codexPatchRollout   = "rollout-2026-05-06T10-30-00-" + codexPatchSessionID
 	codexPatchCwd       = "/home/user/code/patchwork"
 	codexPatchCallID    = "call_02Example000000000000000000"
+	codexPatchBody      = "*** Begin Patch\n" +
+		"*** Update File: internal/retry/config.go\n" +
+		"*** Update File: internal/retry/policy.go\n" +
+		"*** End Patch"
 
 	// The Codex source-direction compaction fixture: the source of the codex → claude half of D4.
 	codexCompactionSessionID = "7e4d0a92-3c58-4f17-9b64-1d2ea8c05b3f"
 	codexCompactionRollout   = "rollout-2026-05-08T08-45-00-" + codexCompactionSessionID
 	codexCompactionCwd       = "/home/user/code/compaction"
 	codexCompactionCallID    = "call_03Compaction00000000000000"
-	codexPatchBody           = "*** Begin Patch\n" +
-		"*** Update File: internal/retry/config.go\n" +
-		"*** Update File: internal/retry/policy.go\n" +
-		"*** End Patch"
 
 	codexGrowthTail = `{"payload":{"content":[{"text":"Which file holds the retry budget?","type":"input_text"}],"role":"user"},"timestamp":"2026-05-04T09:16:20.000Z","type":"response_item`
 )

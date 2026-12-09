@@ -56,13 +56,12 @@ func rebindSelection(original closedSelection, compacted Conversation) (closedSe
 	product := closedSelection{binding: next}
 	product.records = make([]closedRecord, 0, len(original.records))
 	for _, record := range original.records {
-		handle, err := remapRecord(record.id)
-		if err != nil {
-			return closedSelection{}, err
+		position, placed := positionOf[record.id]
+		if !placed {
+			return closedSelection{}, errBindingGap
 		}
-		position := positionOf[record.id]
 		product.records = append(product.records, closedRecord{
-			id:          handle,
+			id:          newHandles[position],
 			message:     bounds[position].message,
 			requirement: record.requirement,
 			pulledBy:    record.pulledBy,

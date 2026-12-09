@@ -175,7 +175,9 @@ func CheckCompactionRequest(opts ContinueOptions) error {
 	if err != nil {
 		return err
 	}
-	if !compactionPair(route, opts.Ref) {
+	// Compaction depends on the same call↔result closure and active-line answers selection does, so it
+	// is performed on exactly the pairs the route table gives a selection lowering.
+	if !selectionPair(route, opts.Ref) {
 		return fmt.Errorf("%w: %s is refused on this pair (this run reads %q and writes %q). "+
 			"Compaction is performed on the pairs with a selection lowering (%s), and every other pair "+
 			"is refused by name", ErrCompactionUnsupported, supplied, opts.Ref.Provider, route.Name,
@@ -183,12 +185,6 @@ func CheckCompactionRequest(opts ContinueOptions) error {
 	}
 	_, err = newCompactionSettings(opts)
 	return err
-}
-
-// compactionPair reports whether one invocation is a pair the route table gives a selection lowering:
-// compaction depends on the same closure and active-line answers selection does.
-func compactionPair(route targetRoute, ref Ref) bool {
-	return selectionPair(route, ref)
 }
 
 // newCompactionSettings validates the flags' own values and answers their effective settings.
@@ -248,9 +244,9 @@ func newCompactionSettings(opts ContinueOptions) (compactionSettings, error) {
 		}
 		settings.maxBytes = *opts.CompactMaxBytes
 	}
-	if settings.policy == CompactionPolicyDense {
-		settings.dialogueBytes = settings.maxBytes
-	} else if opts.CompactMaxBytes != nil {
+	// Dense condenses dialogue at the same threshold as everything else; light bounds dialogue only when
+	// the caller set an explicit threshold.
+	if settings.policy == CompactionPolicyDense || opts.CompactMaxBytes != nil {
 		settings.dialogueBytes = settings.maxBytes
 	}
 	return settings, nil
@@ -291,10 +287,19 @@ type compactionPlan struct {
 	read          Conversation
 	binding       boundSource
 	handles       []recordHandle
-	carried       []int
+	carried       map[int]bool
 	protected     map[int]compactionProtection
 	eligible      map[int]bool
 	notApplicable []int
+}
+
+// recordOrdinals answers the read's own ordinal values in document order.
+func recordOrdinals(read Conversation) []int {
+	ordinals := make([]int, len(read.Messages))
+	for index, message := range read.Messages {
+		ordinals[index] = message.Ordinal
+	}
+	return ordinals
 }
 
 // newCompactionPlan validates the request against the read's own ordinal space and resolves the
@@ -307,10 +312,7 @@ func newCompactionPlan(
 			"%w: the read returned no records, so --compact-regions and --protect have no ordinal to "+
 				"name (the read's ordinal space is empty)", ErrBadCompaction)
 	}
-	ordinals := make([]int, len(read.Messages))
-	for index, message := range read.Messages {
-		ordinals[index] = message.Ordinal
-	}
+	ordinals := recordOrdinals(read)
 	space := ordinalSpaceOf(ordinals)
 	spelled := strings.Join(spellOrdinalRuns(ordinals), ",")
 	if settings.regionsSet {
@@ -324,12 +326,16 @@ func newCompactionPlan(
 		}
 	}
 	handles := binding.recordHandles()
+	carried := make(map[int]bool, len(positions))
+	for _, position := range positions {
+		carried[position] = true
+	}
 	plan := &compactionPlan{
 		settings:  settings,
 		read:      read,
 		binding:   binding,
 		handles:   handles,
-		carried:   positions,
+		carried:   carried,
 		protected: make(map[int]compactionProtection, len(positions)),
 		eligible:  make(map[int]bool, len(positions)),
 	}
@@ -342,10 +348,6 @@ func newCompactionPlan(
 		for _, position := range positions[start:] {
 			tail[position] = true
 		}
-	}
-	carried := make(map[int]bool, len(positions))
-	for _, position := range positions {
-		carried[position] = true
 	}
 	for _, position := range positions {
 		message := read.Messages[position]
@@ -439,11 +441,7 @@ func allPositions(binding boundSource) []int {
 // wholeReadSelection is the implicit closed selection a compaction run needs when the caller named no
 // --select: the read's own ordinal values, carried whole. Binding it to the read's ordinals (rather than
 // to 0..n-1) keeps a source whose ordinals are its own numbering carried correctly.
-func wholeReadSelection(read Conversation) (closedSelection, SelectionReport, error) {
-	ordinals := make([]int, len(read.Messages))
-	for index, message := range read.Messages {
-		ordinals[index] = message.Ordinal
-	}
-	spec := strings.Join(spellOrdinalRuns(ordinals), ",")
-	return selectFrom(read, spec, false)
+func wholeReadSelection(read Conversation) (closedSelection, error) {
+	selection, _, err := selectFrom(read, strings.Join(spellOrdinalRuns(recordOrdinals(read)), ","), false)
+	return selection, err
 }

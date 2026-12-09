@@ -205,7 +205,7 @@ func TestCompactionRefusesOrdinalsOutsideTheReadsOwnSpace(t *testing.T) {
 		options := compactionOptions(CompactionPolicyLight, func(options *ContinueOptions) {
 			options.CompactRegions = &spec
 		})
-		_, err := compactionRunFor(t, conversation, options)
+		_, err := runCompaction(conversation, nil, options)
 		if !errors.Is(err, ErrBadCompaction) {
 			t.Fatalf("--compact-regions %q: error = %v, want ErrBadCompaction", spec, err)
 		}
@@ -214,7 +214,7 @@ func TestCompactionRefusesOrdinalsOutsideTheReadsOwnSpace(t *testing.T) {
 		}
 	}
 	valid := "4-6"
-	if _, err := compactionRunFor(t, conversation, compactionOptions(CompactionPolicyLight,
+	if _, err := runCompaction(conversation, nil, compactionOptions(CompactionPolicyLight,
 		func(options *ContinueOptions) { options.CompactRegions = &valid })); err != nil {
 		t.Errorf("a specification inside the read's space was refused: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestCompactionRefusesAStreamTheSeamCannotLower(t *testing.T) {
 				ToolCalls:         []ToolCall{{ToolUseID: "call_late", Name: "Read", InputJSON: `{}`}}},
 		},
 	}
-	_, err := compactionRunFor(t, conversation, compactionOptions(CompactionPolicyLight,
+	_, err := runCompaction(conversation, nil, compactionOptions(CompactionPolicyLight,
 		func(options *ContinueOptions) { options.ProtectRecent = new(int) }))
 	if !errors.Is(err, ErrUnrepresentableOrder) {
 		t.Fatalf("error = %v, want ErrUnrepresentableOrder", err)
