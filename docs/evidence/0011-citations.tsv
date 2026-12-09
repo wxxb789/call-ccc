@@ -68,4 +68,9 @@ D4-handoff-offline	TestSummaryHandoffSkipsAnOffLineRecordAfterTheBoundary	./inte
 D4-empty-boundary	TestSummaryPreservesEmptyCompactionBoundaryAndLossParity	./internal/ccc	multi-target lowering
 D4-inactive-branch	TestSummaryReportsInactiveBranchRecordsParity	./internal/ccc	multi-target lowering
 D4-withheld-parity	TestSummaryWithheldEmptyWhitespaceAndUnresolvedRecordsParity	./internal/ccc	multi-target lowering
+D4-offline-orphan-result	TestSummaryLinearActiveLineFilterWithholdsOrphanedToolResultRow	./internal/ccc	multi-target lowering
+D4-select-prepend-required	TestSummaryPrependRespectsExplicitSelectWhitespaceOrphanRow	./internal/ccc	composition
+D4-compact-branch-filter	TestSummaryWithImplicitCompactionFiltersInactiveBranches	./internal/ccc	composition
+D4-withheld-disposition	TestSummaryWithheldUnresolvedRowDispositionIsOmittedNotSummarizedKept	./internal/ccc	audit report
+D4-linear-unresolved-parents	TestSummaryLinearLegacyBranchWalkPreservesUnresolvedSourceParents	./internal/ccc	multi-target lowering
 D4-strict	TestSummaryContinueStrictRefusesASplitBoundary	./cmd/ccc	strict boundary

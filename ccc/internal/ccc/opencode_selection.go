@@ -82,6 +82,7 @@ type openCodeSelectionCarrier struct {
 func (c *openCodeConverter) convertSelected(selection closedSelection) error {
 	c.countWithheldRecords(selection.withheld)
 	c.lossInactiveBranch += selection.inactiveBranch
+	c.lossUnresolvedParent += selection.unresolvedParents
 	c.lossUnpairedResults += selection.unpaired
 	handles := selection.binding.recordHandles()
 	if len(handles) != len(c.conv.Messages) || len(handles) != len(c.plan) {

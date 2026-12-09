@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -876,10 +877,8 @@ func TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow(t *test
 	}
 }
 
-// TestSummaryPreservesEmptyCompactionBoundaryAndLossParity pins P1-a: a compaction boundary whose
-// summary is empty or whitespace-only (such as a Codex remote `compacted` record) must stay in the
-// summarized/retained stream across every seam route, emitting the target's boundary record(s) and
-// preserving `empty_compaction_summary` parity with the unflagged run.
+// Empty compaction boundaries stay deliverable for summaries across every seam route while
+// plain --select keeps D2 empty-container omission.
 func TestSummaryPreservesEmptyCompactionBoundaryAndLossParity(t *testing.T) {
 	t.Run("codex-to-claude-end-to-end", func(t *testing.T) {
 		sourceRoot := t.TempDir()
@@ -1018,11 +1017,31 @@ func TestSummaryPreservesEmptyCompactionBoundaryAndLossParity(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("plain-select-preserves-D2-empty-boundary-omission", func(t *testing.T) {
+		conversation := testConversation(
+			Message{Ordinal: 0, Role: "user", Dialogue: "before", DialogueProjected: true, SourceUUID: "u0"},
+			Message{Ordinal: 1, Role: "assistant", IsSystem: true, IsCompactBoundary: true,
+				Content: "", DialogueProjected: true, SourceUUID: "b1", SourceParentUUID: "u0"},
+			Message{Ordinal: 2, Role: "assistant", Dialogue: "after", DialogueProjected: true,
+				SourceUUID: "a2", SourceParentUUID: "b1"},
+		)
+		selection, report, err := selectFrom(conversation, "0-2", false)
+		if err != nil {
+			t.Fatalf("selectFrom: %v", err)
+		}
+		if report.Included.Count != 2 || report.Excluded.Count != 1 {
+			t.Fatalf("report = %+v, want 2 included and empty boundary excluded (D2)", report)
+		}
+		for _, rec := range selection.records {
+			if rec.message.IsCompactBoundary {
+				t.Errorf("plain --select emitted empty compaction boundary ordinal %d", rec.message.Ordinal)
+			}
+		}
+	})
 }
 
-// TestSummaryReportsInactiveBranchRecordsParity pins P1-b: off-line branch records dropped by
-// summaryLinePositions (or linear active-line filtering on fallback reads) are carried into the writer's
-// inactive_branch_records accounting on every seam route, matching unflagged conversion.
+// Off-line branch records dropped by summary line filtering carry into inactive_branch_records.
 func TestSummaryReportsInactiveBranchRecordsParity(t *testing.T) {
 	branched := testConversation(
 		Message{Ordinal: 0, Role: "user", Dialogue: "root prompt", DialogueProjected: true, SourceUUID: "u0"},
@@ -1148,9 +1167,7 @@ func (b multiOffLineBinding) onSourceLine(id recordHandle) (bool, bool) {
 	return b.boundSource.onSourceLine(id)
 }
 
-// TestSummaryWithheldEmptyWhitespaceAndUnresolvedRecordsParity pins the exhaustive 5-route audit on
-// empty user/assistant rows, non-dialogue user rows, whitespace-only dialogue rows, unresolved dialogue
-// rows, and unpaired tool results on withheld rows.
+// Withheld empty, whitespace, unresolved, and orphan-result rows keep 5-route unflagged loss parity.
 func TestSummaryWithheldEmptyWhitespaceAndUnresolvedRecordsParity(t *testing.T) {
 	conversation := testConversation(
 		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true},
@@ -1238,6 +1255,228 @@ func TestSummaryWithheldEmptyWhitespaceAndUnresolvedRecordsParity(t *testing.T) 
 						}
 					}
 				})
+			}
+		})
+	}
+}
+
+// Off-line calls removed by linear active-line filtering must not keep on-line pure tool_result rows.
+func TestSummaryLinearActiveLineFilterWithholdsOrphanedToolResultRow(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "root", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "abandoned call", DialogueProjected: true,
+			SourceUUID: "b1", SourceParentUUID: "u0",
+			ToolCalls: []ToolCall{{ToolUseID: "call-off", Name: "Read", InputJSON: `{"file_path":"a"}`}}},
+		Message{Ordinal: 2, Role: "assistant", Dialogue: "active branch", DialogueProjected: true,
+			SourceUUID: "a2", SourceParentUUID: "u0"},
+		Message{Ordinal: 3, Role: "user", DialogueProjected: true, SourceUUID: "r3", SourceParentUUID: "a2",
+			ToolResults: []ToolResult{{ToolUseID: "call-off", Status: "completed", ContentRaw: "out"}}},
+		Message{Ordinal: 4, Role: "assistant", Dialogue: "done", DialogueProjected: true,
+			SourceUUID: "a4", SourceParentUUID: "r3"},
+	)
+	style := SummaryStyleBrief
+	in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
+	for _, target := range []string{TargetCodex, TargetOpenCode} {
+		t.Run(target, func(t *testing.T) {
+			route, err := targetRouteFor(target)
+			if err != nil {
+				t.Fatalf("route %q: %v", target, err)
+			}
+			unflagged, err := convertWithBinding(route, conversation, in)
+			if err != nil {
+				t.Fatalf("unflagged: %v", err)
+			}
+			run, err := runSummary(conversation, conversation, nil, "", ContinueOptions{
+				Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+			})
+			if err != nil {
+				t.Fatalf("runSummary: %v", err)
+			}
+			selected, err := route.ConvertSelected(*run.selection, in)
+			if err != nil {
+				t.Fatalf("ConvertSelected: %v", err)
+			}
+			for _, category := range []string{"inactive_branch_records", "unpaired_tool_results"} {
+				got := lossCount(t, selected.Losses, category)
+				want := lossCount(t, unflagged.Losses, category)
+				if want.Count == 0 {
+					t.Fatalf("unflagged %s = 0, case proves nothing", category)
+				}
+				if got.Count != want.Count || got.Disposition != want.Disposition {
+					t.Errorf("%s = %+v with summary, %+v unflagged", category, got, want)
+				}
+			}
+		})
+	}
+}
+
+// Explicit --select + prepend preserves required whitespace+orphan-result rows rather than dropping them.
+func TestSummaryPrependRespectsExplicitSelectWhitespaceOrphanRow(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "user", Dialogue: "   ", DialogueProjected: true,
+			SourceUUID: "w1", SourceParentUUID: "u0",
+			ToolResults: []ToolResult{{ToolUseID: "orphan-1", Status: "completed", ContentRaw: "out"}}},
+		Message{Ordinal: 2, Role: "assistant", Dialogue: "end", DialogueProjected: true,
+			SourceUUID: "a2", SourceParentUUID: "w1"},
+	)
+	spec := "0-2"
+	selection, _, err := selectFrom(conversation, spec, false)
+	if err != nil {
+		t.Fatalf("selectFrom: %v", err)
+	}
+	if len(selection.records) != 3 {
+		t.Fatalf("selection records = %d, want 3 (whitespace+orphan row is required)", len(selection.records))
+	}
+	style := SummaryStyleBrief
+	run, err := runSummary(conversation, conversation, &selection, "", ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "source-session"}, Target: TargetCodex,
+		Selection: &spec, Summary: &style,
+	})
+	if err != nil {
+		t.Fatalf("runSummary: %v", err)
+	}
+	kept := false
+	for _, origin := range run.originPositions {
+		if origin == 1 {
+			kept = true
+		}
+	}
+	if !kept {
+		t.Errorf("originPositions = %v, want required ordinal 1 preserved for writer validation", run.originPositions)
+	}
+	if len(run.selection.withheld) != 0 {
+		t.Errorf("withheld = %d, want 0 under explicit --select", len(run.selection.withheld))
+	}
+	route, err := targetRouteFor(TargetCodex)
+	if err != nil {
+		t.Fatalf("route: %v", err)
+	}
+	if _, err := route.ConvertSelected(*run.selection, targetConvertInput{
+		CLIVersion: "probe", Now: keepAllProbeAt(0),
+	}); !errors.Is(err, ErrUnrepresentableSelection) {
+		t.Errorf("ConvertSelected err = %v, want ErrUnrepresentableSelection matching plain --select", err)
+	}
+}
+
+// Implicit --compact + --summary without --select still filters off-line branches and reports losses.
+func TestSummaryWithImplicitCompactionFiltersInactiveBranches(t *testing.T) {
+	longBody := strings.Repeat("detailed payload text ", 80)
+	branched := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: longBody, DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "abandoned branch reply", DialogueProjected: true,
+			SourceUUID: "b1", SourceParentUUID: "u0"},
+		Message{Ordinal: 2, Role: "assistant", Dialogue: "active reply", DialogueProjected: true,
+			SourceUUID: "a2", SourceParentUUID: "u0"},
+		Message{Ordinal: 3, Role: "user", Dialogue: "active follow-up", DialogueProjected: true,
+			SourceUUID: "u3", SourceParentUUID: "a2"},
+	)
+	path := filepath.Join(t.TempDir(), "branched.jsonl")
+	if err := os.WriteFile(path, []byte("probe\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	branched.Source.SourcePath = path
+	compact := CompactionPolicyDense
+	style := SummaryStyleBrief
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "source-session"}, Target: TargetCodex,
+		Config: fixtureConfig(t), Reader: &summaryFakeReader{conversation: branched},
+		TargetHome: t.TempDir(), TargetBinary: missingTargetBinary, Verify: VerifyNone,
+		Compact: &compact, Summary: &style,
+	})
+	if err != nil {
+		t.Fatalf("Continue with --compact + --summary: %v", err)
+	}
+	if result.Conversion.Compaction == nil || result.Conversion.Compaction.Totals.RecordsCompacted == 0 {
+		t.Fatalf("compaction = %+v, want implicit compaction to produce a rebound selection", result.Conversion.Compaction)
+	}
+	got := lossCount(t, result.Conversion.Losses, "inactive_branch_records")
+	if got.Count != 1 || got.Disposition != DispositionOmitted {
+		t.Errorf("inactive_branch_records = %+v, want 1 omitted", got)
+	}
+	data, err := os.ReadFile(result.TargetSession.Path)
+	if err != nil {
+		t.Fatalf("reading target rollout: %v", err)
+	}
+	if bytes.Contains(data, []byte("abandoned branch reply")) {
+		t.Error("target rollout leaked abandoned branch text")
+	}
+	reconcileSummaryDispositions(t, result)
+}
+
+// Prepend-mode records withheld from target emission report omitted, never summarized_kept.
+func TestSummaryWithheldUnresolvedRowDispositionIsOmittedNotSummarizedKept(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Content: "[Thinking]\ntrace\n[/Thinking]\nwords",
+			ContentRendersThinking: true, Thinking: "trace", SourceUUID: "a1", SourceParentUUID: "u0"},
+		Message{Ordinal: 2, Role: "assistant", Dialogue: "done", DialogueProjected: true,
+			SourceUUID: "a2", SourceParentUUID: "a1"},
+	)
+	path := filepath.Join(t.TempDir(), "unresolved.jsonl")
+	if err := os.WriteFile(path, []byte("probe\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conversation.Source.SourcePath = path
+	style := SummaryStyleBrief
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "source-session"}, Target: TargetCodex,
+		Config: fixtureConfig(t), Reader: &summaryFakeReader{conversation: conversation},
+		TargetHome: t.TempDir(), TargetBinary: missingTargetBinary, Verify: VerifyNone,
+		Summary: &style,
+	})
+	if err != nil {
+		t.Fatalf("Continue: %v", err)
+	}
+	if got := result.Conversion.Dispositions[1].Summary; got != SummaryDispositionOmitted {
+		t.Errorf("withheld unresolved row summary disposition = %q, want %q", got, SummaryDispositionOmitted)
+	}
+	if got := result.Conversion.Dispositions[1].Disposition; got != "omitted" {
+		t.Errorf("withheld unresolved row writer disposition = %q, want omitted", got)
+	}
+	if got := result.Conversion.Dispositions[0].Summary; got != SummaryDispositionSummarizedKept {
+		t.Errorf("kept row 0 summary disposition = %q, want %q", got, SummaryDispositionSummarizedKept)
+	}
+}
+
+// Legacy branch filtering on linear routes preserves unresolved_source_parents loss accounting.
+func TestSummaryLinearLegacyBranchWalkPreservesUnresolvedSourceParents(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "first", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "detached", DialogueProjected: true,
+			SourceUUID: "a1", SourceParentUUID: "missing-parent-uuid"},
+		Message{Ordinal: 2, Role: "user", Dialogue: "follow-up", DialogueProjected: true,
+			SourceUUID: "u2", SourceParentUUID: "a1"},
+	)
+	style := SummaryStyleBrief
+	in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
+	for _, target := range []string{TargetCodex, TargetOpenCode} {
+		t.Run(target, func(t *testing.T) {
+			route, err := targetRouteFor(target)
+			if err != nil {
+				t.Fatalf("route %q: %v", target, err)
+			}
+			unflagged, err := convertWithBinding(route, conversation, in)
+			if err != nil {
+				t.Fatalf("unflagged: %v", err)
+			}
+			want := lossCount(t, unflagged.Losses, "unresolved_source_parents")
+			if want.Count == 0 {
+				t.Fatal("unflagged unresolved_source_parents = 0, case proves nothing")
+			}
+			run, err := runSummary(conversation, conversation, nil, "", ContinueOptions{
+				Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+			})
+			if err != nil {
+				t.Fatalf("runSummary: %v", err)
+			}
+			selected, err := route.ConvertSelected(*run.selection, in)
+			if err != nil {
+				t.Fatalf("ConvertSelected: %v", err)
+			}
+			got := lossCount(t, selected.Losses, "unresolved_source_parents")
+			if got.Count != want.Count || got.Disposition != want.Disposition {
+				t.Errorf("unresolved_source_parents = %+v with summary, %+v unflagged", got, want)
 			}
 		})
 	}

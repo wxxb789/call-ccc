@@ -248,11 +248,13 @@ func runSummaryWithBinding(
 	}
 	var positions []int
 	var inactiveBranch int
+	var unresolvedParents int
 	route, err := targetRouteFor(strings.ToLower(strings.TrimSpace(opts.Target)))
 	if err != nil {
 		return nil, err
 	}
-	if selection != nil {
+	explicitSelect := opts.Selection != nil && selection != nil
+	if explicitSelect {
 		if positions, err = carriedPositions(binding, selection); err != nil {
 			return nil, err
 		}
@@ -263,7 +265,7 @@ func runSummaryWithBinding(
 		}
 		if route.Name == TargetCodex || route.Name == TargetOpenCode {
 			var linearInactive int
-			positions, linearInactive = summaryLinearInactivePositions(stream, binding, positions)
+			positions, linearInactive, unresolvedParents = summaryLinearInactivePositions(stream, binding, positions)
 			inactiveBranch += linearInactive
 		}
 	}
@@ -283,10 +285,15 @@ func runSummaryWithBinding(
 		}
 	}
 	strict := opts.StrictSelection != nil && *opts.StrictSelection
-	positions, withheld, err := summaryDeliverablePositions(binding, handles, positions,
-		summaryDelivery{targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly})
-	if err != nil {
-		return nil, err
+	var withheld []Message
+	if !explicitSelect {
+		// Explicit --select already validated its deliverable set; only non-select summaries filter
+		// target-inexpressible shapes so --select requirements are never silently dropped.
+		positions, withheld, err = summaryDeliverablePositions(binding, handles, positions,
+			summaryDelivery{targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly})
+		if err != nil {
+			return nil, err
+		}
 	}
 	summarized, retained, closurePulled, err := summaryRegions(
 		stream, binding, handles, positions, settings, strict)
@@ -296,14 +303,17 @@ func runSummaryWithBinding(
 	// Keep records with unresolved dialogue (and no tool evidence or retained trace) in the summarized
 	// span so the summary discloses unresolved_dialogue, while withholding them from the target stream
 	// where a writer would refuse or drop them and counting their unflagged omission instead.
-	retained, unresolvedWithheld, err := summaryWithholdUnresolvedRetained(
-		binding, handles, retained, summaryDelivery{
-			targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly,
-		})
-	if err != nil {
-		return nil, err
+	if !explicitSelect {
+		var unresolvedWithheld []Message
+		retained, unresolvedWithheld, err = summaryWithholdUnresolvedRetained(
+			binding, handles, retained, summaryDelivery{
+				targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly,
+			})
+		if err != nil {
+			return nil, err
+		}
+		withheld = append(withheld, unresolvedWithheld...)
 	}
-	withheld = append(withheld, unresolvedWithheld...)
 	artifact, span, err := newSummaryArtifact(stream, summarized, settings.style, SummaryOriginGenerated)
 	if err != nil {
 		return nil, err
@@ -340,9 +350,10 @@ func runSummaryWithBinding(
 	}
 	product.withheld = withheld
 	product.inactiveBranch = inactiveBranch
+	product.unresolvedParents = unresolvedParents
 	report := summaryReport(artifact, settings, summarized, retained, closurePulled,
 		ordinals, external)
-	if settings.regionsSet && selection != nil {
+	if settings.regionsSet && explicitSelect {
 		var notApplicable []int
 		carriedSet := make(map[int]bool, len(carried))
 		for _, position := range carried {
@@ -364,13 +375,13 @@ func runSummaryWithBinding(
 		artifact: artifact, report: report, losses: summaryLosses(artifact, settings, summarized),
 		conversation: combined, selection: &product, originPositions: originPositions,
 		dispositions: summaryDispositions(settings.mode, len(stream.Messages), summarized, retained),
-		requirements: summaryRequirements(selection),
+		requirements: summaryRequirements(selection, explicitSelect),
 	}, nil
 }
 
-func summaryRequirements(selection *closedSelection) map[int]string {
+func summaryRequirements(selection *closedSelection, explicitSelect bool) map[int]string {
 	requirements := map[int]string{}
-	if selection == nil {
+	if !explicitSelect || selection == nil {
 		return requirements
 	}
 	handles := selection.binding.recordHandles()
@@ -410,14 +421,13 @@ func summaryLinePositions(binding boundSource, positions []int) ([]int, int, err
 	return carried, inactive, nil
 }
 
-// summaryLinearInactivePositions drops records that loweredLine marks off the active line when
-// converting without --select into a linear target (Codex or OpenCode), matching the unflagged
-// writer's inactive_branch_records count for records whose membership keepAll did not establish.
+// summaryLinearInactivePositions drops records loweredLine marks off-line for linear targets and
+// returns both inactive_branch_records and unresolved_source_parents counts to match unflagged walks.
 func summaryLinearInactivePositions(
 	stream Conversation, binding boundSource, positions []int,
-) ([]int, int) {
+) ([]int, int, int) {
 	if len(stream.Messages) == 0 {
-		return positions, 0
+		return positions, 0, 0
 	}
 	handles := binding.recordHandles()
 	line := loweredLine(stream.Messages, stream.Source.Provider)
@@ -436,7 +446,7 @@ func summaryLinearInactivePositions(
 		}
 		carried = append(carried, position)
 	}
-	return carried, inactive
+	return carried, inactive, line.unresolved
 }
 
 func summaryDispositionRows(
@@ -534,6 +544,14 @@ func (d summaryDelivery) withholdsReasoning(message Message) bool {
 func summaryDeliverablePositions(
 	binding boundSource, handles []recordHandle, positions []int, delivery summaryDelivery,
 ) ([]int, []Message, error) {
+	positionOf := make(map[recordHandle]int, len(handles))
+	for index, handle := range handles {
+		positionOf[handle] = index
+	}
+	active := make(map[int]bool, len(positions))
+	for _, position := range positions {
+		active[position] = true
+	}
 	delivered := make([]int, 0, len(positions))
 	var withheld []Message
 	for _, position := range positions {
@@ -549,6 +567,12 @@ func summaryDeliverablePositions(
 			withheld = append(withheld, bound.message)
 			continue
 		}
+		// Empty/whitespace compaction boundaries stay deliverable for summaries without altering
+		// plain --select's D2 omission of empty containers.
+		if bound.message.IsCompactBoundary {
+			delivered = append(delivered, position)
+			continue
+		}
 		linkedResult := false
 		for _, result := range bound.results {
 			facts, held := binding.result(result)
@@ -556,8 +580,10 @@ func summaryDeliverablePositions(
 				return nil, nil, errBindingGap
 			}
 			if facts.Linked {
-				linkedResult = true
-				break
+				if callPos, ok := positionOf[facts.Call.Record]; ok && active[callPos] {
+					linkedResult = true
+					break
+				}
 			}
 		}
 		if recordCarriesNothing(bound.message, linkedResult) {
@@ -578,6 +604,14 @@ func summaryDeliverablePositions(
 func summaryWithholdUnresolvedRetained(
 	binding boundSource, handles []recordHandle, retained []int, delivery summaryDelivery,
 ) ([]int, []Message, error) {
+	positionOf := make(map[recordHandle]int, len(handles))
+	for index, handle := range handles {
+		positionOf[handle] = index
+	}
+	active := make(map[int]bool, len(retained))
+	for _, position := range retained {
+		active[position] = true
+	}
 	kept := make([]int, 0, len(retained))
 	var withheld []Message
 	for _, position := range retained {
@@ -596,8 +630,10 @@ func summaryWithholdUnresolvedRetained(
 				return nil, nil, errBindingGap
 			}
 			if facts.Linked {
-				linkedResult = true
-				break
+				if callPos, ok := positionOf[facts.Call.Record]; ok && active[callPos] {
+					linkedResult = true
+					break
+				}
 			}
 		}
 		if linkedResult {
@@ -779,14 +815,22 @@ func summaryDispositions(
 	mode string, records int, summarized, retained []int,
 ) map[int]string {
 	marks := make(map[int]string, records)
+	retainedSet := make(map[int]bool, len(retained))
+	for _, position := range retained {
+		retainedSet[position] = true
+	}
 	for position := range records {
 		marks[position] = SummaryDispositionOmitted
 	}
 	for _, position := range summarized {
 		if mode == SummaryModeReplace {
 			marks[position] = SummaryDispositionSummarizedReplaced
-		} else {
+		} else if retainedSet[position] {
 			marks[position] = SummaryDispositionSummarizedKept
+		} else {
+			// Prepend records withheld from target emission (e.g. unresolved dialogue) were never kept
+			// verbatim in the target stream; report omitted instead of summarized_kept.
+			marks[position] = SummaryDispositionOmitted
 		}
 	}
 	for _, position := range retained {

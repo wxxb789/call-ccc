@@ -57,6 +57,7 @@ func ConvertSelectedToCodexRollout(selection closedSelection, opts CodexTargetOp
 func (b *codexRolloutBuilder) writeClosedSelection(selection closedSelection, conv Conversation) error {
 	b.countWithheldRecords(selection.withheld)
 	b.lossInactiveBranch += selection.inactiveBranch
+	b.lossUnresolvedParents += selection.unresolvedParents
 	b.lossUnpairedResults += selection.unpaired
 	delivered := make(map[recordHandle]closedRecord, len(selection.records))
 	for _, record := range selection.records {
