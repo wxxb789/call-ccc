@@ -1,8 +1,10 @@
 package ccc
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,5 +147,121 @@ func TestSummaryKeepsRawSourceIdentityAndSpellsItInTheEnvelope(t *testing.T) {
 	}
 	if loaded.body != artifact.BodyMarkdown || loaded.style != SummaryStyleBrief {
 		t.Errorf("loaded body/style = %q/%q, want the artifact's own", loaded.body, loaded.style)
+	}
+}
+
+func summaryLongSession(records int) Conversation {
+	messages := make([]Message, 0, records)
+	previous := ""
+	for index := 0; index < records; index++ {
+		role := "user"
+		if index%2 == 1 {
+			role = "assistant"
+		}
+		message := Message{
+			Ordinal: index, Role: role, DialogueProjected: true,
+			Dialogue:   fmt.Sprintf("turn %d of the long session", index),
+			SourceUUID: fmt.Sprintf("m%04d", index),
+		}
+		if previous != "" {
+			message.SourceParentUUID = previous
+		}
+		previous = message.SourceUUID
+		messages = append(messages, message)
+	}
+	return Conversation{
+		Source:   SourceIdentity{Provider: "claude", SessionID: "long-session", Cwd: "/work/example"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: messages,
+	}
+}
+
+// TestSummaryArtifactContainerOutgrowsTheBodyBudget pins the two bounds apart: a `ccc-summary/v1`
+// artifact states one provenance entry per summarized record, so a brief summary of a long session is a
+// small body inside a container far above --summary-max-bytes. Reading that container at the body's
+// budget would refuse the very artifact `ccc summarize --json` just wrote, even at the largest budget.
+func TestSummaryArtifactContainerOutgrowsTheBodyBudget(t *testing.T) {
+	read := summaryLongSession(1200)
+	ceiling := summaryMaxMaxBytes
+	artifact, err := SummarizeSource(context.Background(), SummarizeOptions{
+		Ref:    Ref{Provider: read.Source.Provider, ID: read.Source.SessionID},
+		Reader: &summaryFakeReader{conversation: read},
+		Style:  SummaryStyleBrief, MaxBytes: &ceiling,
+	})
+	if err != nil {
+		t.Fatalf("summarizing the long session: %v", err)
+	}
+	encoded, err := json.Marshal(artifact)
+	if err != nil {
+		t.Fatalf("encoding the artifact: %v", err)
+	}
+	if len(encoded) <= summaryMaxMaxBytes {
+		t.Fatalf("the artifact is %d bytes, not above the %d-byte body budget: the case proves nothing",
+			len(encoded), summaryMaxMaxBytes)
+	}
+	if artifact.BodyBytes > ceiling {
+		t.Fatalf("the artifact's body is %d bytes, above the %d-byte budget", artifact.BodyBytes, ceiling)
+	}
+	directory := t.TempDir()
+	path := filepath.Join(directory, "artifact.json")
+	if err := os.WriteFile(path, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run, err := runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: read.Source.Provider, ID: read.Source.SessionID}, Target: TargetCodex,
+		SummaryFile: &path, SummaryMaxBytes: &ceiling,
+	})
+	if err != nil {
+		t.Fatalf("carrying a %d-byte artifact whose %d-byte body fits the budget: %v",
+			len(encoded), artifact.BodyBytes, err)
+	}
+	if run.artifact.Origin != SummaryOriginExternalFile ||
+		run.artifact.BodyMarkdown != artifact.BodyMarkdown ||
+		run.report.InputFile != filepath.Base(path) {
+		t.Errorf("carried artifact = origin %q, body %d bytes, input %q",
+			run.artifact.Origin, len(run.artifact.BodyMarkdown), run.report.InputFile)
+	}
+
+	oversized := artifact
+	oversized.BodyMarkdown = strings.Repeat("a", ceiling+1)
+	oversized.BodyBytes = len(oversized.BodyMarkdown)
+	oversized.BodySHA256 = fullSHA256(oversized.BodyMarkdown)
+	overBody, err := json.Marshal(oversized)
+	if err != nil {
+		t.Fatalf("encoding the oversized body: %v", err)
+	}
+	overPath := filepath.Join(directory, "over-body.json")
+	if err := os.WriteFile(overPath, overBody, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: read.Source.Provider, ID: read.Source.SessionID}, Target: TargetCodex,
+		SummaryFile: &overPath, SummaryMaxBytes: &ceiling,
+	})
+	if !errors.Is(err, ErrSummaryInputInvalid) ||
+		!strings.Contains(err.Error(), "--summary-max-bytes") {
+		t.Errorf("an artifact holding a %d-byte body error = %v, want the budget refusal",
+			len(oversized.BodyMarkdown), err)
+	}
+
+	huge := filepath.Join(directory, "huge.json")
+	file, err := os.Create(huge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Truncate(int64(summaryFileContainerMaxBytes) + 1); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err = runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: read.Source.Provider, ID: read.Source.SessionID}, Target: TargetCodex,
+		SummaryFile: &huge, SummaryMaxBytes: &ceiling,
+	})
+	if !errors.Is(err, ErrSummaryInputInvalid) ||
+		!strings.Contains(err.Error(), fmt.Sprintf("%d-byte container", summaryFileContainerMaxBytes)) {
+		t.Errorf("a container above the safety cap error = %v, want the container refusal", err)
 	}
 }

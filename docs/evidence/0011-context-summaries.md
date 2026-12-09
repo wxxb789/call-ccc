@@ -190,6 +190,14 @@ omp      d54ae22bdcea6a81ef5b4811b0b1ed3834abc93b2dace94ec50e767f551dcb23 fc9158
 opencode d54ae22bdcea6a81ef5b4811b0b1ed3834abc93b2dace94ec50e767f551dcb23 fc915809afbfa202007a3389c4923ac63839511b44db4c411b5ebec7c502e6ca
 ```
 
+The fixture's source compaction boundary is ordinal 5, and a prepend run places the handoff after it:
+the installed codex rollout holds the `compacted` record on line 11 and the `[ccc:summary …]` user
+record on lines 13–14, and the Pi/OMP trees record the `compaction` entry's id as the handoff's
+`parentId` with the next message hanging off the handoff's own id, so the loader's walk from the leaf
+reads compaction → handoff → next turn. `TestSummaryHandoffFollowsTheLastCompactionBoundary` pins that
+order — stream, planned items, and the leaf's own parent chain — for `prepend` and `replace` on all
+five routes.
+
 Source files were hash-compared before and after each conversion; `Installation.SourceCheckState` was
 `unchanged` in every run, and `TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact` asserts the same
 for committed fixtures.
@@ -217,9 +225,10 @@ $ ccc continue claude:d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58 --to codex \
 ```
 
 The body is emitted under `origin=external-file` and the declared style; a plain UTF-8 text file is
-stamped `external`. Missing, directory-typed, empty, whitespace-only, non-UTF-8, oversized, malformed
-JSON, source-mismatched, and tampered artifacts all answer `ErrSummaryInputInvalid` (exit `1`) with zero
-target files, as `TestSummaryExternalFileRefusals`,
+stamped `external`. Missing, directory-typed, empty, whitespace-only, non-UTF-8, oversized (plain text
+or an artifact body above `--summary-max-bytes`, or a container above the reader's 16 MiB safety cap),
+malformed JSON, source-mismatched, and tampered artifacts all answer `ErrSummaryInputInvalid` (exit `1`)
+with zero target files, as `TestSummaryExternalFileRefusals`,
 `TestSummaryExternalArtifactRefusesATamperedOrUnknownRecord`,
 `TestSummaryExternalPlainTextMayStartWithABrace`, `TestSummaryOversizedFileNamesItsOwnSize` and
 `TestSummaryContinueRefusesAnInvalidFileWithNothingWritten` pin. A `ccc-summary/v1` artifact is accepted
@@ -227,6 +236,13 @@ only when its own declaration holds: `origin` is `generated` or `external-file`,
 four declared values, and `body_bytes`/`body_sha256` are the body's own length and digest. A plain-text
 file whose first character is `{` stays a plain-text summary unless it parses as a JSON object or names
 `ccc-summary/v1`.
+
+`--summary-max-bytes` bounds the body a target receives, never the artifact's provenance container:
+`summaryFileContainerMaxBytes` (16 MiB) is the read's own safety cap, so the `ccc summarize --json`
+output of a long session — a brief body inside a provenance array past the 65536-byte ceiling — is
+carried instead of refused at every permitted budget. `TestSummaryArtifactContainerOutgrowsTheBodyBudget`
+pins that round trip on a 1200-record session, and the same test pins both refusals: a decoded body
+above the budget, and a container above the safety cap, each answered by name.
 
 ## 5. Native Codex load/resume (`scripts/codex-selected-native-check.py`)
 
@@ -265,20 +281,20 @@ counting one ordinal, so a malformed report fails the region/totals reconciliati
 
 ```text
 $ (cd ccc && env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...)
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	103.401s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	52.382s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	96.737s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	59.692s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.667s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.689s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.574s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.646s
 
 $ env -u GOROOT python scripts/gate.py
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
-The gate's required steps were `parity PASS`, `oraclelock PASS`, `citations PASS` (344 rows across 17
-manifests, 48 of them this goal's) and `selftest PASS` (632 tests); `gofmt` (3695 files), `build`, `vet`,
+The gate's required steps were `parity PASS`, `oraclelock PASS`, `citations PASS` (347 rows across 17
+manifests, 51 of them this goal's) and `selftest PASS` (632 tests); `gofmt` (3695 files), `build`, `vet`,
 `test` and `secrets` passed, and `portability` was disclosed as its own optional step (the host cache is
 not a clean checkout of the pin). `git ls-files --eol` reports no `i/crlf` entry.

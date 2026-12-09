@@ -3,6 +3,7 @@ package ccc
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -368,4 +369,209 @@ func TestSummaryNamesNotApplicableRegionsWithoutRevivingThem(t *testing.T) {
 	if strings.Contains(string(data), "Now name the file that holds the attempt limit") {
 		t.Error("a --select-excluded record was revived in the target")
 	}
+}
+
+func summaryCompactionConversation() Conversation {
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start the retry work", DialogueProjected: true,
+			SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "the retry policy allows four attempts",
+			DialogueProjected: true, SourceUUID: "a1", SourceParentUUID: "u0"},
+		Message{Ordinal: 2, Role: "assistant", IsSystem: true, IsCompactBoundary: true,
+			Content: "compacted: the retry work so far", SourceUUID: "b2", SourceParentUUID: "a1"},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "after the compaction", DialogueProjected: true,
+			SourceUUID: "a3", SourceParentUUID: "b2"},
+		Message{Ordinal: 4, Role: "user", Dialogue: "keep going", DialogueProjected: true,
+			SourceUUID: "u4", SourceParentUUID: "a3"},
+	)
+	read.Source.Cwd = "/work/example"
+	return read
+}
+
+// TestSummaryHandoffFollowsTheLastCompactionBoundary pins that a resumed target rebuilds its model
+// context from the last compaction boundary: the handoff record has to arrive after that boundary on the
+// leaf's own branch, or the installed file carries a summary the resumed agent never reads.
+func TestSummaryHandoffFollowsTheLastCompactionBoundary(t *testing.T) {
+	read := summaryCompactionConversation()
+	arms := []struct {
+		name string
+		mode string
+		keep int
+	}{
+		{name: SummaryModePrepend},
+		{name: SummaryModeReplace, mode: SummaryModeReplace, keep: 3},
+	}
+	for _, target := range []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode} {
+		for _, arm := range arms {
+			t.Run(target+"-"+arm.name, func(t *testing.T) {
+				style := SummaryStyleBrief
+				options := ContinueOptions{
+					Ref:     Ref{Provider: read.Source.Provider, ID: read.Source.SessionID},
+					Target:  target,
+					Summary: &style,
+				}
+				if arm.mode != "" {
+					mode, keep := arm.mode, arm.keep
+					options.SummaryMode, options.SummaryKeepRecent = &mode, &keep
+				}
+				run, err := runSummary(read, read, nil, "", options)
+				if err != nil {
+					t.Fatalf("summarizing (%s): %v", arm.name, err)
+				}
+				boundary, handoff := -1, -1
+				for index, message := range run.conversation.Messages {
+					if message.IsCompactBoundary {
+						boundary = index
+					}
+					if message.Ordinal < 0 {
+						handoff = index
+					}
+				}
+				if boundary < 0 {
+					t.Fatalf("the retained stream dropped the compaction boundary")
+				}
+				if handoff <= boundary {
+					t.Fatalf("the handoff sits at %d, ahead of the boundary at %d", handoff, boundary)
+				}
+				if handoff+1 < len(run.conversation.Messages) {
+					next := run.conversation.Messages[handoff+1]
+					if want := run.conversation.Messages[handoff].SourceUUID; next.SourceParentUUID != want {
+						t.Errorf("the record after the handoff names parent %q, want the handoff %q",
+							next.SourceParentUUID, want)
+					}
+				}
+				route, err := targetRouteFor(target)
+				if err != nil {
+					t.Fatalf("resolving %q: %v", target, err)
+				}
+				converted, err := route.ConvertSelected(*run.selection,
+					targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)})
+				if err != nil {
+					t.Fatalf("lowering the summary: %v", err)
+				}
+				items := summaryTargetItems(t, converted)
+				boundaryItem, handoffItem := -1, -1
+				for index, item := range items {
+					switch {
+					case item.Kind == ItemCompactionBoundary:
+						boundaryItem = index
+					case item.Kind == ItemUser && strings.Contains(item.Text, "[ccc:summary schema="):
+						handoffItem = index
+					}
+				}
+				if boundaryItem < 0 || handoffItem < 0 {
+					t.Fatalf("the target holds boundary at %d and handoff at %d", boundaryItem, handoffItem)
+				}
+				if handoffItem < boundaryItem {
+					t.Errorf("the handoff item at %d arrives ahead of the boundary item at %d",
+						handoffItem, boundaryItem)
+				}
+				if target == TargetCodex || target == TargetOpenCode {
+					return
+				}
+				chain := summaryLeafChain(t, summaryTreeEntries(t, target, converted.Data))
+				leafHandoff, leafBoundary := -1, -1
+				for index, entry := range chain {
+					if leafHandoff < 0 && strings.Contains(entry.line, "[ccc:summary schema=") {
+						leafHandoff = index
+					}
+					if summaryEntryBoundary(target, entry.line) {
+						leafBoundary = index
+					}
+				}
+				if leafHandoff < 0 || leafBoundary < 0 {
+					t.Fatalf("the leaf's own chain holds handoff at %d and boundary at %d",
+						leafHandoff, leafBoundary)
+				}
+				if leafHandoff > leafBoundary {
+					t.Errorf("the leaf's chain reads boundary %d then handoff %d; a resume keeps only the "+
+						"handoff's successors", leafBoundary, leafHandoff)
+				}
+			})
+		}
+	}
+}
+
+func summaryTargetItems(t *testing.T, converted convertedTarget) []TargetItem {
+	t.Helper()
+	switch raw := converted.Raw.(type) {
+	case CodexRollout:
+		return raw.Items
+	case ClaudeTranscript:
+		return raw.Items
+	case PiSession:
+		return raw.Items
+	case OpenCodeSession:
+		return raw.Items
+	}
+	t.Fatalf("the route answered %T, which holds no target items", converted.Raw)
+	return nil
+}
+
+type summaryTreeEntry struct {
+	id     string
+	parent string
+	line   string
+}
+
+func summaryTreeEntries(t *testing.T, target string, data []byte) []summaryTreeEntry {
+	t.Helper()
+	var entries []summaryTreeEntry
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var fields struct {
+			ID         string  `json:"id"`
+			ParentID   *string `json:"parentId"`
+			UUID       string  `json:"uuid"`
+			ParentUUID *string `json:"parentUuid"`
+		}
+		if err := json.Unmarshal([]byte(line), &fields); err != nil {
+			t.Fatalf("the installed %s session holds a line that is not a JSON record: %v", target, err)
+		}
+		entry := summaryTreeEntry{id: fields.ID, line: line}
+		if fields.ParentID != nil {
+			entry.parent = *fields.ParentID
+		}
+		if target == TargetClaude {
+			entry.id = fields.UUID
+			entry.parent = ""
+			if fields.ParentUUID != nil {
+				entry.parent = *fields.ParentUUID
+			}
+		}
+		if entry.id == "" {
+			continue
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func summaryLeafChain(t *testing.T, entries []summaryTreeEntry) []summaryTreeEntry {
+	t.Helper()
+	if len(entries) == 0 {
+		t.Fatal("the installed session holds no entry")
+	}
+	byID := make(map[string]summaryTreeEntry, len(entries))
+	for _, entry := range entries {
+		byID[entry.id] = entry
+	}
+	chain := make([]summaryTreeEntry, 0, len(entries))
+	entry := entries[len(entries)-1]
+	for steps := 0; steps <= len(entries); steps++ {
+		chain = append(chain, entry)
+		parent, held := byID[entry.parent]
+		if entry.parent == "" || !held {
+			break
+		}
+		entry = parent
+	}
+	return chain
+}
+
+func summaryEntryBoundary(target, line string) bool {
+	if target == TargetClaude {
+		return strings.Contains(line, `"subtype":"compact_boundary"`) ||
+			strings.Contains(line, `"isCompactSummary":true`)
+	}
+	return strings.Contains(line, `"type":"compaction"`)
 }

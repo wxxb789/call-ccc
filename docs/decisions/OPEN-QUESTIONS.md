@@ -3984,22 +3984,32 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 
 ## Q-0011-01 — How the summary handoff attaches on a tree target
 
-- **Status:** resolved (default taken by the 0011 implement stage, 2026-12-09)
+- **Status:** resolved (default taken by the 0011 implement stage, 2026-12-09; the compaction-boundary
+  arm added in the second review round, 2026-12-10)
 - **Question:** Claude Code, Pi and OMP resolve a session through the parent chain from the last
   written entry. A summary record written first with no parent is a second root, so the loader's active
-  path never reaches the handoff, and the target's structural read-back cannot show it.
+  path never reaches the handoff, and the target's structural read-back cannot show it. A resumed
+  harness also rebuilds its model context from the last compaction boundary it reads, so a handoff
+  written ahead of that boundary sits in the installed file and never reaches the agent.
 - **Options:** (a) leave the summary as a sibling root and accept a handoff the resumed agent never
   reads; (b) parent the first kept record to the summary record through the writer's own source-tree
   mapping; (c) write the summary as a synthetic assistant turn.
-- **Default taken:** (b). The summary record is the stream's first record with a synthetic source id;
-  the first kept record's parent is that id when its own parent is empty or lies in the replaced prefix.
-  The target writer mints its own record ids, so the link is the writer's own tree mapping and not a
-  source parent rewrite. A later retained record whose source parent was replaced keeps its recorded
-  parent and is counted as an unresolved source parent.
+- **Default taken:** (b), extended to a delivered compaction boundary. With no delivered boundary the
+  summary record opens the stream with a synthetic source id, and the first kept record's parent is that
+  id when its own parent is empty or lies in the replaced prefix. With a delivered boundary the handoff
+  follows the last one: when that boundary lies on the line of the last kept record, the record that
+  carries that line past the boundary is spliced onto the handoff, so linear targets resume after the
+  last `compacted` record and tree targets walk the leaf's chain and reach it either way; a boundary off
+  that line leaves the handoff a plain file-order predecessor, because re-rooting the leaf there would
+  move kept records to a branch the source left. The target writer mints its own record ids, so the link
+  is the writer's own tree mapping and not a source parent rewrite. A retained record whose source
+  parent was replaced and that no splice covers keeps its recorded parent and is counted as an
+  unresolved source parent.
 - **Reversal:** drop the first-kept parent rewrite in `buildSummaryStream`; the summary stays in the
   file but not on the tree's active path.
 - **Settled by:** `TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact` (structure verified on all
-  five routes) and the Codex native arm's marker assertion.
+  five routes), `TestSummaryHandoffFollowsTheLastCompactionBoundary` (record order and the leaf's own
+  chain in both placement modes) and the Codex native arm's marker assertion.
 
 ## Q-0011-02 — Records outside `--summary-regions` stay verbatim under replace
 
@@ -4020,20 +4030,27 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 
 ## Q-0011-03 — A JSON artifact can be larger than its body budget
 
-- **Status:** resolved (default taken by the 0011 implement stage, 2026-12-09)
-- **Question:** `--summary-file` refuses a file above `--summary-max-bytes` (default 4096), but a
-  `ccc-summary/v1` JSON artifact carries coverage, provenance and sections beside its body, so a valid
-  artifact from a long session can exceed 4096 bytes while its body is well inside the budget.
-- **Options:** (a) bound only the body member of a JSON artifact; (b) bound the file's own bytes as the
-  goal states; (c) raise the default.
-- **Default taken:** (b). The goal names the file's size and its body budget in one rule; the refusal
-  names the file's byte count and the effective budget, and the native round trip passes
-  `--summary-max-bytes 65536` so the artifact's envelope fits. A caller can pass a larger budget for an
-  artifact and a smaller one for a plain text file.
-- **Reversal:** stat the artifact, parse it, and compare `body_bytes` instead of the file bytes; the
-  input rule would then differ from the generated-output rule.
-- **Settled by:** `TestSummaryExternalFileRefusals` (oversized file) and
-  `TestSummaryExternalFileIsValidatedAndStamped` (artifact round trip within a larger budget).
+- **Status:** resolved (re-resolved in the second review round, 2026-12-10; the first default read the
+  whole container at the body budget)
+- **Question:** `--summary-max-bytes` (default 4096, ceiling 65536) bounds the summary body, but a
+  `ccc-summary/v1` JSON artifact carries coverage, provenance and sections beside that body, and
+  provenance holds one entry per summarized record. A brief summary of a long session is therefore a
+  small body inside a container far above the ceiling.
+- **Options:** (a) bound only the body member of a JSON artifact; (b) bound the file's own bytes; (c)
+  raise the default.
+- **Default taken:** (a), with a container safety cap. `summaryFileContainerMaxBytes` (16 MiB) bounds
+  what the reader takes off disk so a hostile file cannot exhaust memory; plain text is still refused
+  above `--summary-max-bytes`, and a JSON artifact is refused when its decoded, digest-checked body is
+  above the budget. The input rule now matches generation, which bounds the rendered body rather than
+  the artifact it serializes, so `ccc summarize --json` output round-trips for long sessions. Refusals
+  name which bound was crossed.
+- **Reversal:** read the whole container at `--summary-max-bytes`; the export/import round trip would be
+  unusable for any session whose provenance array outgrows 65536 bytes, which is every session of a few
+  hundred records.
+- **Settled by:** `TestSummaryArtifactContainerOutgrowsTheBodyBudget` (a 1200-record artifact above
+  65536 bytes with a body inside the ceiling is carried; an oversized body and a container above the
+  safety cap are refused), `TestSummaryExternalFileRefusals` (plain text above the budget) and
+  `TestSummaryExternalFileIsValidatedAndStamped` (artifact round trip).
 
 ## Q-0011-04 — The standalone Markdown export is the provenance envelope
 

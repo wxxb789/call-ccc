@@ -669,8 +669,12 @@ func summaryLosses(artifact SummaryArtifact, settings summarySettings, summarize
 	return losses
 }
 
-// The summary record opens the stream, so the first kept root hangs off it: otherwise a tree target's
-// loader walks a branch that does not include the handoff, or counts a parent the conversion chose.
+// A target that resumes a compacted conversation continues from its last compaction boundary, so a
+// handoff placed ahead of that boundary stays in the installed file and never reaches the resumed model's
+// context. The summary record therefore follows the last boundary a writer emits, and the record carrying
+// the last kept record's line past that boundary hangs off it. A stream with no such boundary keeps the
+// handoff opening every record, so the first kept root hangs off it: otherwise a tree target's loader
+// walks a branch that does not include the handoff, or counts a parent the conversion chose.
 func buildSummaryStream(
 	stream Conversation, retained []int, artifact SummaryArtifact,
 ) (Conversation, []int) {
@@ -693,20 +697,33 @@ func buildSummaryStream(
 		}
 		summaryUUID = fmt.Sprintf("ccc-summary-%s-%d", prefix8(artifact.Coverage.SourceRecordsSHA256), suffix)
 	}
+	insert, boundary, spliced := summaryHandoffPlace(stream, retained)
+	summaryParent := ""
+	if boundary >= 0 {
+		summaryParent = strings.TrimSpace(stream.Messages[retained[boundary]].SourceUUID)
+	}
 	summary := Message{
 		Ordinal: -1, Role: "user", Dialogue: artifact.Envelope(), DialogueProjected: true,
-		SourceUUID: summaryUUID,
+		SourceUUID: summaryUUID, SourceParentUUID: summaryParent,
 	}
 	combined := Conversation{
 		Source: stream.Source, Fidelity: stream.Fidelity, Branch: stream.Branch,
 		Messages: make([]Message, 0, len(retained)+1),
 	}
-	combined.Messages = append(combined.Messages, summary)
 	origin := make([]int, 0, len(retained)+1)
-	origin = append(origin, -1)
-	for _, position := range retained {
+	appendSummary := func() {
+		combined.Messages = append(combined.Messages, summary)
+		origin = append(origin, -1)
+	}
+	for index, position := range retained {
+		if index == insert {
+			appendSummary()
+		}
 		message := stream.Messages[position]
-		if len(combined.Messages) == 1 {
+		switch {
+		case spliced && index == insert:
+			message.SourceParentUUID = summaryUUID
+		case insert == 0 && index == 0:
 			parent := strings.TrimSpace(message.SourceParentUUID)
 			if parent == "" {
 				message.SourceParentUUID = summaryUUID
@@ -717,7 +734,42 @@ func buildSummaryStream(
 		combined.Messages = append(combined.Messages, message)
 		origin = append(origin, position)
 	}
+	if insert == len(retained) {
+		appendSummary()
+	}
 	return combined, origin
+}
+
+// summaryHandoffPlace answers where the handoff record sits among the retained positions: immediately
+// after the last compaction boundary a writer emits, or ahead of every record when the retained stream
+// holds none. The record that carries the last kept record's own line through such a boundary is spliced
+// onto the handoff (spliced), because a tree target resumes that record's branch; the splice keeps every
+// on-line ancestor of the leaf where it was, and a boundary off that line is left as a plain file-order
+// predecessor so no kept record changes branch.
+func summaryHandoffPlace(stream Conversation, retained []int) (insert, boundary int, spliced bool) {
+	if len(retained) == 0 {
+		return 0, -1, false
+	}
+	boundary = -1
+	for index, position := range retained {
+		message := stream.Messages[position]
+		if message.IsCompactBoundary && !message.IsSidechain {
+			boundary = index
+		}
+	}
+	if boundary < 0 {
+		return 0, -1, false
+	}
+	line := loweredLine(stream.Messages[:retained[len(retained)-1]+1], stream.Source.Provider)
+	if line.inactive[retained[boundary]] {
+		return boundary + 1, boundary, false
+	}
+	for index := boundary + 1; index < len(retained); index++ {
+		if !line.inactive[retained[index]] {
+			return index, boundary, true
+		}
+	}
+	return len(retained), boundary, false
 }
 
 // closeSummaryStream closes the summary's own document from the source binding's own answers. The pass

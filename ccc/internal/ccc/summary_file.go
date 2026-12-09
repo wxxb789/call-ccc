@@ -16,6 +16,13 @@ type summaryExternal struct {
 	inputFile string
 }
 
+// summaryFileContainerMaxBytes bounds the bytes this reader takes off disk before it knows what the file
+// is. It is not the summary budget: a `ccc-summary/v1` artifact carries one provenance entry per
+// summarized record, so a brief summary of a long session is a small body inside a large container.
+// --summary-max-bytes bounds the body (exactly as generation bounds the rendered body), and this bounds
+// the container so a hostile file cannot exhaust memory.
+const summaryFileContainerMaxBytes = 16 << 20
+
 func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExternal, error) {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "" {
@@ -33,22 +40,16 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 		return summaryExternal{}, fmt.Errorf("%w: %v", ErrSummaryInputInvalid, err)
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, int64(maxBytes)+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(summaryFileContainerMaxBytes)+1))
 	if err != nil {
 		return summaryExternal{}, fmt.Errorf("%w: reading %s: %v", ErrSummaryInputInvalid, trimmed, err)
 	}
-	if len(data) > maxBytes {
-		held := int64(len(data))
-		if info.Mode().IsRegular() && info.Size() > held {
-			held = info.Size()
-		}
-		if info.Mode().IsRegular() {
-			return summaryExternal{}, fmt.Errorf(
-				"%w: %s holds %d byte(s), above --summary-max-bytes %d",
-				ErrSummaryInputInvalid, trimmed, held, maxBytes)
-		}
+	if len(data) > summaryFileContainerMaxBytes {
 		return summaryExternal{}, fmt.Errorf(
-			"%w: %s exceeds --summary-max-bytes %d", ErrSummaryInputInvalid, trimmed, maxBytes)
+			"%w: %s holds %d byte(s), above the %d-byte container a --summary-file read accepts; "+
+				"--summary-max-bytes bounds the summary body, never the artifact's provenance",
+			ErrSummaryInputInvalid, trimmed, summaryFileSize(info, len(data)),
+			summaryFileContainerMaxBytes)
 	}
 	if len(data) == 0 || strings.TrimSpace(string(data)) == "" {
 		return summaryExternal{}, fmt.Errorf(
@@ -59,6 +60,15 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 	}
 	external := summaryExternal{body: string(data), style: SummaryStyleExternal, inputFile: filepath.Base(trimmed)}
 	if !summaryFileClaimsArtifact(trimmed, data) {
+		if len(data) > maxBytes {
+			if info.Mode().IsRegular() {
+				return summaryExternal{}, fmt.Errorf(
+					"%w: %s holds %d byte(s), above --summary-max-bytes %d",
+					ErrSummaryInputInvalid, trimmed, summaryFileSize(info, len(data)), maxBytes)
+			}
+			return summaryExternal{}, fmt.Errorf(
+				"%w: %s exceeds --summary-max-bytes %d", ErrSummaryInputInvalid, trimmed, maxBytes)
+		}
 		return external, nil
 	}
 	var artifact SummaryArtifact
@@ -119,6 +129,14 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 	external.style = artifact.Style
 	external.body = artifact.BodyMarkdown
 	return external, nil
+}
+
+func summaryFileSize(info os.FileInfo, read int) int64 {
+	held := int64(read)
+	if info.Mode().IsRegular() && info.Size() > held {
+		held = info.Size()
+	}
+	return held
 }
 
 func summaryFileClaimsArtifact(path string, data []byte) bool {

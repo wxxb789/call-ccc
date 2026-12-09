@@ -1027,6 +1027,55 @@ func TestSummarySyntheticRecordAvoidsASourceUUIDCollision(t *testing.T) {
 	}
 }
 
+// TestSummaryHandoffSkipsAnOffLineRecordAfterTheBoundary pins the splice target: the handoff follows the
+// last boundary a writer emits, but only the record carrying the last kept record's line hangs off it,
+// so an abandoned-branch record that sits next in the file keeps its own parent.
+func TestSummaryHandoffSkipsAnOffLineRecordAfterTheBoundary(t *testing.T) {
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "before", DialogueProjected: true,
+			SourceUUID: "a1", SourceParentUUID: "u0"},
+		Message{Ordinal: 2, Role: "assistant", IsSystem: true, IsCompactBoundary: true,
+			Content: "compacted so far", SourceUUID: "b2", SourceParentUUID: "a1"},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "abandoned attempt", DialogueProjected: true,
+			SourceUUID: "x3", SourceParentUUID: "a1"},
+		Message{Ordinal: 4, Role: "assistant", Dialogue: "the kept line", DialogueProjected: true,
+			SourceUUID: "a4", SourceParentUUID: "b2"},
+	)
+	retained := []int{0, 1, 2, 3, 4}
+	artifact, _, err := newSummaryArtifact(
+		read, retained, SummaryStyleBrief, SummaryOriginGenerated)
+	if err != nil {
+		t.Fatalf("building the artifact: %v", err)
+	}
+	combined, origin := buildSummaryStream(read, retained, artifact)
+	if len(combined.Messages) != len(retained)+1 {
+		t.Fatalf("the combined stream holds %d message(s)", len(combined.Messages))
+	}
+	summaryIndex := -1
+	for index, message := range combined.Messages {
+		if message.Ordinal < 0 {
+			summaryIndex = index
+		}
+	}
+	if summaryIndex != 4 {
+		t.Fatalf("the handoff sits at %d, want it after the abandoned record at 3", summaryIndex)
+	}
+	summaryUUID := combined.Messages[summaryIndex].SourceUUID
+	if parent := combined.Messages[summaryIndex].SourceParentUUID; parent != "b2" {
+		t.Errorf("the handoff names parent %q, want the boundary record %q", parent, "b2")
+	}
+	if parent := combined.Messages[3].SourceParentUUID; parent != "a1" {
+		t.Errorf("the abandoned record names parent %q, want its own %q", parent, "a1")
+	}
+	if parent := combined.Messages[5].SourceParentUUID; parent != summaryUUID {
+		t.Errorf("the kept line's first record names parent %q, want the handoff %q", parent, summaryUUID)
+	}
+	if origin[3] != 3 || origin[4] != -1 || origin[5] != 4 {
+		t.Errorf("origin = %v, want the handoff between the source positions 3 and 4", origin)
+	}
+}
+
 func TestSummaryNamesNoNotApplicableRegionWithoutASelect(t *testing.T) {
 	read := testConversation(
 		Message{Ordinal: 0, Role: "user", Dialogue: "hello", DialogueProjected: true, SourceUUID: "u0"},

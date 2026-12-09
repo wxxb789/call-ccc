@@ -37,16 +37,23 @@ byte baseline.
 
 - **Route scope:** the same five seam pairs as selection and compaction; the pair is answered before
   dependent-flag grammar, before configuration and before any source read.
-- **Tree linkage:** the summary record is the first written record and the first kept record hangs off
-  it, so a tree loader's active path reaches the handoff. A later retained record whose source parent
-  lies in the replaced prefix is counted as an unresolved source parent rather than re-parented.
+- **Tree linkage:** with no delivered compaction boundary the summary record is the first written
+  record and the first kept record hangs off it; with one, the handoff follows the last delivered
+  boundary and, when that boundary is on the line of the last kept record, the record carrying that
+  line past it hangs off the handoff. A resumed harness rebuilds its context from the last boundary it
+  reads, so either way a tree loader's active path reaches the handoff; a boundary off that line leaves
+  the handoff a plain file-order predecessor rather than moving kept records to another branch. A
+  retained record whose source parent lies in the replaced prefix and that no splice covers is counted
+  as an unresolved source parent rather than re-parented.
 - **Replace closure:** the default retained tail is the last two carried records. When a call and its
   result fall on opposite sides of the retained/replaced boundary, the counterpart is pulled into the
   retained tail (`retained_closure_regions`); `--strict-selection` refuses the split instead.
 - **Regions:** `--summary-regions` names summarized carried ordinals; a named ordinal excluded by
   `--select` is reported in `not_applicable_regions` and never revived.
-- **External files:** the file must be non-empty valid UTF-8 at or below `--summary-max-bytes`; a JSON
-  artifact must name `ccc-summary/v1` and the converted provider/session. The body is emitted under
+- **External files:** the file must be non-empty valid UTF-8 and no larger than the reader's 16 MiB
+  container cap; plain text is additionally at or below `--summary-max-bytes`, and a JSON artifact's
+  decoded body is too, because provenance carries one entry per summarized record. A JSON artifact must
+  name `ccc-summary/v1` and the converted provider/session. The body is emitted under
   `origin=external-file` and the declared style (or `external`).
 - **Bounded output:** excerpts and the whole body snap to UTF-8 rune boundaries; `truncated` is stated
   only when the budget actually cut the generated body.
@@ -61,10 +68,10 @@ byte baseline.
 | Core artifact | `TestSummaryStylesAreDeterministicAndDistinct`, `TestSummaryArtifactSerializesEmptySlicesAsArrays`, `TestSummaryInvalidUTF8IsSanitizedWhileTheDigestHashesSourceBytes` |
 | Dialogue provenance | `TestSummaryRespectsDialogueProvenance` |
 | Bounds & edge sessions | `TestSummaryBoundedUTF8NeverSplitsRunes`, `TestSummarySingleTurn…`, `TestSummaryEmptySessionConvertsWithZeroRecords` |
-| External files | `TestSummaryExternalFileIsValidatedAndStamped`, `TestSummaryExternalFileRefusals` |
+| External files | `TestSummaryExternalFileIsValidatedAndStamped`, `TestSummaryExternalFileRefusals`, `TestSummaryArtifactContainerOutgrowsTheBodyBudget` |
 | Gating | `TestSummaryGate…`, `TestSummaryFlagsAreRefusedOutside…`, `TestTheSeamPairsRefuseABadSummaryRequest…` |
 | Composition | `TestSummaryComposesWithSelectionAndCompaction`, `TestSummaryNamesNotApplicableRegions…` |
-| Multi-route | `TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact`, `TestSummaryReplacePullsAClosureCounterpartOnEverySeamRoute` |
+| Multi-route | `TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact`, `TestSummaryReplacePullsAClosureCounterpartOnEverySeamRoute`, `TestSummaryHandoffFollowsTheLastCompactionBoundary` |
 | Native (not a gate step) | `python3 scripts/codex-selected-native-check.py --summary brief --summary-mode replace` |
 | Full gate | `env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...`, `env -u GOROOT python scripts/gate.py` |
 
