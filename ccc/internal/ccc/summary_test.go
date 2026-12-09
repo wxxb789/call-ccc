@@ -386,6 +386,68 @@ func TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix(t *testing.T) {
 	}
 }
 
+func TestSummaryEmptyDetailNamesWhatKeptTheNamedRegion(t *testing.T) {
+	read := summaryTestConversation()
+	options := summaryOptions(SummaryStyleBrief)
+	options.SummaryMode = new(SummaryModeReplace)
+	options.SummaryRegions = new("4")
+	run, err := runSummary(read, read, nil, "", options)
+	if err != nil {
+		t.Fatalf("summarizing: %v", err)
+	}
+	if len(run.report.SummarizedRegions) != 0 || run.report.Totals.RecordsSummarized != 0 {
+		t.Errorf("a named region inside the retained tail was summarized: %+v", run.report)
+	}
+	if !strings.Contains(run.report.Detail, "stayed verbatim") {
+		t.Errorf("detail = %q, want the retained set named", run.report.Detail)
+	}
+	if strings.Contains(run.report.Detail, "no carried record lies") {
+		t.Errorf("detail = %q, but the named region is carried and retained", run.report.Detail)
+	}
+}
+
+func TestSummaryOmitsARecordTheTargetCannotCarry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "carries-nothing.jsonl")
+	if err := os.WriteFile(path, []byte("probe\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := Conversation{
+		Source: SourceIdentity{Provider: "claude", SessionID: "carries-nothing", Cwd: "/work/example",
+			SourcePath: path},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Content: "hello"},
+			{Ordinal: 1, Role: "system"},
+			{Ordinal: 2, Role: "assistant", Content: "hi"},
+		},
+	}
+	style := SummaryStyleBrief
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "carries-nothing"}, Target: TargetCodex,
+		Config: fixtureConfig(t), Reader: &summaryFakeReader{conversation: read},
+		TargetHome: t.TempDir(), TargetBinary: missingTargetBinary, Verify: VerifyNone,
+		Summary: &style,
+	})
+	if err != nil {
+		t.Fatalf("converting a session that holds a record carrying nothing: %v", err)
+	}
+	if result.Verification.Structure.State != VerificationStateVerified {
+		t.Errorf("structure = %+v", result.Verification.Structure)
+	}
+	if result.Conversion.Summary == nil || result.Conversion.Summary.Totals.RecordsSummarized != 2 {
+		t.Errorf("summary totals = %+v", result.Conversion.Summary)
+	}
+	marked := ""
+	for _, row := range result.Conversion.Dispositions {
+		if row.Position == 1 {
+			marked = row.Summary
+		}
+	}
+	if marked != SummaryDispositionOmitted {
+		t.Errorf("the record that carries nothing is marked %q, want %q", marked, SummaryDispositionOmitted)
+	}
+}
+
 func TestSummarizeSourceSelectsAClosedSubset(t *testing.T) {
 	read := summaryTestConversation()
 	reader := &summaryFakeReader{conversation: read}
@@ -447,6 +509,34 @@ type summaryFakeReader struct {
 func (r *summaryFakeReader) Read(context.Context, Ref) (Conversation, error) {
 	r.calls++
 	return r.conversation, r.err
+}
+
+func TestSummaryNamesAnEmptySpanWithoutClaimingTheReadWasEmpty(t *testing.T) {
+	read := summaryTestConversation()
+	read.Messages[0] = Message{Ordinal: 0, Role: "system"}
+	spec := "0"
+	artifact, err := SummarizeSource(context.Background(), SummarizeOptions{
+		Ref:    Ref{Provider: "claude", ID: "summary-session"},
+		Reader: &summaryFakeReader{conversation: read},
+		Style:  SummaryStyleBrief, Selection: &spec,
+	})
+	if err != nil {
+		t.Fatalf("summarizing an empty selection: %v", err)
+	}
+	if artifact.Coverage.RecordCount != 0 || artifact.Source.OrdinalSpace.Records == 0 {
+		t.Fatalf("artifact coverage = %+v, want an empty span over a non-empty read",
+			artifact.Coverage)
+	}
+	if !strings.Contains(artifact.BodyMarkdown, "empty span") {
+		t.Errorf("body = %q, want the empty span named", artifact.BodyMarkdown)
+	}
+	if strings.Contains(artifact.BodyMarkdown, "the read returned no records") {
+		t.Errorf("body = %q, but the read holds records", artifact.BodyMarkdown)
+	}
+	omitted := strings.Join(artifact.Sections.Omissions, "\n")
+	if !strings.Contains(omitted, "empty_span:") {
+		t.Errorf("omissions = %q, want the empty span disclosed", omitted)
+	}
 }
 
 func TestSummaryEmptySessionConvertsWithZeroRecords(t *testing.T) {

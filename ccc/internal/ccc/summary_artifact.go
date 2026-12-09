@@ -329,9 +329,16 @@ func buildSummarySpan(stream Conversation, positions []int) (summarySpan, error)
 	span.coverage.RecordCount = len(positions)
 	span.coverage.SummarizedRegions = spellOrdinalRuns(ordinals)
 	if len(positions) == 0 {
-		span.omissions = append(span.omissions,
-			"empty_session: the read returned no records, so there is no recorded dialogue, tool call, "+
-				"tool result or compaction boundary to summarize")
+		if len(stream.Messages) == 0 {
+			span.omissions = append(span.omissions,
+				"empty_session: the read returned no records, so there is no recorded dialogue, tool call, "+
+					"tool result or compaction boundary to summarize")
+		} else {
+			span.omissions = append(span.omissions,
+				"empty_span: no record of the read is in the summarized span (the named regions or the "+
+					"selection left every record out, or the records it named carry nothing a target can "+
+					"hold), so there is no dialogue, tool call, tool result or compaction boundary in it")
+		}
 	}
 	if unresolvedOutputs > 0 {
 		span.omissions = append(span.omissions, fmt.Sprintf(

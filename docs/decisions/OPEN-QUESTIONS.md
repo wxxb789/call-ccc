@@ -4013,8 +4013,10 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   pulls any counterpart that would otherwise split.
 - **Reversal:** compute the replaced set from the tail alone and treat `--summary-regions` as an
   excerpt filter; the report's retained regions would then include only the tail.
-- **Settled by:** `TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix` and
-  `TestSummaryNamesNotApplicableRegionsWithoutRevivingThem`.
+- **Settled by:** `TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix`,
+  `TestSummaryNamesNotApplicableRegionsWithoutRevivingThem` and
+  `TestSummaryEmptyDetailNamesWhatKeptTheNamedRegion` (the report names the retained set rather than
+  claiming no carried record lies in the named regions).
 
 ## Q-0011-03 — A JSON artifact can be larger than its body budget
 

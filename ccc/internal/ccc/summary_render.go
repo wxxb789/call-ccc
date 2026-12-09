@@ -64,7 +64,11 @@ func renderSummaryHeader(out *strings.Builder, artifact SummaryArtifact, style s
 	fmt.Fprintf(out, "- ordinals: %s\n", ordinals)
 	fmt.Fprintf(out, "- source_records_sha256: %s\n", coverage.SourceRecordsSHA256)
 	if coverage.RecordCount == 0 {
-		fmt.Fprintf(out, "- empty session: the read returned no records\n")
+		if artifact.Source.OrdinalSpace.Records == 0 {
+			fmt.Fprintf(out, "- empty session: the read returned no records\n")
+		} else {
+			fmt.Fprintf(out, "- empty span: no record of the read is in this summary\n")
+		}
 	}
 	out.WriteString("\n")
 }

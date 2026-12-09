@@ -601,8 +601,6 @@ def main(argv: list[str] | None = None) -> int:
                 "--style", args.summary, "--json", "--select", selection,
                 "--summary-max-bytes", str(SUMMARY_MAX_BYTES),
             ]
-            if args.summary_regions:
-                summarize_args += ["--summary-regions", args.summary_regions]
             summarize = run(summarize_args, cwd=repo, env={
                 "CLAUDE_PROJECTS_DIR": str(source_root),
                 "AGENTSVIEW_DATA_DIR": str(scratch / "data"),

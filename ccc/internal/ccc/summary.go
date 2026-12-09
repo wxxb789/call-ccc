@@ -252,6 +252,10 @@ func runSummary(
 		}
 	}
 	strict := opts.StrictSelection != nil && *opts.StrictSelection
+	positions, err = summaryDeliverablePositions(binding, handles, positions)
+	if err != nil {
+		return nil, err
+	}
 	summarized, retained, closurePulled, err := summaryRegions(
 		stream, binding, handles, positions, settings, strict)
 	if err != nil {
@@ -395,6 +399,37 @@ func summaryDispositionRows(
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// The seam's own delivery rule bounds what the carried set is: a record with nothing to hold is omitted
+// (recordCarriesNothing) rather than lowered as an empty container, so a summary that planned one in
+// would refuse a conversion the unsummarized run never asked the writer to make.
+func summaryDeliverablePositions(
+	binding boundSource, handles []recordHandle, positions []int,
+) ([]int, error) {
+	delivered := make([]int, 0, len(positions))
+	for _, position := range positions {
+		bound, held := binding.record(handles[position])
+		if !held {
+			return nil, errBindingGap
+		}
+		linkedResult := false
+		for _, result := range bound.results {
+			facts, held := binding.result(result)
+			if !held {
+				return nil, errBindingGap
+			}
+			if facts.Linked {
+				linkedResult = true
+				break
+			}
+		}
+		if recordCarriesNothing(bound.message, linkedResult) {
+			continue
+		}
+		delivered = append(delivered, position)
+	}
+	return delivered, nil
 }
 
 func checkSummaryRegions(regions []selectionRegion, space OrdinalSpace, spelled string) error {
@@ -725,19 +760,41 @@ func summaryReport(
 			" was carried verbatim; it is not a deterministic extraction of the source"
 	}
 	if len(summarized) == 0 && report.Detail == "" {
-		if artifact.Coverage.RecordCount == 0 {
-			if len(ordinals) == 0 {
-				report.Detail = "the read returned no records; the summary record states that emptiness"
-			} else if !settings.regionsSet {
-				report.Detail = "no carried record was eligible outside the retained tail; the summary " +
-					"record states the empty span"
-			} else {
-				report.Detail = "no carried record lies in the named --summary-regions; the summary " +
-					"record states the empty span"
-			}
-		}
+		report.Detail = summaryEmptyDetail(settings, retained, ordinals)
 	}
 	return report
+}
+
+// summaryEmptyDetail names why a run summarized nothing: the read, the seam's delivery rule, the named
+// regions and the retained set answer different questions, and naming the wrong one misreports the audit.
+func summaryEmptyDetail(
+	settings summarySettings, retained, ordinals []int,
+) string {
+	switch {
+	case len(ordinals) == 0:
+		return "the read returned no records; the summary record states that emptiness"
+	case len(retained) == 0:
+		return "every record the read surfaced was excluded before the summary (by --select, or because " +
+			"it carries nothing the target can hold); the summary record states the empty span"
+	case settings.regionsSet && summaryKeptANamedRegion(settings.regions, retained, ordinals):
+		return "every carried record the named --summary-regions cover stayed verbatim in the retained " +
+			"set; the summary record states the empty span"
+	case settings.regionsSet:
+		return "no carried record lies in the named --summary-regions; the summary record states the " +
+			"empty span"
+	default:
+		return "no carried record was eligible outside the retained tail; the summary record states " +
+			"the empty span"
+	}
+}
+
+func summaryKeptANamedRegion(regions []selectionRegion, retained, ordinals []int) bool {
+	for _, position := range retained {
+		if regionsName(regions, ordinals[position]) {
+			return true
+		}
+	}
+	return false
 }
 
 func sourceOrdinals(ordinals []int, positions []int) []int {

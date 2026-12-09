@@ -8,6 +8,12 @@ All commands ran in the repository's `ccc/` module with `-tags fts5`. The fixtur
 `claude:d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58` (the evidence-rich 0010 fixture: multi-turn dialogue,
 a tool call/result, a source compaction boundary and multi-byte UTF-8).
 
+The source reads addressed the committed fixture trees through `CLAUDE_PROJECTS_DIR` and
+`CODEX_SESSIONS_DIR` (`ccc/internal/ccc/testdata/fixtures/{claude,codex}`) with `AGENTSVIEW_DATA_DIR`
+at a scratch directory. Target installs went to a scratch directory (`$TARGET_HOME` below), never a
+real harness home; `$MISSING_BINARY` is a path that does not exist, so a run with `--verify none`
+reports the harness as absent instead of probing a host installation.
+
 ## 1. Standalone `ccc summarize`
 
 ```text
@@ -80,7 +86,9 @@ $ ccc summarize claude:d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58 --style evidence --s
 
 ```text
 $ ccc continue claude:d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58 --to codex \
-    --summary evidence --summary-mode replace --verify none --json | jq '{summary, structure: .verification.structure.selection}'
+    --summary evidence --summary-mode replace --verify none --json \
+    --target-home "$TARGET_HOME" --target-binary "$MISSING_BINARY" \
+  | jq '{summary: .conversion.summary, structure: .verification.structure.selection}'
 {
   "summary": {
     "schema": "ccc-summary/v1",
@@ -137,18 +145,20 @@ exit `1`, zero files under the target home), as `TestSummaryContinueStrictRefuse
 
 Installed-artifact byte counts on the same source, `--verify none`:
 
-| Route | Baseline bytes | Prepend bytes | Replace bytes | Prepend summary bytes | Replace summary bytes |
+| Route | Baseline bytes | Prepend bytes | Replace bytes | Prepend `summary_bytes` | Replace `summary_bytes` |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | claude → codex | 5367 | 7691 | 3657 | 912 | 1018 |
 | claude → pi | 5072 | 6156 | 1962 | 912 | 1018 |
 | claude → omp | 5328 | 6412 | 2218 | 912 | 1018 |
-| claude → opencode | store-backed | store-backed | store-backed | 908 | 1014 |
+| claude → opencode | store-backed | store-backed | store-backed | 912 | 1018 |
 | codex → claude | 5370 | 6609 | 2085 | 880 | 923 |
 
 The OpenCode rows were measured against the real `opencode` importer (`--target-binary opencode`,
 isolated `XDG_DATA_HOME`); the other four are file artifacts. All five were structurally verified
-(`verification.structure.state: verified`), and the same source/options produce the same summary
-digests across the four Claude targets:
+(`verification.structure.state: verified`). The last two columns are the run's own
+`conversion.summary.summary_bytes` — the emitted summary record's length, computed from the source
+records and the options, so it does not depend on the target. The same source/options produce the same
+summary digests across the four Claude targets:
 
 ```text
 codex    89124af7838478be9554c6482809fd10d1deb0bdda18af98bb12baaae1f5c042 be67037f489c2f437cbe4366f50e3e43d2359f3fe40f4a1f7b20e4b3773708a5
@@ -167,12 +177,17 @@ for committed fixtures.
 $ ccc summarize claude:d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58 --style brief --select 0- \
     --json --summary-max-bytes 65536 --output artifact.json
 $ ccc continue claude:d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58 --to codex \
-    --summary-file artifact.json --summary-max-bytes 65536 --verify none --json | jq ...
+    --summary-file artifact.json --summary-max-bytes 65536 --verify none --json \
+    --target-home "$TARGET_HOME" --target-binary "$MISSING_BINARY" \
+  | jq '{origin: .conversion.summary.origin, style: .conversion.summary.style,
+         input_file: .conversion.summary.input_file, detail: .conversion.summary.detail,
+         source_records_sha256: .conversion.summary.source_records_sha256,
+         structure: .verification.structure.selection}'
 {
   "origin": "external-file",
   "style": "brief",
-  "input_file": "artifact-native.json",
-  "detail": "an external summary supplied as artifact-native.json was carried verbatim; it is not a deterministic extraction of the source",
+  "input_file": "artifact.json",
+  "detail": "an external summary supplied as artifact.json was carried verbatim; it is not a deterministic extraction of the source",
   "source_records_sha256": "89124af7838478be9554c6482809fd10d1deb0bdda18af98bb12baaae1f5c042",
   "structure": {"records": 9, "planned_emit": 9, "planned_omit": 0, "emitted": 9, "omitted": 0}
 }
@@ -215,19 +230,20 @@ reading are covered in the gate by `scripts/tests/test_codex_selected_native_che
 
 ```text
 $ (cd ccc && env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...)
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	95.261s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	51.939s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	105.608s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	58.974s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.106s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.999s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.877s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.906s
 
 $ env -u GOROOT python scripts/gate.py
-GATE: PASS (partial: portability did not run — the host cache was not a clean checkout of the pin)
+GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
 The gate's required steps were `parity PASS`, `oraclelock PASS`, `citations PASS` (325 rows across 17
-manifests) and `selftest PASS`; `gofmt`, `build`, `vet`, `test` and `secrets` passed, and `portability`
-was disclosed as its own optional step. `git ls-files --eol` reports no `i/crlf` entry.
+manifests) and `selftest PASS` (623 tests); `gofmt` (3694 files), `build`, `vet`, `test` and `secrets`
+passed, and `portability` was disclosed as its own optional step (the host cache is not a clean checkout
+of the pin). `git ls-files --eol` reports no `i/crlf` entry.
