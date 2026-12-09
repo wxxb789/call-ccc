@@ -5,7 +5,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const SummarySchema = "ccc-summary/v1"
@@ -498,10 +501,52 @@ func emptyRefs(refs []SummaryRecordRef) []SummaryRecordRef {
 }
 
 func summaryToken(value string) string {
-	return strings.Map(func(r rune) rune {
-		if r <= ' ' || r == ']' || r == '[' || r == '=' {
-			return '_'
+	valid := summaryValidText(value)
+	var out strings.Builder
+	out.Grow(len(valid))
+	for i := 0; i < len(valid); {
+		r, size := utf8.DecodeRuneInString(valid[i:])
+		if r <= ' ' || r == 0x7f || r == '[' || r == ']' || r == '=' || r == '%' || r == ':' ||
+			unicode.IsSpace(r) || unicode.IsControl(r) {
+			for j := i; j < i+size; j++ {
+				fmt.Fprintf(&out, "%%%02X", valid[j])
+			}
+		} else {
+			out.WriteString(valid[i : i+size])
 		}
-		return r
-	}, summaryValidText(value))
+		i += size
+	}
+	return out.String()
+}
+
+func decodeSummaryToken(token string) (string, bool) {
+	var out []byte
+	for i := 0; i < len(token); {
+		if token[i] != '%' {
+			r, size := utf8.DecodeRuneInString(token[i:])
+			if r == utf8.RuneError && size == 1 {
+				return "", false
+			}
+			if r <= ' ' || r == 0x7f || r == '[' || r == ']' || r == '=' || r == ':' ||
+				unicode.IsSpace(r) || unicode.IsControl(r) {
+				return "", false
+			}
+			out = append(out, token[i:i+size]...)
+			i += size
+			continue
+		}
+		if i+2 >= len(token) {
+			return "", false
+		}
+		value, err := strconv.ParseUint(token[i+1:i+3], 16, 8)
+		if err != nil {
+			return "", false
+		}
+		out = append(out, byte(value))
+		i += 3
+	}
+	if !utf8.Valid(out) {
+		return "", false
+	}
+	return string(out), true
 }

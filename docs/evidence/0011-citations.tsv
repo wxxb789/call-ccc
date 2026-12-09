@@ -25,6 +25,7 @@ D1-artifact-plain-text	TestSummaryExternalPlainTextMayStartWithABrace	./internal
 D1-artifact-size	TestSummaryOversizedFileNamesItsOwnSize	./internal/ccc	external input
 D1-artifact-container	TestSummaryArtifactContainerOutgrowsTheBodyBudget	./internal/ccc	external input
 D1-markdown-envelope-roundtrip	TestSummaryMarkdownEnvelopeRoundTripsAtMaxBudgetWithoutDoubleWrapping	./internal/ccc	external input
+D1-markdown-envelope-source-token	TestSummaryMarkdownEnvelopeSourceTokenIsLosslessAndReversible	./internal/ccc	external input
 D2-markdown-envelope-cli	TestSummarizeMarkdownAtMaxBudgetRoundTripsThroughContinueSummaryFile	./cmd/ccc	external input
 D1-span-counts	TestSummarySpanCountsOnlyItsOwnUnpairedFacts	./internal/ccc	artifact contract
 D1-delivery	TestSummaryLeavesOutBookkeepingRowsWithNoEvidence	./internal/ccc	artifact contract

@@ -130,8 +130,8 @@ func TestSummaryKeepsRawSourceIdentityAndSpellsItInTheEnvelope(t *testing.T) {
 	}
 	envelope := artifact.Envelope()
 	firstLine, _, _ := strings.Cut(envelope, "\n")
-	if !strings.Contains(firstLine, "source=claude:weird_id_x_1_") {
-		t.Errorf("envelope = %q, want the source token escaped", firstLine)
+	if !strings.Contains(firstLine, "source=claude:weird%20id%3Dx%5B1%5D") {
+		t.Errorf("envelope = %q, want the source token percent-encoded losslessly", firstLine)
 	}
 	encoded, err := json.Marshal(artifact)
 	if err != nil {
@@ -358,6 +358,31 @@ func TestSummaryMarkdownEnvelopeRoundTripsAtMaxBudgetWithoutDoubleWrapping(t *te
 			content: strings.Replace(exported, "style=evidence", "style=verbose", 1),
 			want:    "style",
 		},
+		{
+			name:    "empty-summary-sha256",
+			content: strings.Replace(exported, "summary_sha256="+prefix8(artifact.BodySHA256), "summary_sha256=", 1),
+			want:    "malformed header field",
+		},
+		{
+			name:    "missing-closing-bracket",
+			content: strings.Replace(exported, "]\n", "\n", 1),
+			want:    "missing ']'",
+		},
+		{
+			name:    "missing-closing-marker",
+			content: strings.TrimSuffix(exported, "\n[/ccc:summary]\n"),
+			want:    "closing [/ccc:summary]",
+		},
+		{
+			name:    "bare-header-token",
+			content: strings.Replace(exported, "origin=generated", "origin", 1),
+			want:    "malformed header field",
+		},
+		{
+			name:    "single-line-header-claim",
+			content: "[ccc:summary schema=ccc-summary/v1]\n",
+			want:    "closing [/ccc:summary]",
+		},
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
@@ -371,6 +396,77 @@ func TestSummaryMarkdownEnvelopeRoundTripsAtMaxBudgetWithoutDoubleWrapping(t *te
 			})
 			if !errors.Is(err, ErrSummaryInputInvalid) || !strings.Contains(err.Error(), item.want) {
 				t.Errorf("%s error = %v, want ErrSummaryInputInvalid naming %q", item.name, err, item.want)
+			}
+		})
+	}
+}
+
+func TestSummaryMarkdownEnvelopeSourceTokenIsLosslessAndReversible(t *testing.T) {
+	directory := t.TempDir()
+
+	t.Run("space-vs-underscore-does-not-collide", func(t *testing.T) {
+		sourceRead := summaryTestConversation()
+		sourceRead.Source.SessionID = "topic one"
+		artifact, _, err := newSummaryArtifact(sourceRead, []int{0}, SummaryStyleBrief, SummaryOriginGenerated)
+		if err != nil {
+			t.Fatalf("building artifact: %v", err)
+		}
+		artifact.BodyMarkdown = "handoff body\n"
+		artifact.BodyBytes = len(artifact.BodyMarkdown)
+		artifact.BodySHA256 = fullSHA256(artifact.BodyMarkdown)
+
+		path := filepath.Join(directory, "topic-one.md")
+		if err := os.WriteFile(path, []byte(artifact.Envelope()+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		targetRead := summaryTestConversation()
+		targetRead.Source.SessionID = "topic_one"
+		_, err = loadSummaryFile(path, summaryDefaultMaxBytes, targetRead)
+		if !errors.Is(err, ErrSummaryInputInvalid) {
+			t.Fatalf("importing 'topic one' summary into 'topic_one' error = %v, want ErrSummaryInputInvalid", err)
+		}
+		if !strings.Contains(err.Error(), "describes claude:topic one") {
+			t.Errorf("error = %v, want decoded source identity named", err)
+		}
+	})
+
+	roundTripIDs := []struct {
+		name      string
+		sessionID string
+	}{
+		{name: "trailing-space", sessionID: "session-42 "},
+		{name: "leading-space", sessionID: " session-42"},
+		{name: "nbsp", sessionID: "session\u00a042"},
+		{name: "specials-and-percent", sessionID: "a:b=c[1]%20 d"},
+		{name: "normal-ascii", sessionID: "abc-123_def.45/6"},
+	}
+	for _, tc := range roundTripIDs {
+		t.Run("roundtrip-"+tc.name, func(t *testing.T) {
+			read := summaryTestConversation()
+			read.Source.SessionID = tc.sessionID
+			artifact, _, err := newSummaryArtifact(read, []int{0}, SummaryStyleBrief, SummaryOriginGenerated)
+			if err != nil {
+				t.Fatalf("building artifact: %v", err)
+			}
+			artifact.BodyMarkdown = "round-trip body\n"
+			artifact.BodyBytes = len(artifact.BodyMarkdown)
+			artifact.BodySHA256 = fullSHA256(artifact.BodyMarkdown)
+
+			envelope := artifact.Envelope() + "\n"
+			if tc.name == "normal-ascii" && !strings.Contains(envelope, "source=claude:abc-123_def.45/6 ") {
+				t.Errorf("normal ASCII ID was unexpectedly escaped in %q", envelope)
+			}
+			path := filepath.Join(directory, tc.name+".md")
+			if err := os.WriteFile(path, []byte(envelope), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := loadSummaryFile(path, summaryDefaultMaxBytes, read)
+			if err != nil {
+				t.Fatalf("round-tripping %q through loadSummaryFile: %v", tc.sessionID, err)
+			}
+			if loaded.body != artifact.BodyMarkdown || loaded.style != SummaryStyleBrief {
+				t.Errorf("loaded = (%q, %q), want (%q, %q)", loaded.body, loaded.style, artifact.BodyMarkdown, SummaryStyleBrief)
 			}
 		})
 	}

@@ -187,28 +187,44 @@ func parseSummaryMarkdownEnvelope(
 	if !strings.HasPrefix(trimmed, "[ccc:summary ") {
 		return summaryExternal{}, false, nil
 	}
+	// Once the file opens with the reserved `[ccc:summary ` prefix, fail closed rather than
+	// silently re-wrapping a broken envelope as plain text.
 	firstNewline := strings.IndexByte(trimmed, '\n')
 	if firstNewline < 0 {
-		return summaryExternal{}, false, nil
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s claims a summary envelope with no body or closing [/ccc:summary] marker",
+			ErrSummaryInputInvalid, path)
 	}
 	header := strings.TrimSuffix(trimmed[:firstNewline], "\r")
 	if !strings.HasSuffix(header, "]") {
-		return summaryExternal{}, false, nil
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s claims a summary envelope whose opening header is missing ']'",
+			ErrSummaryInputInvalid, path)
 	}
 	rest := trimmed[firstNewline+1:]
 	const closing = "\n[/ccc:summary]"
 	if !strings.HasSuffix(rest, closing) {
-		return summaryExternal{}, false, nil
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s claims a summary envelope without a closing [/ccc:summary] marker",
+			ErrSummaryInputInvalid, path)
 	}
 	body := rest[:len(rest)-len(closing)]
 	if strings.HasSuffix(trimmed[:firstNewline], "\r") {
 		body = strings.TrimSuffix(body, "\r")
 	}
 	fields := map[string]string{}
-	for _, token := range strings.Fields(header[len("[ccc:summary ") : len(header)-1]) {
+	headerBody := header[len("[ccc:summary ") : len(header)-1]
+	for _, token := range strings.Split(headerBody, " ") {
+		if token == "" {
+			return summaryExternal{}, true, fmt.Errorf(
+				"%w: %s holds a summary envelope with malformed header spacing",
+				ErrSummaryInputInvalid, path)
+		}
 		key, value, ok := strings.Cut(token, "=")
 		if !ok || key == "" || value == "" {
-			return summaryExternal{}, false, nil
+			return summaryExternal{}, true, fmt.Errorf(
+				"%w: %s holds a summary envelope with malformed header field %q",
+				ErrSummaryInputInvalid, path, token)
 		}
 		if _, duplicate := fields[key]; duplicate {
 			return summaryExternal{}, true, fmt.Errorf(
@@ -267,14 +283,26 @@ func parseSummaryMarkdownEnvelope(
 }
 
 func summaryEnvelopeSourceMatches(path, source string, read Conversation) error {
-	provider, session, ok := strings.Cut(source, ":")
-	if !ok || provider == "" || session == "" {
+	rawProvider, rawSession, ok := strings.Cut(source, ":")
+	if !ok || rawProvider == "" || rawSession == "" {
 		return fmt.Errorf(
 			"%w: %s holds a %s envelope that names no source provider or session",
 			ErrSummaryInputInvalid, path, SummarySchema)
 	}
-	wantProvider := summaryToken(strings.TrimSpace(read.Source.Provider))
-	wantSession := summaryToken(strings.TrimSpace(read.Source.SessionID))
+	provider, ok := decodeSummaryToken(rawProvider)
+	if !ok || provider == "" {
+		return fmt.Errorf(
+			"%w: %s holds a %s envelope with malformed source provider token %q",
+			ErrSummaryInputInvalid, path, SummarySchema, rawProvider)
+	}
+	session, ok := decodeSummaryToken(rawSession)
+	if !ok || session == "" {
+		return fmt.Errorf(
+			"%w: %s holds a %s envelope with malformed source session token %q",
+			ErrSummaryInputInvalid, path, SummarySchema, rawSession)
+	}
+	wantProvider := summaryValidText(read.Source.Provider)
+	wantSession := summaryValidText(read.Source.SessionID)
 	if !strings.EqualFold(provider, wantProvider) || session != wantSession {
 		return fmt.Errorf(
 			"%w: the summary envelope describes %s:%s, and this run converts %s:%s",
