@@ -44,6 +44,8 @@ internal/ccc/       continuation core: conversation document, readers, archive a
                     continue_report.go, source_boundary.go),
                     the selected lowerings (codex_selection.go, pi_selection.go,
                     omp_selection.go, opencode_selection.go, claude_selection.go),
+                    selective compaction (compaction.go, compaction_transform.go,
+                    compaction_selection.go, compaction_rebind.go),
                     and the shared writer, tree-lowering, and install/verify/probe machinery
                     (writer_shared.go, source_tree.go, route_shared.go)
 internal/ccc/parity the canonical dump and the oracle a pristine checkout runs too
@@ -74,7 +76,8 @@ docs/evidence/      one evidence record per increment: real commands, exit codes
 docs/upstream.md    the carried AgentsView pin, its declared deviations and the update procedure
 docs/decisions/     append-only record of decisions taken and defaults chosen
 scripts/            harness entry points (gate, knobs, carry importer, parity, comparison,
-                    codex-native-check, codex-selected-native-check (0009d's selected arm),
+                    codex-native-check, codex-selected-native-check (0009d's selected arm, and 0010's
+                    --compaction arms),
                     claude-native-check (whose --selection arm is 0021's), pi-native-check
                     (whose --selection arm is 0018's),
                     omp-native-check (whose --selection arm is 0019's), opencode-native-check

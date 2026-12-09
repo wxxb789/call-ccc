@@ -2,6 +2,7 @@ package main
 
 import (
 	"path"
+	"strings"
 
 	"go.kenn.io/agentsview/internal/testjsonl"
 )
@@ -14,6 +15,13 @@ const (
 	claudeToolingSessionID = "b6d93f07-2f5c-4a11-8e0d-3c7a91d4b2ef"
 	claudeToolingProject   = "-home-user-code-tooling"
 	claudeToolingCwd       = "/home/user/code/tooling"
+
+	// The compaction fixture carries the shapes goal 0010 acts on: a large tool result, a large tool
+	// argument object, multi-byte dialogue that needs normalization, and a source compaction boundary
+	// between the history and the follow-up turn.
+	claudeCompactionSessionID = "d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58"
+	claudeCompactionProject   = "-home-user-code-compaction"
+	claudeCompactionCwd       = "/home/user/code/compaction"
 
 	claudeGrowthUserUUID      = "bbbbbbbb-0000-4000-8000-000000000011"
 	claudeGrowthAssistantUUID = "bbbbbbbb-0000-4000-8000-000000000012"
@@ -28,7 +36,13 @@ const (
 	codexPatchRollout   = "rollout-2026-05-06T10-30-00-" + codexPatchSessionID
 	codexPatchCwd       = "/home/user/code/patchwork"
 	codexPatchCallID    = "call_02Example000000000000000000"
-	codexPatchBody      = "*** Begin Patch\n" +
+
+	// The Codex source-direction compaction fixture: the source of the codex → claude half of D4.
+	codexCompactionSessionID = "7e4d0a92-3c58-4f17-9b64-1d2ea8c05b3f"
+	codexCompactionRollout   = "rollout-2026-05-08T08-45-00-" + codexCompactionSessionID
+	codexCompactionCwd       = "/home/user/code/compaction"
+	codexCompactionCallID    = "call_03Compaction00000000000000"
+	codexPatchBody           = "*** Begin Patch\n" +
 		"*** Update File: internal/retry/config.go\n" +
 		"*** Update File: internal/retry/policy.go\n" +
 		"*** End Patch"
@@ -190,6 +204,117 @@ func claudeGrowthTurn() string {
 			claudeGrowthUserUUID,
 		)
 	return builder.String()
+}
+
+func claudeCompactionSession() string {
+	readCall := []map[string]any{{
+		"type": "tool_use",
+		"id":   "toolu_01Compaction00000000000001",
+		"name": "Read",
+		"input": map[string]any{
+			"file_path": path.Join(claudeCompactionCwd, "internal/retry/policy.go"),
+			"limit":     400,
+			"offset":    0,
+			"notes": strings.Repeat(
+				"read the policy and the budget before answering. ", 6),
+		},
+	}}
+	builder := testjsonl.NewSessionBuilder().
+		AddClaudeUserWithSessionID(
+			"2026-05-07T10:00:00.000Z",
+			"Summarize the retry policy for the 重试预算 🚀, then read internal/retry/policy.go.",
+			claudeCompactionSessionID,
+			claudeCompactionCwd,
+		).
+		AddClaudeAssistantWithUUID(
+			"2026-05-07T10:00:03.000Z",
+			"I will read the policy and the budget first.",
+			"cccccccc-0000-4000-8000-000000000001",
+			"",
+		).
+		AddRaw(claudeToolUse(readCall, "2026-05-07T10:00:05.000Z", "cccccccc-0000-4000-8000-000000000002")).
+		AddRaw(claudeCompactionToolResult(
+			"toolu_01Compaction00000000000001",
+			claudeCompactionOutput(),
+			"2026-05-07T10:00:05.500Z",
+			"cccccccc-0000-4000-8000-000000000003",
+			"cccccccc-0000-4000-8000-000000000002",
+		)).
+		AddClaudeAssistantWithUUID(
+			"2026-05-07T10:00:09.000Z",
+			claudeCompactionAnswer(),
+			"cccccccc-0000-4000-8000-000000000004",
+			"cccccccc-0000-4000-8000-000000000003",
+		).
+		AddClaudeMetaUser(
+			"2026-05-07T10:05:00.000Z",
+			"Summary: the retry policy allows four attempts and holds a 120-second budget per session.",
+			false,
+			true,
+		).
+		AddClaudeUserWithSessionID(
+			"2026-05-07T10:06:00.000Z",
+			"Now name the file that holds the attempt limit.",
+			claudeCompactionSessionID,
+			claudeCompactionCwd,
+		).
+		AddClaudeAssistantWithUUID(
+			"2026-05-07T10:06:04.000Z",
+			"internal/retry/policy.go.",
+			"cccccccc-0000-4000-8000-000000000006",
+			"",
+		)
+	return builder.String()
+}
+
+func claudeCompactionToolResult(toolUseID, content, timestamp, uuid, parentUUID string) string {
+	return marshal(map[string]any{
+		"type":       "user",
+		"timestamp":  timestamp,
+		"uuid":       uuid,
+		"parentUuid": parentUUID,
+		"message": map[string]any{
+			"content": []map[string]any{{
+				"type":        "tool_result",
+				"tool_use_id": toolUseID,
+				"content":     content,
+				"is_error":    true,
+			}},
+		},
+	})
+}
+
+// claudeCompactionOutput is a tool result large enough for light's 1024-byte bound, with multi-byte text,
+// trailing whitespace and a run of identical lines for normalization to fold.
+func claudeCompactionOutput() string {
+	lines := []string{
+		"package retry",
+		"",
+		"const MaxAttempts = 4",
+		"const MaxBackoffSeconds = 30",
+		"",
+	}
+	for index := 0; index < 20; index++ {
+		lines = append(lines, "// 第 N 次尝试：指数退避，上限 30 秒。   ")
+	}
+	for index := 0; index < 4; index++ {
+		lines = append(lines, "attempt limit reached; backing off exponentially   ")
+	}
+	lines = append(lines,
+		"",
+		"// 🚀 retry budget: 120 seconds per session",
+		"const SessionBudgetSeconds = 120",
+		"",
+	)
+	return strings.Join(lines, "\n")
+}
+
+// claudeCompactionAnswer is dense's dialogue case: over 256 bytes, under light's default bound, and
+// carrying trailing whitespace and a blank-line run light normalizes.
+func claudeCompactionAnswer() string {
+	return "The retry policy allows four attempts. 每次会话的重试预算为 120 秒，退避间隔上限 30 秒。   \n\n\n\n" +
+		"Read internal/retry/policy.go for the attempt limit and internal/retry/budget.go for the " +
+		"per-session budget; exponential backoff starts at one second and doubles each attempt. 🚀"
 }
 
 func claudeToolingUser(text, timestamp string) string {
@@ -363,6 +488,44 @@ func codexCompacted() string {
 			"message": "Compacted: the retry cap question was answered from internal/retry/config.go.",
 		},
 	})
+}
+
+func codexCompactionSession() string {
+	return testjsonl.JoinJSONL(
+		testjsonl.CodexSessionMetaJSON(codexCompactionSessionID, codexCompactionCwd, "codex_cli_rs",
+			"2026-05-08T08:45:00.000Z"),
+		testjsonl.CodexTurnContextJSON("gpt-5.2-codex", "2026-05-08T08:45:01.000Z"),
+		testjsonl.CodexMsgJSON("user", "Summarize the retry policy for the 重试预算 🚀.",
+			"2026-05-08T08:45:02.000Z"),
+		testjsonl.CodexFunctionCallWithCallIDJSON(
+			"shell",
+			codexCompactionCallID,
+			map[string]any{"command": codexCompactionCommand()},
+			"2026-05-08T08:45:05.000Z",
+		),
+		testjsonl.CodexFunctionCallOutputJSON(
+			codexCompactionCallID,
+			claudeCompactionOutput(),
+			"2026-05-08T08:45:06.000Z",
+		),
+		testjsonl.CodexMsgJSON("assistant", claudeCompactionAnswer(), "2026-05-08T08:45:09.000Z"),
+		marshal(map[string]any{
+			"type":      "compacted",
+			"timestamp": "2026-05-08T08:50:00.000Z",
+			"payload": map[string]any{
+				"message": "Compacted: the retry budget is 120 seconds per session.",
+			},
+		}),
+		testjsonl.CodexMsgJSON("user", "And the attempt limit?", "2026-05-08T08:52:00.000Z"),
+		testjsonl.CodexMsgJSON("assistant", "Four attempts, in internal/retry/policy.go.",
+			"2026-05-08T08:52:04.000Z"),
+	)
+}
+
+func codexCompactionCommand() string {
+	return "grep -n '重试预算\\|SessionBudgetSeconds\\|MaxAttempts\\|MaxBackoffSeconds' " +
+		"internal/retry/policy.go internal/retry/budget.go internal/retry/config.go " +
+		strings.Repeat("--include='*.go' ", 8)
 }
 
 func codexGrowthTurn() string {

@@ -1,0 +1,46 @@
+# 0010 — obligation citations
+#
+# One data row per obligation a gate-runnable Go test discharges (docs/conventions.md, docs/harness.md).
+# The columns are rule_id, test, package, artifact.
+#
+# Deliberately left out, with reasons:
+# D5's native load is Codex's own answer, which needs the Codex binary: its two runs are recorded verbatim
+#   in docs/evidence/0010-selective-compaction.md and scripts/codex-selected-native-check.py --compaction
+#   is the re-runnable arm. It cannot be a row here because it is not a gate-runnable Go test.
+# That arm's report reading (the compaction audit, dispositions, narrowed losses and protected regions) is
+#   a Python case under scripts/tests/ (selftest); the four-column form holds Go tests only.
+# D6's race run and gate verdict are command transcripts, not test declarations: the evidence record
+#   quotes both, and the gate re-derives its own required steps.
+# The strict-selection split refusal reached with --compact is the selector's own rule (0009c's citations,
+#   unchanged); the route-level case below exercises that it still answers before a compacted lowering.
+# The fixed policies' thresholds and the marker grammar are contract constants read by the D1 rows; no
+#   separate row is needed because the observable rules are the ones those tests assert.
+#
+rule_id	test	package	artifact
+D1-deterministic	TestCompactionPoliciesAreDeterministicAndDistinct	./internal/ccc	D1 — two runs over one document answer byte-identical compacted documents and audits, light and dense differ, and no record, call, result, pairing identity or status is lost
+D1-protected	TestCompactionProtectsNamedAndStructuralRegionsVerbatim	./internal/ccc	D1 — explicit, recent-tail, compact-boundary and system-flagged records keep their bytes, each reason is reported as its own class, and the eligible records are the ones compacted
+D1-default-tail	TestCompactionDefaultRecentTailProtectsTheTrailingExchange	./internal/ccc	D1 — the omitted --protect-recent protects the trailing two carried records and an explicit 0 disables the guard
+D1-below-threshold	TestCompactionLeavesBelowThresholdRecordsUntouched	./internal/ccc	D1/D3 — a clean short document answers no span, no marker, zero bytes saved, two unchanged records and a detail saying why; the identity path stays in force
+D1-all-protected	TestCompactionOfAnAllProtectedStreamIsANoOp	./internal/ccc	D1/D2 — an all-protected stream is an exact no-op: no span, no selection, unchanged bytes, every record in the explicit class
+D1-utf8	TestCompactionTruncationNeverSplitsAUTF8Rune	./internal/ccc	D1 — CJK and emoji excerpts at a 64-byte threshold are valid UTF-8 prefixes/suffixes of the normalized source text under both policies, never a partial rune and never a replacement rune
+D1-tool-input	TestCompactionCondensesALargeToolInputToValidJSON	./internal/ccc	D1 — dense replaces a large argument object with the prescribed valid JSON, keeps the call's id and name, sorts the top-level keys, leaves a smaller object and light's arguments untouched
+D1-report	TestCompactionReportReconcilesSpansTotalsAndDispositions	./internal/ccc	D1/D3 — every span carries a full pre-compaction digest, the totals are the spans' own sums, one row exists per source record, and the three loss categories equal the span kinds
+D1-empty	TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec	./internal/ccc	D1/D2 — an empty session is a valid no-op without ordinal flags and a named refusal with either flag because the read's ordinal space is empty
+D2-matrix	TestCompactionRequestMatrixRefusesBeforeAnyRead	./internal/ccc	D2 — dependent flags without --compact, unknown/empty policies, empty/malformed/overlapping specifications, a negative recent tail and a sub-64 threshold are all ErrBadCompaction in the usage class
+D2-pairs	TestCompactionAcceptsAWellFormedRequestOnEverySeamPair	./internal/ccc	D2 — a well-formed request passes on all five seam pairs, a pair without a lowering is ErrCompactionUnsupported, and an invocation without flags passes
+D2-space	TestCompactionRefusesOrdinalsOutsideTheReadsOwnSpace	./internal/ccc	D2 — a specification outside the read's own ordinal values is refused naming the space (3-4,6), and a value inside it is accepted
+D2-composition	TestCompactionReportsOrdinalsTheSelectionExcluded	./internal/ccc	D2 — the selection runs first, only carried records are compacted, excluded ordinals are reported non-applicable and their bytes are untouched
+D2-unlowerable	TestCompactionRefusesAStreamTheSeamCannotLower	./internal/ccc	D2 — a changed compacted stream the closure orders result-before-call is refused by the seam's own error, not classified as a usage error
+D2-cli-pairs	TestCompactionFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpened	./cmd/ccc	D2 — each of the five flags is refused by name on every source/target outside the five seam pairs with exit 2, no read and no file
+D2-cli-request	TestTheSeamPairsRefuseABadCompactionRequestBeforeTheSourceIsOpened	./cmd/ccc	D2 — on every seam pair an unknown policy, an empty or malformed specification, an overlap, a negative tail and a sub-64 threshold are refused with exit 2 and no read
+D2-cli-archive	TestCompactionIsRefusedOnAnArchiveReadWithTheFailureExit	./cmd/ccc	D2 — an archive read is refused with the failure exit code (1), because the command line was valid and the read is what the build cannot compact
+D2-help	TestCompactionHelpNamesEveryFlag	./cmd/ccc	D2 — the help surface names all five flags, the marker, and both policies
+D3-surfaces	TestCompactionReportIsWrittenOnBothSurfaces	./cmd/ccc	D3 — the JSON document carries the audit, one compaction disposition per record and the narrowed losses with real span digests and reconciled totals; the human block prints the policy, protected regions and byte totals; the installed file carries the marker
+D4-routes	TestCompactionLowersEverySeamRouteAndKeepsTheSourceIntact	./internal/ccc	D4 — all five seam routes lower both policies, verify structurally, keep the source byte-identical, report the audit and losses, carry the marker, and publish dense < light < baseline bytes; the four Claude targets answer identical counts
+D4-protected	TestCompactionKeepsAProtectedRecordVerbatimInTheInstalledArtifact	./internal/ccc	D4 — a --protect record is absent from the span list, its prompt is in the installed file verbatim (multi-byte text included), and the artifact carries the marker
+D4-strict	TestCompactionAndStrictSelectionRefuseASplitBeforeCompactionRuns	./internal/ccc	D4 — --strict-selection's split refusal still answers before a compacted lowering exists, and nothing is written
+D4-selection	TestCompactionWithSelectionCompactsOnlyTheCarriedStream	./internal/ccc	D4 — a compacted --select run keeps the selection block, compacts only carried ordinals, reports the excluded records omitted, and verifies the artifact
+D4-identity	TestCompactionThatChangesNothingKeepsTheUnflaggedBytes	./internal/ccc	D2/D4 — a request protecting every record publishes the ordinary conversion's bytes (modulo minted identifiers) on both the Claude and Codex directions, with an empty audit
+D4-archive	TestCompactionRefusesAnArchiveReadBeforeAnyLowering	./internal/ccc	D2/D4 — an archive projection is refused with the read-dependent sentinel and nothing is written
+D4-fixtures	TestFixturesMatchTheirGenerator	./internal/ccc	D4 — the committed compaction fixtures are exactly what the generator writes, on both source directions
+D3-core-archive	TestCompactionRefusesAnUncharacterizedRead	./internal/ccc	D2/D3 — the engine's post-read gate names the archive provenance it refused and is not a usage error

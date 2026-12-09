@@ -21,13 +21,15 @@ const (
 
 func fixtureFiles() map[string]string {
 	return map[string]string{
-		filepath.Join("claude", claudeProject, claudeSessionID+".jsonl"):               canonicalJSONL(claudeSession()),
-		filepath.Join("claude", claudeToolingProject, claudeToolingSessionID+".jsonl"): canonicalJSONL(claudeToolingSession()),
-		filepath.Join("codex", "2026", "05", "04", codexRollout+".jsonl"):              canonicalJSONL(codexSession()),
-		filepath.Join("codex", "2026", "05", "06", codexPatchRollout+".jsonl"):         canonicalJSONL(codexPatchSession()),
-		filepath.Join("pi", piSessionID+".jsonl"):                                      canonicalJSONL(piSession()),
-		filepath.Join("pi", piHistorySessionID+".jsonl"):                               canonicalJSONL(piHistorySession()),
-		filepath.Join("pi", piBranchSwitchSessionID+".jsonl"):                          canonicalJSONL(piBranchSwitchSession()),
+		filepath.Join("claude", claudeProject, claudeSessionID+".jsonl"):                     canonicalJSONL(claudeSession()),
+		filepath.Join("claude", claudeToolingProject, claudeToolingSessionID+".jsonl"):       canonicalJSONL(claudeToolingSession()),
+		filepath.Join("claude", claudeCompactionProject, claudeCompactionSessionID+".jsonl"): canonicalJSONL(claudeCompactionSession()),
+		filepath.Join("codex", "2026", "05", "04", codexRollout+".jsonl"):                    canonicalJSONL(codexSession()),
+		filepath.Join("codex", "2026", "05", "06", codexPatchRollout+".jsonl"):               canonicalJSONL(codexPatchSession()),
+		filepath.Join("codex", "2026", "05", "08", codexCompactionRollout+".jsonl"):          canonicalJSONL(codexCompactionSession()),
+		filepath.Join("pi", piSessionID+".jsonl"):                                            canonicalJSONL(piSession()),
+		filepath.Join("pi", piHistorySessionID+".jsonl"):                                     canonicalJSONL(piHistorySession()),
+		filepath.Join("pi", piBranchSwitchSessionID+".jsonl"):                                canonicalJSONL(piBranchSwitchSession()),
 		// OMP discovery requires one project directory below the sessions root; `--…--` is the
 		// host-independent absolute-path spelling.
 		filepath.Join("omp", "--home-user-code-example-api--", ompSessionID+".jsonl"):    canonicalJSONL(ompSession()),

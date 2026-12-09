@@ -116,7 +116,8 @@ secret corpora). Reports the exact scope and file count.
   `test_gate_transcript_claims.py`), and CI matrix claims (`test_ci_matrix_claim.py`).
 - `CALLCCC_GATE_ROOT` — run `gate.py` against an alternate tree (used by `scripts/tests/`).
 - `scripts/{codex,claude,pi,omp,opencode,vscode-copilot,visualstudio-copilot}-native-check.py`, `scripts/codex-selected-native-check.py`
-  (goal 0009d's selected Codex arm), `scripts/pi-native-check.py --selection` (goal 0018's selected Pi
+  (goal 0009d's selected Codex arm, and goal 0010's `--compaction light|dense` arms, which also ask the
+  loader's own view for the provenance marker and the protected texts), `scripts/pi-native-check.py --selection` (goal 0018's selected Pi
   arm), `scripts/omp-native-check.py --selection` (goal 0019's selected OMP arm) and
   `scripts/opencode-native-check.py --selection` (goal 0020's selected OpenCode arm), and
   `scripts/claude-native-check.py --selection` (goal 0021's selected Claude Code arm, whose markers are

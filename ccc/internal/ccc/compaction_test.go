@@ -1,0 +1,522 @@
+package ccc
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// compactionLongText is a recorded output large enough for both policies' defaults: light's 1024-byte
+// bound and dense's 256-byte bound both shorten it.
+func compactionLongText() string {
+	lines := make([]string, 0, 40)
+	for index := 0; index < 20; index++ {
+		lines = append(lines, "internal/retry/policy.go: const MaxAttempts = 4   ")
+	}
+	lines = append(lines,
+		"重试预算：每次会话 120 秒 🚀",
+		"attempt limit reached; backing off exponentially   ",
+		"attempt limit reached; backing off exponentially   ",
+		"attempt limit reached; backing off exponentially   ",
+		"attempt limit reached; backing off exponentially   ",
+	)
+	return strings.Join(lines, "\n")
+}
+
+// compactionConversation is a synthetic characterized read with the shapes compaction must handle:
+// dialogue needing normalization, a linked tool call with a large argument object, a large linked result
+// with multi-byte text, and a record with nothing to compact.
+func compactionConversation() Conversation {
+	input := `{"file_path":"/home/user/code/example-api/internal/retry/policy.go",` +
+		`"limit":200,"notes":"` + strings.Repeat("read the whole policy before answering. ", 8) + `"}`
+	return Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "compaction-session"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Dialogue: "Summarize the retry policy.\n\n\n\nWith detail.   ",
+				DialogueProjected: true},
+			{Ordinal: 1, Role: "assistant", Dialogue: "I will read the policy first.\n\n\n\nThen answer."},
+			{Ordinal: 2, Role: "assistant", Dialogue: "", DialogueProjected: true,
+				ToolCalls: []ToolCall{{ToolUseID: "call_1", Name: "Read", InputJSON: input}}},
+			{Ordinal: 3, Role: "user", Content: "", ContentRendersThinking: false,
+				ToolResults: []ToolResult{{
+					ToolUseID: "call_1", Status: "completed", ContentRaw: compactionLongText(),
+					ContentDecoded: true, ContentSize: len(compactionLongText()),
+				}}},
+			{Ordinal: 4, Role: "assistant", Dialogue: compactionLongText(), DialogueProjected: true},
+		},
+	}
+}
+
+func compactionOptions(policy string, mutate func(*ContinueOptions)) ContinueOptions {
+	options := ContinueOptions{Compact: &policy}
+	if mutate != nil {
+		mutate(&options)
+	}
+	return options
+}
+
+func compactionRunFor(t *testing.T, conversation Conversation, options ContinueOptions) (*compactionRun, error) {
+	t.Helper()
+	return runCompaction(conversation, nil, options)
+}
+
+func mustCompactionRun(t *testing.T, conversation Conversation, options ContinueOptions) *compactionRun {
+	t.Helper()
+	run, err := compactionRunFor(t, conversation, options)
+	if err != nil {
+		t.Fatalf("compacting: %v", err)
+	}
+	if run == nil {
+		t.Fatal("the run answered no compaction outcome")
+	}
+	return run
+}
+
+func conversationJSON(t *testing.T, conversation Conversation) string {
+	t.Helper()
+	encoded, err := json.Marshal(conversation)
+	if err != nil {
+		t.Fatalf("encoding the conversation: %v", err)
+	}
+	return string(encoded)
+}
+
+func spanKinds(spans []CompactionSpan) map[string]int {
+	counts := map[string]int{}
+	for _, span := range spans {
+		counts[span.Kind]++
+	}
+	return counts
+}
+
+// TestCompactionPoliciesAreDeterministicAndDistinct pins D1's core: two runs over one document and one
+// request produce byte-identical documents and audits, light and dense answer different documents, and
+// neither loses a record, a call, a result or any pairing identity.
+func TestCompactionPoliciesAreDeterministicAndDistinct(t *testing.T) {
+	conversation := compactionConversation()
+	light := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyLight, nil))
+	dense := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyDense, nil))
+	for _, run := range []*compactionRun{light, dense} {
+		if run.outcome.spans == 0 {
+			t.Fatalf("policy %s compacted nothing", run.outcome.report.Policy)
+		}
+		if got := len(run.outcome.conversation.Messages); got != len(conversation.Messages) {
+			t.Fatalf("policy %s kept %d of %d records", run.outcome.report.Policy, got,
+				len(conversation.Messages))
+		}
+		again := mustCompactionRun(t, conversation, compactionOptions(run.outcome.report.Policy, nil))
+		if got, want := conversationJSON(t, again.outcome.conversation),
+			conversationJSON(t, run.outcome.conversation); got != want {
+			t.Errorf("policy %s is not deterministic: the document moved between runs", run.outcome.report.Policy)
+		}
+		if got, want := conversationJSON(t, Conversation{Messages: nil, Source: again.outcome.conversation.Source,
+			Fidelity: again.outcome.conversation.Fidelity}), conversationJSON(t, Conversation{Messages: nil,
+			Source: run.outcome.conversation.Source, Fidelity: run.outcome.conversation.Fidelity}); got != want {
+			t.Errorf("policy %s changed the document's provenance", run.outcome.report.Policy)
+		}
+		first, err := json.Marshal(run.outcome.report.CompactedSpans)
+		if err != nil {
+			t.Fatalf("encoding the spans: %v", err)
+		}
+		second, err := json.Marshal(again.outcome.report.CompactedSpans)
+		if err != nil {
+			t.Fatalf("encoding the spans: %v", err)
+		}
+		if !bytes.Equal(first, second) {
+			t.Errorf("policy %s is not deterministic: the audit moved between runs", run.outcome.report.Policy)
+		}
+		for index, message := range run.outcome.conversation.Messages {
+			if !utf8.ValidString(dialogueOf(message).Text) {
+				t.Errorf("policy %s produced invalid UTF-8 dialogue at position %d", run.outcome.report.Policy, index)
+			}
+			for resultIndex, result := range message.ToolResults {
+				text, _ := resultText(result)
+				if !utf8.ValidString(text) {
+					t.Errorf("policy %s produced invalid UTF-8 result at %d/%d",
+						run.outcome.report.Policy, index, resultIndex)
+				}
+			}
+		}
+	}
+	if got, want := conversationJSON(t, light.outcome.conversation),
+		conversationJSON(t, dense.outcome.conversation); got == want {
+		t.Error("light and dense answered the same document")
+	}
+	for _, position := range []int{0, 1, 2, 3, 4} {
+		before := conversation.Messages[position]
+		after := dense.outcome.conversation.Messages[position]
+		if len(after.ToolCalls) != len(before.ToolCalls) || len(after.ToolResults) != len(before.ToolResults) {
+			t.Fatalf("position %d lost a call or result", position)
+		}
+		for index := range before.ToolCalls {
+			if after.ToolCalls[index].ToolUseID != before.ToolCalls[index].ToolUseID ||
+				after.ToolCalls[index].Name != before.ToolCalls[index].Name {
+				t.Errorf("position %d call %d lost its identity", position, index)
+			}
+		}
+		for index := range before.ToolResults {
+			if after.ToolResults[index].ToolUseID != before.ToolResults[index].ToolUseID ||
+				after.ToolResults[index].Status != before.ToolResults[index].Status {
+				t.Errorf("position %d result %d lost its pairing or status", position, index)
+			}
+		}
+	}
+}
+
+// TestCompactionProtectsNamedAndStructuralRegionsVerbatim pins the four protected reasons: the named
+// ordinal, the recent tail, the source's own compaction boundary and a system-flagged record all keep
+// their bytes, and the audit names each reason's regions.
+func TestCompactionProtectsNamedAndStructuralRegionsVerbatim(t *testing.T) {
+	conversation := compactionConversation()
+	conversation.Messages[1].IsSystem = true
+	conversation.Messages[4].IsCompactBoundary = true
+	run := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyDense,
+		func(options *ContinueOptions) {
+			protect := "0"
+			options.Protect = &protect
+			recent := 1
+			options.ProtectRecent = &recent
+		}))
+	for _, position := range []int{0, 1, 4} {
+		if got, want := conversationJSON(t, Conversation{Messages: []Message{run.outcome.conversation.Messages[position]}}),
+			conversationJSON(t, Conversation{Messages: []Message{conversation.Messages[position]}}); got != want {
+			t.Errorf("protected record at position %d moved", position)
+		}
+	}
+	rows := run.outcome.dispositions
+	if rows[0].Compaction != CompactionDispositionProtected ||
+		rows[1].Compaction != CompactionDispositionProtected ||
+		rows[4].Compaction != CompactionDispositionProtected {
+		t.Errorf("dispositions = %q/%q/%q, want protected/protected/protected",
+			rows[0].Compaction, rows[1].Compaction, rows[4].Compaction)
+	}
+	if rows[2].Compaction != CompactionDispositionCompacted ||
+		rows[3].Compaction != CompactionDispositionCompacted {
+		t.Errorf("the eligible records were not compacted: %q/%q", rows[2].Compaction, rows[3].Compaction)
+	}
+	protected := run.outcome.report.ProtectedRegions
+	if protected.ExplicitProtect.Count != 1 || !reflect.DeepEqual(protected.ExplicitProtect.Regions, []string{"0"}) {
+		t.Errorf("explicit protection = %+v, want one record at 0", protected.ExplicitProtect)
+	}
+	if protected.RecentTail.Count != 1 || !reflect.DeepEqual(protected.RecentTail.Regions, []string{"4"}) {
+		t.Errorf("recent-tail protection = %+v, want one record at 4", protected.RecentTail)
+	}
+	if protected.CompactBoundary.Count != 1 ||
+		!reflect.DeepEqual(protected.CompactBoundary.Regions, []string{"4"}) {
+		t.Errorf("boundary protection = %+v, want one record at 4", protected.CompactBoundary)
+	}
+	if protected.SystemRecord.Count != 1 || !reflect.DeepEqual(protected.SystemRecord.Regions, []string{"1"}) {
+		t.Errorf("system protection = %+v, want one record at 1", protected.SystemRecord)
+	}
+	if run.outcome.report.Totals.RecordsProtected != 3 {
+		t.Errorf("protected records = %d, want 3", run.outcome.report.Totals.RecordsProtected)
+	}
+}
+
+// TestCompactionDefaultRecentTailProtectsTheTrailingExchange pins the default: two carried records are
+// protected when --protect-recent is omitted, and an explicit 0 disables the guard.
+func TestCompactionDefaultRecentTailProtectsTheTrailingExchange(t *testing.T) {
+	conversation := compactionConversation()
+	run := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyLight, nil))
+	protected := run.outcome.report.ProtectedRegions.RecentTail
+	if protected.Count != 2 || !reflect.DeepEqual(protected.Regions, []string{"3-4"}) {
+		t.Errorf("default recent tail = %+v, want records 3-4", protected)
+	}
+	zero := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyLight,
+		func(options *ContinueOptions) { options.ProtectRecent = new(int) }))
+	if zero.outcome.report.ProtectedRegions.RecentTail.Count != 0 {
+		t.Errorf("an explicit --protect-recent 0 protected %d records",
+			zero.outcome.report.ProtectedRegions.RecentTail.Count)
+	}
+	if zero.outcome.report.ProtectRecent != 0 {
+		t.Errorf("reported protect-recent = %d, want 0", zero.outcome.report.ProtectRecent)
+	}
+}
+
+// TestCompactionLeavesBelowThresholdRecordsUntouched pins the below-threshold case: a clean short
+// document answers no span, no marker, no byte change, and a detail saying why.
+func TestCompactionLeavesBelowThresholdRecordsUntouched(t *testing.T) {
+	conversation := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "clean"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Dialogue: "Where is the retry cap?", DialogueProjected: true},
+			{Ordinal: 1, Role: "assistant", Dialogue: "In internal/retry/config.go.",
+				DialogueProjected: true},
+		},
+	}
+	run := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyLight,
+		func(options *ContinueOptions) { options.ProtectRecent = new(int) }))
+	if run.outcome.spans != 0 {
+		t.Fatalf("a clean document answered %d span(s): %+v", run.outcome.spans,
+			run.outcome.report.CompactedSpans)
+	}
+	if got, want := conversationJSON(t, run.outcome.conversation), conversationJSON(t, conversation); got != want {
+		t.Error("a below-threshold conversion changed the document")
+	}
+	if run.outcome.report.Totals.RecordsUnchanged != 2 || run.outcome.report.Totals.RecordsCompacted != 0 {
+		t.Errorf("totals = %+v, want two unchanged and none compacted", run.outcome.report.Totals)
+	}
+	if run.outcome.report.Totals.BytesSaved != 0 {
+		t.Errorf("bytes saved = %d, want 0", run.outcome.report.Totals.BytesSaved)
+	}
+	if run.outcome.report.Detail == "" {
+		t.Error("a zero-span report carries no detail")
+	}
+	if strings.Contains(conversationJSON(t, run.outcome.conversation), "[ccc:compacted") {
+		t.Error("a below-threshold document was given a provenance marker")
+	}
+	if run.selection != nil {
+		t.Error("a zero-span compaction selected the document instead of leaving the identity path")
+	}
+}
+
+// TestCompactionOfAnAllProtectedStreamIsANoOp pins the all-protected case: nothing changes, nothing is
+// selected, and the audit reports the empty span set with zero byte totals.
+func TestCompactionOfAnAllProtectedStreamIsANoOp(t *testing.T) {
+	conversation := compactionConversation()
+	run := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyDense,
+		func(options *ContinueOptions) {
+			protect := "0-"
+			options.Protect = &protect
+		}))
+	if run.outcome.spans != 0 || run.selection != nil {
+		t.Fatalf("an all-protected stream answered %d span(s) and selection=%t",
+			run.outcome.spans, run.selection != nil)
+	}
+	if got, want := conversationJSON(t, run.outcome.conversation), conversationJSON(t, conversation); got != want {
+		t.Error("an all-protected conversion changed the document")
+	}
+	if run.outcome.report.Totals.BytesSaved != 0 || len(run.outcome.report.CompactedSpans) != 0 {
+		t.Errorf("an all-protected run reported %+v", run.outcome.report.Totals)
+	}
+	if run.outcome.report.ProtectedRegions.ExplicitProtect.Count != len(conversation.Messages) {
+		t.Errorf("explicit class = %+v, want every record",
+			run.outcome.report.ProtectedRegions.ExplicitProtect)
+	}
+}
+
+// TestCompactionTruncationNeverSplitsAUTF8Rune pins the multi-byte boundary case on CJK and emoji text:
+// both policies' excerpts are valid UTF-8 prefixes/suffixes of the source text, never a partial rune.
+func TestCompactionTruncationNeverSplitsAUTF8Rune(t *testing.T) {
+	conversation := compactionConversation()
+	for _, policy := range []string{CompactionPolicyLight, CompactionPolicyDense} {
+		run := mustCompactionRun(t, conversation, compactionOptions(policy,
+			func(options *ContinueOptions) { options.CompactMaxBytes = new(int); *options.CompactMaxBytes = 64 }))
+		if run.outcome.spans == 0 {
+			t.Fatalf("policy %s answered no span at a 64-byte threshold", policy)
+		}
+		for _, span := range run.outcome.report.CompactedSpans {
+			if !utf8.ValidString(span.OriginalSHA256) {
+				t.Fatalf("policy %s: the audit is not UTF-8", policy)
+			}
+			message := run.outcome.conversation.Messages[span.Position]
+			var text string
+			switch span.Kind {
+			case compactionSpanDialogue:
+				text = dialogueOf(message).Text
+			case compactionSpanResult:
+				for _, result := range message.ToolResults {
+					if result.ToolUseID == span.ToolUseID {
+						text, _ = resultText(result)
+					}
+				}
+			case compactionSpanToolInput:
+				for _, call := range message.ToolCalls {
+					if call.ToolUseID == span.ToolUseID {
+						text = call.InputJSON
+					}
+				}
+			}
+			if !utf8.ValidString(text) {
+				t.Fatalf("policy %s produced invalid UTF-8 for a %s span", policy, span.Kind)
+			}
+			if span.Kind == compactionSpanToolInput {
+				continue
+			}
+			head, rest, hasMarker := strings.Cut(text, "\n[ccc:compacted")
+			if !hasMarker {
+				t.Fatalf("policy %s wrote a %s span without a marker: %q", policy, span.Kind, text)
+			}
+			var original string
+			switch span.Kind {
+			case compactionSpanDialogue:
+				original = conversation.Messages[span.Position].Dialogue
+			case compactionSpanResult:
+				original = compactionLongText()
+			}
+			if utf8.RuneCountInString(head) == 0 && len(original) > 0 {
+				t.Errorf("policy %s wrote an empty excerpt", policy)
+			}
+			if strings.ContainsRune(head, utf8.RuneError) {
+				t.Errorf("policy %s wrote a replacement rune into the excerpt", policy)
+			}
+			normalized := normalizeCompactionText(original)
+			if !strings.HasPrefix(normalized, head) {
+				t.Errorf("policy %s wrote a %s excerpt that is not the source's own leading bytes: %q",
+					policy, span.Kind, head)
+			}
+			if policy == CompactionPolicyLight {
+				markerEnd := strings.LastIndex(rest, "]")
+				if markerEnd < 0 {
+					t.Fatalf("policy light wrote an unterminated marker: %q", text)
+				}
+				tail := strings.TrimPrefix(rest[markerEnd+1:], "\n")
+				if !strings.HasSuffix(normalized, tail) {
+					t.Errorf("policy light wrote a tail that is not the source's own trailing bytes: %q", tail)
+				}
+			}
+		}
+	}
+}
+
+// TestCompactionCondensesALargeToolInputToValidJSON pins dense's tool-input rule: a large argument
+// object is replaced by a valid JSON object naming the compaction, the call's identity survives, a
+// smaller object is untouched, and light never rewrites arguments.
+func TestCompactionCondensesALargeToolInputToValidJSON(t *testing.T) {
+	conversation := compactionConversation()
+	dense := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyDense,
+		func(options *ContinueOptions) { options.ProtectRecent = new(int) }))
+	message := dense.outcome.conversation.Messages[2]
+	if len(message.ToolCalls) != 1 {
+		t.Fatalf("the call count moved: %d", len(message.ToolCalls))
+	}
+	call := message.ToolCalls[0]
+	if call.ToolUseID != "call_1" || call.Name != "Read" {
+		t.Errorf("the call identity moved: %+v", call)
+	}
+	var object map[string]any
+	if err := json.Unmarshal([]byte(call.InputJSON), &object); err != nil {
+		t.Fatalf("the condensed argument is not valid JSON: %v (%q)", err, call.InputJSON)
+	}
+	if object["_ccc_compacted"] != true || object["policy"] != CompactionPolicyDense ||
+		object["tool"] != "Read" {
+		t.Errorf("the condensed object does not name the compaction: %v", object)
+	}
+	if _, ok := object["file_path"]; ok {
+		t.Error("the condensed object forged a tool argument the source recorded")
+	}
+	keys, ok := object["keys"].([]any)
+	if !ok || len(keys) != 3 || keys[0] != "file_path" || keys[1] != "limit" || keys[2] != "notes" {
+		t.Errorf("keys = %v, want the sorted top-level keys", object["keys"])
+	}
+	if object["sha256"] == "" || object["orig_bytes"] == nil {
+		t.Errorf("the condensed object carries no provenance: %v", object)
+	}
+	light := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyLight,
+		func(options *ContinueOptions) { options.ProtectRecent = new(int) }))
+	if got := light.outcome.conversation.Messages[2].ToolCalls[0].InputJSON; got != conversation.Messages[2].ToolCalls[0].InputJSON {
+		t.Error("light rewrote a tool call's arguments")
+	}
+}
+
+// TestCompactionReportReconcilesSpansTotalsAndDispositions pins the audit arithmetic: every source
+// record has one row, the totals are the spans' sums, and the loss rows count the same kinds.
+func TestCompactionReportReconcilesSpansTotalsAndDispositions(t *testing.T) {
+	conversation := compactionConversation()
+	run := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyDense,
+		func(options *ContinueOptions) { options.ProtectRecent = new(int) }))
+	report := run.outcome.report
+	if len(run.outcome.dispositions) != len(conversation.Messages) {
+		t.Fatalf("the disposition table holds %d row(s) for %d record(s)",
+			len(run.outcome.dispositions), len(conversation.Messages))
+	}
+	originalBytes, compactedBytes := 0, 0
+	for _, span := range report.CompactedSpans {
+		originalBytes += span.OriginalBytes
+		compactedBytes += span.CompactedBytes
+		if span.OriginalSHA256 == "" || len(span.OriginalSHA256) != 64 {
+			t.Errorf("span at ordinal %d carries no full digest: %q", span.Ordinal, span.OriginalSHA256)
+		}
+		if span.CompactedBytes == 0 {
+			t.Errorf("span at ordinal %d compacted to nothing", span.Ordinal)
+		}
+	}
+	if report.Totals.OriginalBytes != originalBytes || report.Totals.CompactedBytes != compactedBytes ||
+		report.Totals.BytesSaved != originalBytes-compactedBytes {
+		t.Errorf("totals = %+v, want the spans' own sums (%d -> %d)", report.Totals, originalBytes, compactedBytes)
+	}
+	if report.Totals.RecordsInspected != len(conversation.Messages) ||
+		report.Totals.RecordsCompacted+report.Totals.RecordsProtected+report.Totals.RecordsUnchanged !=
+			report.Totals.RecordsInspected {
+		t.Errorf("record totals do not reconcile: %+v", report.Totals)
+	}
+	losses := map[string]int{}
+	for _, loss := range run.outcome.compactionLosses() {
+		losses[loss.Category] = loss.Count
+		if loss.Disposition != DispositionNarrowed {
+			t.Errorf("loss %s disposition = %q, want %q", loss.Category, loss.Disposition, DispositionNarrowed)
+		}
+	}
+	kinds := spanKinds(report.CompactedSpans)
+	if losses[compactionLossDialogue] != kinds[compactionSpanDialogue] ||
+		losses[compactionLossResults] != kinds[compactionSpanResult] ||
+		losses[compactionLossToolInputs] != kinds[compactionSpanToolInput] {
+		t.Errorf("losses = %v do not match the span kinds %v", losses, kinds)
+	}
+	compactedRows := 0
+	for _, row := range run.outcome.dispositions {
+		if row.Compaction == CompactionDispositionCompacted {
+			compactedRows++
+		}
+	}
+	if compactedRows != report.Totals.RecordsCompacted {
+		t.Errorf("%d compacted disposition row(s) for %d compacted record(s)",
+			compactedRows, report.Totals.RecordsCompacted)
+	}
+}
+
+// TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec pins the empty-session edge: without ordinal
+// flags it is a valid no-op, and with one it is refused because the read's space is empty.
+func TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec(t *testing.T) {
+	empty := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "empty"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+	}
+	run := mustCompactionRun(t, empty, compactionOptions(CompactionPolicyLight, nil))
+	if run.outcome.spans != 0 || run.outcome.report.Totals.BytesSaved != 0 ||
+		len(run.outcome.report.CompactedSpans) != 0 {
+		t.Errorf("an empty session reported %+v", run.outcome.report)
+	}
+	for _, flag := range []string{"regions", "protect"} {
+		t.Run(flag, func(t *testing.T) {
+			options := compactionOptions(CompactionPolicyLight, func(options *ContinueOptions) {
+				spec := "0"
+				if flag == "regions" {
+					options.CompactRegions = &spec
+				} else {
+					options.Protect = &spec
+				}
+			})
+			_, err := compactionRunFor(t, empty, options)
+			if !errors.Is(err, ErrBadCompaction) {
+				t.Fatalf("error = %v, want ErrBadCompaction", err)
+			}
+			if !strings.Contains(err.Error(), "empty") {
+				t.Errorf("the refusal does not name the empty space: %v", err)
+			}
+		})
+	}
+}
+
+// TestCompactionRefusesAnUncharacterizedRead pins the post-read gate: an archive projection is refused
+// by name, after the read, and is not classified as a usage error.
+func TestCompactionRefusesAnUncharacterizedRead(t *testing.T) {
+	archived := compactionConversation()
+	archived.Fidelity.ReadFrom = archiveRead
+	_, err := compactionRunFor(t, archived, compactionOptions(CompactionPolicyLight, nil))
+	if !errors.Is(err, ErrCompactionSourceUnsupported) {
+		t.Fatalf("error = %v, want ErrCompactionSourceUnsupported", err)
+	}
+	if IsCompactionRefusal(err) {
+		t.Error("a read-dependent refusal was classified as a usage error")
+	}
+	if !strings.Contains(err.Error(), archiveRead) {
+		t.Errorf("the refusal does not name the read: %v", err)
+	}
+}

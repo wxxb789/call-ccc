@@ -70,17 +70,19 @@ type ConversionReport struct {
 	SourceFidelity Fidelity               `json:"source_fidelity"`
 	Selection      *SelectionReport       `json:"selection,omitempty"`
 	Dispositions   []SelectionDisposition `json:"record_dispositions,omitempty"`
+	Compaction     *CompactionReport      `json:"compaction,omitempty"`
 }
 
 type SelectionDisposition struct {
 	Position    int      `json:"position"`
 	Ordinal     int      `json:"ordinal"`
-	Requirement string   `json:"requirement"`
-	Planned     string   `json:"planned"`
-	Disposition string   `json:"disposition"`
+	Requirement string   `json:"requirement,omitempty"`
+	Planned     string   `json:"planned,omitempty"`
+	Disposition string   `json:"disposition,omitempty"`
 	PulledBy    int      `json:"pulled_by"`
 	Items       int      `json:"items"`
 	Lost        []string `json:"lost,omitempty"`
+	Compaction  string   `json:"compaction,omitempty"`
 }
 
 type TargetReport struct {

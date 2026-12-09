@@ -63,6 +63,14 @@ type ContinueOptions struct {
 	ArchivePath     string
 	Selection       *string
 	StrictSelection *bool
+	// Compact enables deterministic selective compaction with the named policy ("light" or "dense");
+	// the other four fields are its settings and require it. A nil Compact is the transform's absence,
+	// and an unflagged run is byte-identical to the accepted baselines.
+	Compact         *string
+	CompactRegions  *string
+	Protect         *string
+	ProtectRecent   *int
+	CompactMaxBytes *int
 	TargetHome      string
 	TargetBinary    string
 	// WorkingDir is the directory this run executes from. A target whose format records a session
@@ -92,6 +100,9 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 	// Check selection gate before verify options so unsupported selection pairs are never masked by
 	// a missing resume prompt (Q-0009b-06).
 	if err := CheckSelectionRequest(opts); err != nil {
+		return ContinueResult{}, err
+	}
+	if err := CheckCompactionRequest(opts); err != nil {
 		return ContinueResult{}, err
 	}
 	if err := CheckVerifyOptions(opts.Verify, opts.ResumePrompt); err != nil {
@@ -169,6 +180,10 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	if err != nil {
 		return ContinueResult{}, err
 	}
+	compaction, err := runCompaction(conversation, selection, opts)
+	if err != nil {
+		return ContinueResult{}, err
+	}
 
 	facts := route.Facts(ctx, targetFactsInput{
 		Home:        home,
@@ -198,13 +213,33 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		MaxToolNames:   opts.MaxToolNames,
 	}
 	var session convertedTarget
-	if selection != nil {
+	switch {
+	case compaction != nil && compaction.selection != nil:
+		// The transform changed text, so the writer lowers the closed selection re-bound over the
+		// compacted document: the closure's pairing and active-line answers, and the writer's plan
+		// check, are what make the compacted text accountable.
+		session, err = route.ConvertSelected(*compaction.selection, convertInput)
+	case selection != nil:
 		session, err = route.ConvertSelected(*selection, convertInput)
-	} else {
+	default:
+		// A requested compaction that changed nothing leaves the conversion byte-identical: the
+		// ordinary identity path runs, and only the audit and its disposition rows are added.
 		session, err = convertWithBinding(route, conversation, convertInput)
 	}
 	if err != nil {
 		return ContinueResult{}, err
+	}
+	losses := append(session.Losses, leaf.Losses...)
+	dispositions := session.Dispositions
+	var compactionReport *CompactionReport
+	if compaction != nil {
+		report := compaction.outcome.report
+		compactionReport = &report
+		losses = append(losses, compaction.outcome.compactionLosses()...)
+		dispositions = compaction.outcome.dispositionsWithCompaction(session.Dispositions, compaction.implicit)
+		if compaction.outcome.spans == 0 {
+			result.Warnings = append(result.Warnings, "compaction: "+report.Detail)
+		}
 	}
 	result.Conversion = ConversionReport{
 		State:          ConversionStateConverted,
@@ -212,10 +247,11 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		ReadFrom:       readFrom,
 		DryRun:         opts.DryRun,
 		Carried:        session.Carried,
-		Losses:         append(session.Losses, leaf.Losses...),
+		Losses:         losses,
 		SourceFidelity: conversation.Fidelity,
 		Selection:      selectionReport,
-		Dispositions:   session.Dispositions,
+		Dispositions:   dispositions,
+		Compaction:     compactionReport,
 	}
 
 	resumeName := strings.TrimSpace(opts.TargetBinary)

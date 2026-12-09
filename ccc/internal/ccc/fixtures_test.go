@@ -29,7 +29,13 @@ var (
 	// claudeToolingFixtureRef is the second Claude transcript: the tool-heavy shapes a conversion has to
 	// report (a reasoning trace, a subagent turn, an errored tool result).
 	claudeToolingFixtureRef = Ref{Provider: "claude", ID: "b6d93f07-2f5c-4a11-8e0d-3c7a91d4b2ef"}
-	codexFixtureRef         = Ref{Provider: "codex", ID: "0c8e5f21-3d6a-4b7c-9f10-2ab4cd6ef812"}
+	// claudeCompactionFixtureRef is the compaction fixture: large and multi-byte evidence, a large tool
+	// argument object, and a source compaction boundary (goal 0010's D4 fixture).
+	claudeCompactionFixtureRef = Ref{Provider: "claude", ID: "d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58"}
+	codexFixtureRef            = Ref{Provider: "codex", ID: "0c8e5f21-3d6a-4b7c-9f10-2ab4cd6ef812"}
+	// codexCompactionFixtureRef is the source-direction compaction fixture (goal 0010's codex → claude
+	// half of D4).
+	codexCompactionFixtureRef = Ref{Provider: "codex", ID: "7e4d0a92-3c58-4f17-9b64-1d2ea8c05b3f"}
 	// codexPatchFixtureRef is the third Codex rollout: one `apply_patch` touching two files, which the
 	// inherited reader projects into one call per file, every projection sharing the call's id and input.
 	codexPatchFixtureRef = Ref{Provider: "codex", ID: "5b2d7c14-6e8a-4f31-b0c5-9d7e21a4c8fe"}

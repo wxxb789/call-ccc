@@ -134,6 +134,18 @@ continuation options:
   --strict-selection the strict arm of --select: a specification that splits a recorded call from its
                      recorded result is refused by name instead of the counterpart being carried. It
                      needs --select and is refused on the same pairs as --select.
+  --compact POLICY   compact eligible carried records deterministically: light (noise reduction) or
+                     dense (structural condensation). The transform is offline, deterministic and
+                     strictly opt-in; each changed value carries a [ccc:compacted …] provenance marker
+                     (a condensed tool-call argument is a [_ccc_compacted …] JSON object) and is
+                     audited in the report. Accepted on the same five pairs as --select.
+  --compact-regions SPEC  ordinal regions eligible for compaction (the --select grammar: 0-5,9,12-);
+                     omitted means every carried, non-protected record. Needs --compact.
+  --protect SPEC     ordinal regions preserved verbatim. Needs --compact.
+  --protect-recent N protect the last N carried records verbatim (default 2; 0 disables). Needs
+                     --compact.
+  --compact-max-bytes N  byte threshold for deterministic output truncation (at least 64; overrides
+                     the policy's default). Needs --compact.
   --target-home DIR  that harness's data directory (codex: $CODEX_HOME, else ~/.codex; claude:
                      $CLAUDE_CONFIG_DIR, else ~/.claude; pi: $PI_CODING_AGENT_DIR, else ~/.pi/agent;
                      omp: $PI_CODING_AGENT_DIR, else ~/.omp/agent; opencode: $XDG_DATA_HOME/opencode,
@@ -394,7 +406,8 @@ func splitFlags(args []string) (optionArgs, operands []string, err error) {
 // misspelled option is refused by the flag set instead of swallowing the reference.
 func takesValue(name string) bool {
 	switch name {
-	case "data-dir", "to", "select", "target-home", "target-binary", "verify", "resume-prompt":
+	case "data-dir", "to", "select", "compact", "compact-regions", "protect", "protect-recent",
+		"compact-max-bytes", "target-home", "target-binary", "verify", "resume-prompt":
 		return true
 	default:
 		return false
@@ -484,6 +497,8 @@ func writeHuman(out io.Writer, inspection ccc.Inspection) {
 // operand.
 const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode|dsh [--json] [--dry-run]\n" +
 	"                         [--select SPEC] [--strict-selection]\n" +
+	"                         [--compact light|dense] [--compact-regions SPEC] [--protect SPEC]\n" +
+	"                         [--protect-recent N] [--compact-max-bytes N]\n" +
 	"                         [--target-home DIR] [--target-binary PATH] [--data-dir DIR]\n" +
 	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n" +
 	"                         (--select and --strict-selection are performed on the pairs with a lowering,\n" +
@@ -492,7 +507,10 @@ const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to 
 	"                         codex:… --to claude (goal 0021), and are refused by name on every other\n" +
 	"                         pair;\n" +
 	"                         --strict-selection needs\n" +
-	"                         --select)\n"
+	"                         --select;\n" +
+	"                         --compact, --compact-regions, --protect, --protect-recent and\n" +
+	"                         --compact-max-bytes are performed on the same five pairs and are refused\n" +
+	"                         by name on every other pair)\n"
 
 func runContinue(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("continue", flag.ContinueOnError)
@@ -501,6 +519,11 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	target := flags.String("to", "", "target harness to write (codex, claude, pi, omp, opencode, dsh)")
 	selectFlag := flags.String("select", "", "ordinal regions a selection will name (claude → codex/pi/omp/opencode, codex → claude)")
 	strictSelection := flags.Bool("strict-selection", false, "the strict arm of a selection")
+	compactFlag := flags.String("compact", "", "compact eligible records deterministically: light or dense")
+	compactRegions := flags.String("compact-regions", "", "ordinal regions eligible for compaction")
+	protect := flags.String("protect", "", "ordinal regions preserved verbatim")
+	protectRecent := flags.Int("protect-recent", 0, "protect the last N carried records (default 2)")
+	compactMaxBytes := flags.Int("compact-max-bytes", 0, "byte threshold for deterministic truncation (>= 64)")
 	targetHome := flags.String("target-home", "", "the target harness's data directory")
 	targetBinary := flags.String("target-binary", "", "the target harness's executable")
 	dataDir := flags.String("data-dir", "", "data directory whose sessions.db is consulted")
@@ -517,12 +540,24 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	// The flags' presence is tracked separately from their values, so an empty or false spelling is
 	// answered as the flag's presence rather than read as its absence.
 	selectionSupplied, strictSupplied := false, false
+	compactSupplied, compactRegionsSupplied, protectSupplied := false, false, false
+	protectRecentSupplied, compactMaxBytesSupplied := false, false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "select":
 			selectionSupplied = true
 		case "strict-selection":
 			strictSupplied = true
+		case "compact":
+			compactSupplied = true
+		case "compact-regions":
+			compactRegionsSupplied = true
+		case "protect":
+			protectSupplied = true
+		case "protect-recent":
+			protectRecentSupplied = true
+		case "compact-max-bytes":
+			compactMaxBytesSupplied = true
 		}
 	})
 	if strings.TrimSpace(*target) == "" {
@@ -557,6 +592,21 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	if strictSupplied {
 		options.StrictSelection = strictSelection
 	}
+	if compactSupplied {
+		options.Compact = compactFlag
+	}
+	if compactRegionsSupplied {
+		options.CompactRegions = compactRegions
+	}
+	if protectSupplied {
+		options.Protect = protect
+	}
+	if protectRecentSupplied {
+		options.ProtectRecent = protectRecent
+	}
+	if compactMaxBytesSupplied {
+		options.CompactMaxBytes = compactMaxBytes
+	}
 	// The selection request is answered before the configuration is loaded and before the verification
 	// options: a configuration that cannot be read, or a missing resume prompt, must not mask a selection
 	// this build will not run (Q-0009b-06). The core asks the same question again, identically, before it
@@ -564,6 +614,13 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	if err := ccc.CheckSelectionRequest(options); err != nil {
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
 		if ccc.IsSelectionRefusal(err) {
+			return exitUsage
+		}
+		return exitFailure
+	}
+	if err := ccc.CheckCompactionRequest(options); err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		if ccc.IsCompactionRefusal(err) {
 			return exitUsage
 		}
 		return exitFailure
@@ -609,7 +666,7 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
-		if ccc.IsSelectionRefusal(err) {
+		if ccc.IsSelectionRefusal(err) || ccc.IsCompactionRefusal(err) {
 			return exitUsage
 		}
 		return exitFailure
@@ -759,6 +816,7 @@ func writeContinuation(out io.Writer, result ccc.ContinueResult) {
 		fmt.Fprintf(out, "  %-13s %s ×%d\n", loss.Disposition+":", loss.Category, loss.Count)
 	}
 	writeSelection(out, result.Conversion)
+	writeCompaction(out, result.Conversion)
 	// Whether this report claims a session the target harness holds, asked once: the identity lines
 	// below are the resume information of an installed session, and a run that published nothing — a
 	// dry run, or a run that stopped before publication — still generated an identity. Printing that
@@ -879,6 +937,41 @@ func writeSelection(out io.Writer, report ccc.ConversionReport) {
 		}
 		fmt.Fprintf(out, "  record %-6d %s/%s/%s%s, %d item(s)%s\n",
 			row.Ordinal, row.Requirement, row.Planned, row.Disposition, pulled, row.Items, lost)
+	}
+}
+
+// writeCompaction prints a compacted conversion's own block: the policy and its effective limits, the
+// protected regions with the reason each carries, and the span and byte totals.
+func writeCompaction(out io.Writer, report ccc.ConversionReport) {
+	compaction := report.Compaction
+	if compaction == nil {
+		return
+	}
+	eligible := strings.Join(compaction.EligibleRegions, ",")
+	if eligible == "" {
+		eligible = "none"
+	}
+	fmt.Fprintf(out, "  compaction:   policy %s, max bytes %d", compaction.Policy, compaction.MaxBytes)
+	if compaction.DialogueMaxBytes > 0 && compaction.DialogueMaxBytes != compaction.MaxBytes {
+		fmt.Fprintf(out, ", dialogue bytes %d", compaction.DialogueMaxBytes)
+	}
+	fmt.Fprintf(out, ", protect-recent %d, eligible %s, %d span(s)\n",
+		compaction.ProtectRecent, eligible, len(compaction.CompactedSpans))
+	protected := compaction.ProtectedRegions
+	fmt.Fprintf(out, "  protected:    explicit %d %v, recent-tail %d %v, boundary %d %v, system %d %v\n",
+		protected.ExplicitProtect.Count, protected.ExplicitProtect.Regions,
+		protected.RecentTail.Count, protected.RecentTail.Regions,
+		protected.CompactBoundary.Count, protected.CompactBoundary.Regions,
+		protected.SystemRecord.Count, protected.SystemRecord.Regions)
+	counts := map[string]int{}
+	for _, span := range compaction.CompactedSpans {
+		counts[span.Kind]++
+	}
+	fmt.Fprintf(out, "  compacted:    dialogue %d, tool-result %d, tool-input %d; %d -> %d bytes, %d saved\n",
+		counts["dialogue"], counts["tool_result"], counts["tool_call_input"],
+		compaction.Totals.OriginalBytes, compaction.Totals.CompactedBytes, compaction.Totals.BytesSaved)
+	if compaction.Detail != "" {
+		fmt.Fprintf(out, "                %s\n", oneLine(compaction.Detail))
 	}
 }
 
