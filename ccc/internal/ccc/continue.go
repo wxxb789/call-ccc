@@ -215,9 +215,8 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	var session convertedTarget
 	switch {
 	case compaction != nil && compaction.selection != nil:
-		// The transform changed text, so the writer lowers the closed selection re-bound over the
-		// compacted document: the closure's pairing and active-line answers, and the writer's plan
-		// check, are what make the compacted text accountable.
+		// The writer lowers the closed selection re-bound over the compacted document: its pairing answers
+		// are what make the compacted text accountable.
 		session, err = route.ConvertSelected(*compaction.selection, convertInput)
 	case selection != nil:
 		session, err = route.ConvertSelected(*selection, convertInput)

@@ -2,18 +2,14 @@ package ccc
 
 import "fmt"
 
-// compactionRun is one requested compaction resolved against one read: the transform's product, and the
-// closed selection the writer must receive when the transform changed something. A zero-span run leaves
-// selection nil so the conversion proceeds exactly as it would have without the flags.
+// A zero-span run leaves selection nil, so the conversion proceeds exactly as it would have without the
+// flags.
 type compactionRun struct {
 	outcome   compactionOutcome
 	selection *closedSelection
 	implicit  bool
 }
 
-// runCompaction resolves and applies the compaction request. It is the post-read half of the gate: it
-// refuses a read the closure does not characterize, validates the specifications against the read's own
-// ordinal space, and answers nil when the invocation asked for nothing.
 func runCompaction(read Conversation, selection *closedSelection, opts ContinueOptions) (*compactionRun, error) {
 	if !compactionRequested(opts) {
 		return nil, nil
@@ -37,8 +33,8 @@ func runCompaction(read Conversation, selection *closedSelection, opts ContinueO
 		full, implicitErr = wholeReadSelection(read)
 		if implicitErr == nil {
 			implicit = &full
-			// The implicit selection minted its own handles; the plan must query the binding that
-			// minted them, or every result fact would answer not-held.
+			// The implicit selection minted its own handles: query any other binding and every result
+			// fact answers not-held.
 			binding = implicit.binding
 			if positions, err = carriedPositions(binding, implicit); err != nil {
 				return nil, err
@@ -48,8 +44,6 @@ func runCompaction(read Conversation, selection *closedSelection, opts ContinueO
 			positions = allPositions(binding)
 		}
 	} else {
-		// The selection's binding is the one that minted the handles the transform must query, and it
-		// is over the same document order the positions name.
 		binding = selection.binding
 		if positions, err = carriedPositions(binding, selection); err != nil {
 			return nil, err
@@ -67,9 +61,8 @@ func runCompaction(read Conversation, selection *closedSelection, opts ContinueO
 	if outcome.spans == 0 {
 		return run, nil
 	}
-	// Something changed, so the writer must lower a closed selection: the closure's own pairing and
-	// active-line answers are what make the compacted text accountable. An implicit run whose document
-	// the seam refused cannot be lowered truthfully, and its refusal is the answer.
+	// A changed document must lower through a closed selection: the closure's pairing answers are what make
+	// the compacted text accountable.
 	source := selection
 	if source == nil {
 		if implicit == nil {

@@ -16,9 +16,6 @@ const (
 	claudeToolingProject   = "-home-user-code-tooling"
 	claudeToolingCwd       = "/home/user/code/tooling"
 
-	// The compaction fixture carries the shapes goal 0010 acts on: a large tool result, a large tool
-	// argument object, multi-byte dialogue that needs normalization, and a source compaction boundary
-	// between the history and the follow-up turn.
 	claudeCompactionSessionID = "d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58"
 	claudeCompactionProject   = "-home-user-code-compaction"
 	claudeCompactionCwd       = "/home/user/code/compaction"
@@ -41,7 +38,6 @@ const (
 		"*** Update File: internal/retry/policy.go\n" +
 		"*** End Patch"
 
-	// The Codex source-direction compaction fixture: the source of the codex → claude half of D4.
 	codexCompactionSessionID = "7e4d0a92-3c58-4f17-9b64-1d2ea8c05b3f"
 	codexCompactionRollout   = "rollout-2026-05-08T08-45-00-" + codexCompactionSessionID
 	codexCompactionCwd       = "/home/user/code/compaction"
@@ -284,8 +280,6 @@ func claudeCompactionToolResult(toolUseID, content, timestamp, uuid, parentUUID 
 	})
 }
 
-// claudeCompactionOutput is a tool result large enough for light's 1024-byte bound, with multi-byte text,
-// trailing whitespace and a run of identical lines for normalization to fold.
 func claudeCompactionOutput() string {
 	lines := []string{
 		"package retry",
@@ -309,8 +303,6 @@ func claudeCompactionOutput() string {
 	return strings.Join(lines, "\n")
 }
 
-// claudeCompactionAnswer is dense's dialogue case: over 256 bytes, under light's default bound, and
-// carrying trailing whitespace and a blank-line run light normalizes.
 func claudeCompactionAnswer() string {
 	return "The retry policy allows four attempts. 每次会话的重试预算为 120 秒，退避间隔上限 30 秒。   \n\n\n\n" +
 		"Read internal/retry/policy.go for the attempt limit and internal/retry/budget.go for the " +

@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// compactionRouteCase is one of the five routes compaction is accepted on, with the committed fixture
-// that exercises the transform's own shapes for its source direction.
 type compactionRouteCase struct {
 	name   string
 	ref    Ref
@@ -311,9 +309,7 @@ func TestCompactionThatChangesNothingKeepsTheUnflaggedBytes(t *testing.T) {
 				report.Totals.BytesSaved != 0 || report.Detail == "" {
 				t.Fatalf("the all-protected run reported %+v", report)
 			}
-			// The comparator refuses two runs whose bytes differ outside the identifiers each writer mints
-			// fresh, which is exactly the claim: a request that protects everything publishes the ordinary
-			// conversion.
+			// The comparator ignores the identifiers each writer mints fresh, which is exactly the claim.
 			if _, err := keepAllCanonicalForm(item.item.target, baseline.bytes, protected.bytes); err != nil {
 				t.Fatalf("a compaction that changed nothing moved the conversion's bytes: %v", err)
 			}

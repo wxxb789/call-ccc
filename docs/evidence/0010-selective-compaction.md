@@ -292,12 +292,13 @@ GATE: PASS (partial: portability did not run — see reasons above)
 ~~~
 
 All four required steps (`parity`, `oraclelock`, `citations`, `selftest`) are `PASS`, and the 0010
-manifest's 33 rows are the 33 tests this record cites. `portability` is the gate's one optional,
-networked step; it refused to delete a cached checkout it did not create (that cache is at
-`f5020ef6…`, not the pin), so the verdict names it rather than passing or failing it. `gofmt` covers
-the whole tracked tree (3 684 files), `test` runs the four packages the knob covers, and `secrets`
-scans this repository's own 327 files. `scripts/oracle-lock.py` and its manifest are untouched by
-this increment: the frozen 0009a oracle's digests are unchanged, and `oraclelock` is a required step.
+manifest's 33 rows were the 33 tests that stage cited (§10 adds the round-2 case, for 34).
+`portability` is the gate's one optional, networked step; it refused to delete a cached checkout it did
+not create (that cache is at `f5020ef6…`, not the pin), so the verdict names it rather than passing or
+failing it. `gofmt` covers the whole tracked tree (3 684 files), `test` runs the four packages the knob
+covers, and `secrets` scans this repository's own 327 files. `scripts/oracle-lock.py` and its manifest
+are untouched by this increment: the frozen 0009a oracle's digests are unchanged, and `oraclelock` is a
+required step.
 
 Both transcripts are from the tree with every fix in this increment applied; the commit that records
 them adds only this record's own text on top, and the gate was re-run over that commit and answered the
@@ -347,3 +348,53 @@ here, and every fix carries a test that fails on the reviewed tree.
 | P2 — a dependent flag on an unsupported pair answered `ErrBadCompaction` | the pair is answered first, as `CheckSelectionRequest` answers it | `TestCompactionPairIsAnsweredBeforeTheDependentFlag`, `TestCompactionFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpened` |
 | P3 — `eligible_regions` serialised as `null` | it is an empty array when empty, as `compacted_spans` already was | `TestCompactionOfAnAllProtectedStreamIsANoOp`, `TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec` |
 | P3 — the human block hid not-applicable regions and repeated span-kind literals | the block prints the class when non-empty and reads the exported span-kind constants | `TestCompactionReportsRegionsTheSelectionExcludedOnBothSurfaces` |
+
+## 10. PR review round 2 — PR #42's two findings
+
+`@codex review` on PR #42 (`c08bb1de29`) answered one P1 and one P2 finding against this increment; both
+are fixed here, and neither changes the transform's behavior on a value with no leading or trailing
+whitespace.
+
+| Finding | Fix | Pinned by |
+| --- | --- | --- |
+| P1 — the new compaction files carried doc comments that restate their own declarations, against `AGENTS.md`'s zero-comment rule | the declaration-restating comments are gone from `compaction.go`, `compaction_transform.go`, `compaction_selection.go` and `compaction_rebind.go`, and from the new test helpers and the fixture generator; each note that remains states a hazard, a contract or an external quirk | the gate's `gofmt`/`vet` steps over the whole tracked tree |
+| P2 — `compactRecord` measured `strings.TrimSpace(call.InputJSON)`, so a dense tool-input span, the condensed `_ccc_compacted` object and `bytes_saved` described trimmed bytes instead of the bound source input (the Codex `apply_patch` argument text ends in `\n`) | the bound `call.InputJSON` is what the threshold, `newCompactionSpan`, the condensed `orig_bytes`/`sha256` and the byte totals read; no trimmed copy reaches provenance, and JSON inspection needs none | `TestCompactionToolInputProvenanceMeasuresTheBoundInputVerbatim` |
+
+The P2 case is load-bearing rather than illustrative: on the reviewed tree it answers `OriginalBytes:449`,
+digest `f99c91d1…` and `BytesSaved:351` for a 450-byte input, and on this tree 450, `dbba7b73…` and 352 —
+the four claims the finding names (`original_bytes`, `original_sha256`, the condensed `orig_bytes`/`sha256`
+pair, and the saved-byte total) fail together when the trim returns.
+
+~~~text
+$ cd ccc && env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	101.265s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	70.133s
+?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
+?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
+?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.980s
+?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.828s
+~~~
+
+~~~text
+$ env -u GOROOT python scripts/gate.py
+gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0010
+gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
+  PASS     gofmt       3684 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        4 package(s) ok (in ccc)
+  SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin…[this record's elision]
+  PASS     selftest    Ran 611 tests in 86.024s (rc=0)
+  PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5899 …[this record's elision]
+  PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
+  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | … | docs/evidence/0010-citations.tsv: 34 row(s) verified | …[this record's elision]
+  PASS     secrets     no leaks found in 327 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+GATE: PASS (partial: portability did not run — see reasons above)
+~~~
+
+`citations` verifies this round's added row, so the manifest's 34 rows are the 34 tests the two stages
+cite. The optional `portability` step answers the same `INCOMPLETE` §7 discloses, for the same reason (the
+host's cached checkout is not the pin, and this host's clone limit cannot materialise one); the required
+four steps are `PASS`. `git ls-files --eol` reports no `i/crlf` line.

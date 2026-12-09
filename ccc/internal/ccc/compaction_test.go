@@ -2,6 +2,8 @@ package ccc
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
@@ -12,8 +14,6 @@ import (
 	"unicode/utf8"
 )
 
-// compactionLongText is a recorded output large enough for both policies' defaults: light's 1024-byte
-// bound and dense's 256-byte bound both shorten it.
 func compactionLongText() string {
 	lines := make([]string, 0, 40)
 	for index := 0; index < 20; index++ {
@@ -29,9 +29,6 @@ func compactionLongText() string {
 	return strings.Join(lines, "\n")
 }
 
-// compactionConversation is a synthetic characterized read with the shapes compaction must handle:
-// dialogue needing normalization, a linked tool call with a large argument object, a large linked result
-// with multi-byte text, and a record with nothing to compact.
 func compactionConversation() Conversation {
 	input := `{"file_path":"/home/user/code/example-api/internal/retry/policy.go",` +
 		`"limit":200,"notes":"` + strings.Repeat("read the whole policy before answering. ", 8) + `"}`
@@ -91,8 +88,8 @@ func spanKinds(spans []CompactionSpan) map[string]int {
 	return counts
 }
 
-// compactionFieldJSON answers the audit's own wire form for one field, so an empty collection is pinned
-// to the array the goal's edge cases name rather than to a null a caller cannot iterate.
+// An empty collection is pinned to the array the goal's edge cases name, not to a null a caller cannot
+// iterate.
 func compactionFieldJSON(t *testing.T, report CompactionReport, field string) string {
 	t.Helper()
 	encoded, err := json.Marshal(report)
@@ -599,7 +596,6 @@ func TestCompactionCondensesALargeToolInputToValidJSON(t *testing.T) {
 	if got := light.outcome.conversation.Messages[2].ToolCalls[0].InputJSON; got != conversation.Messages[2].ToolCalls[0].InputJSON {
 		t.Error("light rewrote a tool call's arguments")
 	}
-	// The threshold bounds only what exceeds it: an argument object under it keeps its exact bytes.
 	short := Conversation{
 		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "short-input"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
@@ -620,6 +616,52 @@ func TestCompactionCondensesALargeToolInputToValidJSON(t *testing.T) {
 	if got, want := small.outcome.conversation.Messages[0].ToolCalls[0].InputJSON,
 		short.Messages[0].ToolCalls[0].InputJSON; got != want {
 		t.Errorf("dense rewrote a below-threshold argument object: %q, want %q", got, want)
+	}
+}
+
+// TestCompactionToolInputProvenanceMeasuresTheBoundInputVerbatim pins the provenance of an argument text
+// whose own bytes end in whitespace (a Codex apply_patch): the span, the condensed object and the byte
+// totals describe the bound call.InputJSON, not a trimmed value no source holds.
+func TestCompactionToolInputProvenanceMeasuresTheBoundInputVerbatim(t *testing.T) {
+	raw := "*** Begin Patch\n" +
+		strings.Repeat("*** Update File: internal/retry/policy.go\n", 10) +
+		"*** End Patch\n"
+	conversation := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "compaction-provenance"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "assistant",
+				ToolCalls: []ToolCall{{ToolUseID: "call_patch", Name: "apply_patch", InputJSON: raw}}},
+			{Ordinal: 1, Role: "user",
+				ToolResults: []ToolResult{{ToolUseID: "call_patch", Status: "completed",
+					ContentRaw: "Applied.", ContentDecoded: true, ContentSize: len("Applied.")}}},
+		},
+	}
+	run := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyDense,
+		func(options *ContinueOptions) { options.ProtectRecent = new(int) }))
+	report := run.outcome.report
+	if len(report.CompactedSpans) != 1 {
+		t.Fatalf("the run answered %d span(s): %+v", len(report.CompactedSpans), report.CompactedSpans)
+	}
+	sum := sha256.Sum256([]byte(raw))
+	if span := report.CompactedSpans[0]; span.Kind != CompactionSpanToolInput ||
+		span.OriginalBytes != len(raw) || span.OriginalSHA256 != hex.EncodeToString(sum[:]) {
+		t.Errorf("the span does not describe the bound input: %+v, want %d bytes ending %q",
+			span, len(raw), raw[len(raw)-1:])
+	}
+	condensed := run.outcome.conversation.Messages[0].ToolCalls[0].InputJSON
+	var object map[string]any
+	if err := json.Unmarshal([]byte(condensed), &object); err != nil {
+		t.Fatalf("the condensed argument is not valid JSON: %v (%q)", err, condensed)
+	}
+	if object["_ccc_compacted"] != true || object["orig_bytes"] != float64(len(raw)) ||
+		object["sha256"] != hex.EncodeToString(sum[:])[:8] {
+		t.Errorf("the condensed provenance measures other bytes: %v, want orig_bytes=%d sha256=%s",
+			object, len(raw), hex.EncodeToString(sum[:])[:8])
+	}
+	if report.Totals.OriginalBytes != len(raw) || report.Totals.BytesSaved != len(raw)-len(condensed) {
+		t.Errorf("totals = %+v, want %d byte(s) saved from %d", report.Totals,
+			len(raw)-len(condensed), len(raw))
 	}
 }
 

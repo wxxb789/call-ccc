@@ -11,7 +11,6 @@ import (
 	"go.kenn.io/agentsview/internal/config"
 )
 
-// compactionSessionID is the committed compaction fixture's own session id.
 const compactionSessionID = "d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58"
 
 // compactionPair names the pairs the shipped help surface says perform compaction: the five selection
@@ -406,7 +405,6 @@ func TestCompactionIsRefusedOnAnArchiveReadWithTheFailureExit(t *testing.T) {
 	}
 }
 
-// archiveContinueReads answers one archive projection, which compaction refuses.
 type archiveContinueReads struct{}
 
 func (archiveContinueReads) Read(context.Context, ccc.Ref) (ccc.Conversation, error) {

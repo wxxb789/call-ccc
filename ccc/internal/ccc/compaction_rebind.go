@@ -1,9 +1,7 @@
 package ccc
 
-// rebindSelection answers the same closed selection over a compacted document: the binding is re-minted
-// by the keep-all pass over the transform's output, and every handle the selection carries is remapped
-// by the position the read gave it. Compaction preserves record, call and result counts and order, so a
-// gap is the binding refusing its own occurrence rather than a shape the transform produced.
+// Compaction preserves record, call and result counts and order, so a gap here is the binding refusing its
+// own occurrence rather than a shape the transform produced.
 func rebindSelection(original closedSelection, compacted Conversation) (closedSelection, error) {
 	next := keepAll(compacted)
 	oldHandles := original.binding.recordHandles()
