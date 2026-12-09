@@ -276,8 +276,16 @@ func (b *codexRolloutBuilder) countWithheldRecords(messages []Message) {
 			b.lossSidechain++
 			continue
 		}
+		if message.IsSystem {
+			b.lossSystemRecords++
+			continue
+		}
+		if reasoningOnlyRecord(message) {
+			b.lossReasoning++
+			continue
+		}
 		switch role := parser.RoleType(message.Role); {
-		case message.IsSystem, role == parser.RoleSystem:
+		case role == parser.RoleSystem:
 			b.lossSystemRecords++
 		case role == parser.RoleTool:
 			b.lossToolRoleMessages++
@@ -319,8 +327,7 @@ func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecor
 		return
 	}
 	dialogue := dialogueOf(message)
-	if len(message.ToolResults) == 0 && len(message.ToolCalls) == 0 && strings.TrimSpace(message.Thinking) != "" &&
-		strings.TrimSpace(dialogue.Text) == "" && dialogue.State != dialogueUnestablished {
+	if reasoningOnlyRecord(message) {
 		b.lossReasoning++
 		return
 	}

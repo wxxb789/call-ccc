@@ -927,7 +927,7 @@ func TestSummaryLeavesOutBookkeepingRowsWithNoEvidence(t *testing.T) {
 	)
 	binding := keepAll(read)
 	positions, withheld, err := summaryDeliverablePositions(
-		binding, binding.recordHandles(), allPositions(binding))
+		binding, binding.recordHandles(), allPositions(binding), summaryDelivery{})
 	if err != nil {
 		t.Fatalf("planning the delivery: %v", err)
 	}

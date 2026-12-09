@@ -261,7 +261,12 @@ func runSummary(
 		}
 	}
 	strict := opts.StrictSelection != nil && *opts.StrictSelection
-	positions, withheld, err := summaryDeliverablePositions(binding, handles, positions)
+	route, err := targetRouteFor(strings.ToLower(strings.TrimSpace(opts.Target)))
+	if err != nil {
+		return nil, err
+	}
+	positions, withheld, err := summaryDeliverablePositions(binding, handles, positions,
+		summaryDelivery{withholdsReasoningOnly: route.WithholdsReasoningOnly})
 	if err != nil {
 		return nil, err
 	}
@@ -431,14 +436,25 @@ func summaryDispositionRows(
 	return rows
 }
 
+// summaryDelivery is the target's own half of the summary's delivery rule: the record shapes its writer
+// holds no target record for even when a summary's stream carries them. A route declares the shape; the
+// writer's own withheld accounting states the omission under the category its unflagged walk states for
+// the same record.
+type summaryDelivery struct {
+	withholdsReasoningOnly bool
+}
+
 // The seam's own delivery rule bounds what the carried set is: a record with nothing to hold is omitted
 // (recordCarriesNothing, or a bookkeeping row's text no target holds) rather than lowered as an empty
 // container or planned in for a refusal, so a summary never refuses a conversion the unsummarized run
-// performs cleanly. A bookkeeping row's text is an omission every writer states under its own category
-// with no target record to write; those rows are answered beside the delivered set so the writer counts
-// them rather than lose the count with the record.
+// performs cleanly. A record every writer answers by writing nothing -- a sidechain turn, whose whole
+// content is a subagent's, and a reasoning-only row on a target that records reasoning only as its
+// provider's artifact -- is withheld the same way, because planning it in asks the writer for target
+// history it deliberately never writes. A bookkeeping row's text is an omission every writer states under
+// its own category with no target record to write; those rows are answered beside the delivered set so
+// the writer counts them rather than lose the count with the record.
 func summaryDeliverablePositions(
-	binding boundSource, handles []recordHandle, positions []int,
+	binding boundSource, handles []recordHandle, positions []int, delivery summaryDelivery,
 ) ([]int, []Message, error) {
 	delivered := make([]int, 0, len(positions))
 	var withheld []Message
@@ -446,6 +462,11 @@ func summaryDeliverablePositions(
 		bound, held := binding.record(handles[position])
 		if !held {
 			return nil, nil, errBindingGap
+		}
+		if bound.message.IsSidechain ||
+			(delivery.withholdsReasoningOnly && reasoningOnlyRecord(bound.message)) {
+			withheld = append(withheld, bound.message)
+			continue
 		}
 		if summaryCarriesOnlySuppressedText(bound.message) {
 			withheld = append(withheld, bound.message)

@@ -58,6 +58,10 @@ D4-routes	TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact	./internal/ccc	
 D4-closure-routes	TestSummaryReplacePullsAClosureCounterpartOnEverySeamRoute	./internal/ccc	multi-target closure
 D4-pairing-preserved	TestSummaryKeepsThePairingTheReadCouldNotCloseUnpaired	./internal/ccc	multi-target closure
 D4-withheld-routes	TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute	./internal/ccc	multi-target lowering
+D4-target-inexpressible	TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute	./internal/ccc	multi-target lowering
+D4-codex-reasoning-only	TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream	./internal/ccc	multi-target lowering
+D4-reasoning-item	TestPiSelectedConversionCarriesATraceOnlyRecord	./internal/ccc	multi-target lowering
+D4-reasoning-standalone	TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow	./internal/ccc	summarize --select
 D4-handoff-boundary	TestSummaryHandoffFollowsTheLastCompactionBoundary	./internal/ccc	multi-target lowering
 D4-handoff-offline	TestSummaryHandoffSkipsAnOffLineRecordAfterTheBoundary	./internal/ccc	multi-target lowering
 D4-strict	TestSummaryContinueStrictRefusesASplitBoundary	./cmd/ccc	strict boundary

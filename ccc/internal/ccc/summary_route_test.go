@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 type summaryRouteCase struct {
@@ -574,4 +577,229 @@ func summaryEntryBoundary(target, line string) bool {
 			strings.Contains(line, `"isCompactSummary":true`)
 	}
 	return strings.Contains(line, `"type":"compaction"`)
+}
+
+// TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream pins review round 3's P1: the carried
+// Codex reader answers a readable reasoning item as an assistant row with a non-empty trace and an
+// explicitly empty dialogue projection. Claude Code records reasoning only as its provider's own signed
+// artifact, so its writer holds no record for the row and the unflagged conversion counts reasoning_text.
+// A summary that planned the row as required refused the whole conversion with
+// ErrUnrepresentableSelection; the delivery rule withholds it instead, and the unflagged omission, the
+// installed transcript's silence about the trace and the structural read-back all survive.
+func TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream(t *testing.T) {
+	const trace = "The budget constant is the one to cite."
+	fixture := fixturePath(t, filepath.Join("codex", "2026", "05", "08",
+		"rollout-2026-05-08T08-45-00-"+codexCompactionFixtureRef.ID+".jsonl"))
+	destination := filepath.Join("2026", "05", "08",
+		"rollout-2026-05-08T08-45-00-"+codexCompactionFixtureRef.ID+".jsonl")
+	cfg, sourcePath := sourceFixtureCopy(t, fixtureConfig(t), parser.AgentCodex, fixture, destination)
+	appendGrowth(t, sourcePath, "codex-reasoning-only.jsonl")
+
+	conversation, err := NewSourceReader(cfg).Read(context.Background(), codexCompactionFixtureRef)
+	if err != nil {
+		t.Fatalf("reading the grown rollout: %v", err)
+	}
+	reasoningRows := 0
+	for _, message := range conversation.Messages {
+		if message.DialogueProjected && message.Dialogue == "" && len(message.ToolCalls) == 0 &&
+			len(message.ToolResults) == 0 && strings.TrimSpace(message.Thinking) == trace {
+			reasoningRows++
+		}
+	}
+	if reasoningRows != 1 {
+		t.Fatalf("the grown rollout holds %d reasoning-only row(s) carrying %q, want 1",
+			reasoningRows, trace)
+	}
+
+	handoff := filepath.Join(t.TempDir(), "handoff.md")
+	handoffBody := "Resume the retry work: four attempts, 120 seconds per session.\n"
+	if err := os.WriteFile(handoff, []byte(handoffBody), 0o600); err != nil {
+		t.Fatalf("writing the handoff file: %v", err)
+	}
+	home, _ := claudeTargetHome(t)
+	run := func(t *testing.T, name string, mutate func(*ContinueOptions)) (ContinueResult, []byte) {
+		t.Helper()
+		options := ContinueOptions{
+			Ref: codexCompactionFixtureRef, Target: TargetClaude, Config: cfg, TargetHome: home,
+			TargetBinary: missingTargetBinary, Verify: VerifyNone,
+		}
+		if mutate != nil {
+			mutate(&options)
+		}
+		result, err := Continue(context.Background(), options)
+		if err != nil {
+			t.Fatalf("%s: continuing into Claude Code: %v", name, err)
+		}
+		data, err := os.ReadFile(result.TargetSession.Path)
+		if err != nil {
+			t.Fatalf("%s: reading the installed transcript: %v", name, err)
+		}
+		return result, data
+	}
+	unflagged, unflaggedData := run(t, "unflagged", nil)
+	unflaggedLoss := lossCount(t, unflagged.Conversion.Losses, "reasoning_text")
+	if unflaggedLoss.Count != 1 || unflaggedLoss.Disposition != DispositionOmitted {
+		t.Fatalf("the unflagged conversion states reasoning_text = %+v, want one omission", unflaggedLoss)
+	}
+	if bytes.Contains(unflaggedData, []byte(trace)) {
+		t.Error("the unflagged Claude transcript holds the source's plaintext trace")
+	}
+
+	style := SummaryStyleBrief
+	variants := []struct {
+		name      string
+		wantTerms []string
+		mutate    func(*ContinueOptions)
+	}{
+		{"summary", nil, func(options *ContinueOptions) { options.Summary = &style }},
+		{"summary-file", []string{"Resume the retry work", "four attempts"}, func(options *ContinueOptions) {
+			options.SummaryFile = &handoff
+		}},
+	}
+	for _, variant := range variants {
+		t.Run(variant.name, func(t *testing.T) {
+			result, data := run(t, variant.name, variant.mutate)
+			if result.Conversion.State != ConversionStateConverted || result.Conversion.Summary == nil {
+				t.Fatalf("conversion = %+v, want a converted summary run", result.Conversion)
+			}
+			loss := lossCount(t, result.Conversion.Losses, "reasoning_text")
+			if loss.Count != unflaggedLoss.Count || loss.Disposition != unflaggedLoss.Disposition {
+				t.Errorf("reasoning_text = %+v with the summary, %+v unflagged", loss, unflaggedLoss)
+			}
+			if result.Verification.Structure.State != VerificationStateVerified {
+				t.Errorf("structure = %+v", result.Verification.Structure)
+			}
+			if !bytes.Contains(data, []byte("[ccc:summary schema=")) {
+				t.Error("the installed transcript carries no summary record")
+			}
+			for _, term := range variant.wantTerms {
+				if !bytes.Contains(data, []byte(term)) {
+					t.Errorf("the installed transcript does not hold the supplied handoff's %q", term)
+				}
+			}
+			if bytes.Contains(data, []byte(trace)) {
+				t.Error("the installed transcript holds the source's plaintext trace")
+			}
+			reconcileSummaryDispositions(t, result)
+		})
+	}
+}
+
+// TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute completes the round-3 audit on the
+// shapes the seam's writers answer without a target record. A reasoning-only row is planned only where
+// the target persists the trace: Pi and OMP write it as a `thinking` block, OpenCode as a reasoning part,
+// and each selected lowering must count the written block as the record's own evidence. Codex records
+// reasoning only as its provider's artifact, so it withholds the row exactly as Claude Code does. A
+// sidechain turn has no record on any route, so every route withholds it, and each writer's own count
+// keeps the omission its unflagged conversion states.
+func TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute(t *testing.T) {
+	const (
+		trace     = "The budget constant is the one to cite."
+		subagent  = "The subagent's own turn."
+		carriesIt = "the document holds the trace"
+	)
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "Which constant holds the budget?",
+			DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Thinking: trace, DialogueProjected: true,
+			SourceUUID: "a1", SourceParentUUID: "u0"},
+		// A subagent turn the read surfaces without a recorded relation: the unflagged line walk cannot
+		// place it off the line, so the writer counts it as the sidechain omission it is.
+		Message{Ordinal: 2, Role: "assistant", IsSidechain: true, Dialogue: subagent,
+			DialogueProjected: true},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "SessionBudgetSeconds, in budget.go.",
+			DialogueProjected: true, SourceUUID: "a3", SourceParentUUID: "a1"},
+	)
+	carriesTrace := map[string]bool{TargetPi: true, TargetOMP: true, TargetOpenCode: true}
+	style := SummaryStyleBrief
+	in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
+	for _, target := range []string{TargetCodex, TargetPi, TargetOMP, TargetOpenCode} {
+		t.Run(target, func(t *testing.T) {
+			route, err := targetRouteFor(target)
+			if err != nil {
+				t.Fatalf("resolving %q: %v", target, err)
+			}
+			unflagged, err := convertWithBinding(route, conversation, in)
+			if err != nil {
+				t.Fatalf("converting without a summary: %v", err)
+			}
+			run, err := runSummary(conversation, conversation, nil, "", ContinueOptions{
+				Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+			})
+			if err != nil {
+				t.Fatalf("summarizing: %v", err)
+			}
+			selected, err := route.ConvertSelected(*run.selection, in)
+			if err != nil {
+				t.Fatalf("lowering the summary's selection: %v", err)
+			}
+			for _, category := range []string{"reasoning_text", "sidechain_messages"} {
+				got := lossCount(t, selected.Losses, category)
+				want := lossCount(t, unflagged.Losses, category)
+				if want.Count != 1 {
+					t.Fatalf("the unflagged run states %s = %d, so the case proves nothing",
+						category, want.Count)
+				}
+				if got.Count != want.Count || got.Disposition != want.Disposition {
+					t.Errorf("%s = %+v with the summary, %+v unflagged", category, got, want)
+				}
+			}
+			if holds := bytes.Contains(selected.Data, []byte(trace)); holds != carriesTrace[target] {
+				t.Errorf("%s = %v on this route, want %v", carriesIt, holds, carriesTrace[target])
+			}
+			if bytes.Contains(selected.Data, []byte(subagent)) {
+				t.Error("the target document holds the subagent's own turn")
+			}
+			items := summaryTargetItems(t, selected)
+			if len(items) == 0 {
+				t.Fatal("the summary lowered no target item at all")
+			}
+			reasoned := false
+			for _, item := range items {
+				if item.Kind == ItemReasoning || (item.Kind == ItemAssistant &&
+					strings.Contains(item.Text, trace)) {
+					reasoned = true
+				}
+			}
+			if reasoned != carriesTrace[target] {
+				t.Errorf("the item table names the trace = %v, want %v", reasoned, carriesTrace[target])
+			}
+		})
+	}
+}
+
+// TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow pins the line the delivery rule
+// draws: `ccc summarize` has no target, so a reasoning-only record stays in its coverage; a target whose
+// writer records reasoning only as its provider's own artifact withholds the row from its own stream and
+// states the omission through the writer's count instead.
+func TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow(t *testing.T) {
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "Which constant holds the budget?",
+			DialogueProjected: true},
+		Message{Ordinal: 1, Role: "assistant", Thinking: "The budget constant is the one to cite.",
+			DialogueProjected: true},
+	)
+	read.Source.SourcePath = ""
+	artifact, err := SummarizeSource(context.Background(), SummarizeOptions{
+		Ref:    Ref{Provider: "claude", ID: "source-session"},
+		Reader: &summaryFakeReader{conversation: read}, Style: SummaryStyleBrief,
+	})
+	if err != nil {
+		t.Fatalf("summarizing the source on its own: %v", err)
+	}
+	if artifact.Coverage.RecordCount != len(read.Messages) {
+		t.Errorf("standalone coverage = %d, want every %d record the read carries",
+			artifact.Coverage.RecordCount, len(read.Messages))
+	}
+	style := SummaryStyleBrief
+	run, err := runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "source-session"}, Target: TargetCodex, Summary: &style,
+	})
+	if err != nil {
+		t.Fatalf("summarizing into Codex: %v", err)
+	}
+	if run.artifact.Coverage.RecordCount != 1 {
+		t.Errorf("the Codex run's coverage = %d, want the one record its writer has a record for",
+			run.artifact.Coverage.RecordCount)
+	}
 }

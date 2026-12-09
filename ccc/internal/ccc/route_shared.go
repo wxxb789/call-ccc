@@ -143,6 +143,15 @@ func plainRoundTripReader() roundTripReader {
 	}
 }
 
+// piRoundTripReader is the Pi family's own: the same rules as the plain reader, plus the `thinking` block
+// the family's reader projects as a message's plaintext trace, which is the shape those writers persist a
+// source trace in.
+func piRoundTripReader() roundTripReader {
+	reader := plainRoundTripReader()
+	reader.reasoning = true
+	return reader
+}
+
 func probeBinary(
 	ctx context.Context, binary, defaultBinary string,
 	versionOf func(output string) string,

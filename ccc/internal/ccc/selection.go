@@ -224,6 +224,21 @@ func recordCarriesNothing(message Message, linkedResult bool) bool {
 	return dialogueOf(message).Text == ""
 }
 
+// reasoningOnlyRecord answers whether a record's whole content is one plaintext reasoning trace: no
+// recorded call, no recorded result, a trace, and an empty dialogue the read answered (or established
+// from empty content). Codex records such a row for every readable reasoning item, and the carried
+// Claude reader answers the same shape for a thinking-only assistant entry. Claude Code and Codex record
+// reasoning only as their provider's own signed artifact, so their writers hold no record for the row and
+// count it under reasoning_text; Pi, OMP and OpenCode persist the trace as a block of the assistant
+// message. The summary's delivery rule asks the route before it carries the row, and the writers' own
+// withheld accounting asks the same question, so the rule is answered once.
+func reasoningOnlyRecord(message Message) bool {
+	dialogue := dialogueOf(message)
+	return len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 &&
+		strings.TrimSpace(message.Thinking) != "" && strings.TrimSpace(dialogue.Text) == "" &&
+		dialogue.State != dialogueUnestablished
+}
+
 // invocationUnit answers the call occurrence one recorded call row stands for: the row itself, or the
 // first row of the group the reader projected one invocation into (a Codex multi-file apply_patch). The
 // writer coalesces the same group, so a projection is never counted as a second call.

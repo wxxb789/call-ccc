@@ -487,6 +487,11 @@ func (b *piSessionBuilder) writeAssistantMessage(text string, message Message, c
 	if text != "" {
 		b.items = append(b.items, TargetItem{Kind: ItemAssistant, Text: text, SourcePosition: b.itemPosition})
 	}
+	if strings.TrimSpace(message.Thinking) != "" {
+		b.items = append(b.items, TargetItem{
+			Kind: ItemReasoning, Text: message.Thinking, SourcePosition: b.itemPosition,
+		})
+	}
 }
 
 func (b *piSessionBuilder) modelField(message Message) string {

@@ -241,6 +241,10 @@ func (b *claudeTranscriptBuilder) countWithheldRecords(messages []Message) {
 			b.lossSystemRecords++
 			continue
 		}
+		if reasoningOnlyRecord(message) {
+			b.lossReasoning++
+			continue
+		}
 		if strings.TrimSpace(message.Model) != "" {
 			b.lossModels++
 		}
@@ -302,8 +306,7 @@ func (b *claudeTranscriptBuilder) writeMessage(message Message, plan *selectionR
 		return
 	}
 	dialogue := dialogueOf(message)
-	if len(message.ToolResults) == 0 && len(message.ToolCalls) == 0 && strings.TrimSpace(message.Thinking) != "" &&
-		strings.TrimSpace(dialogue.Text) == "" && dialogue.State != dialogueUnestablished {
+	if reasoningOnlyRecord(message) {
 		b.lossReasoning++
 		return
 	}

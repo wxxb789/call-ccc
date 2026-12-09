@@ -56,6 +56,11 @@ const (
 	ItemToolCall           TargetItemKind = "tool_call"
 	ItemToolResult         TargetItemKind = "tool_result"
 	ItemCompactionBoundary TargetItemKind = "compaction_boundary"
+	// ItemReasoning is one plaintext reasoning trace a target persists as its own renderable block (Pi's
+	// and OMP's `thinking` block). It is the evidence for a record whose whole content is that trace,
+	// which the dialogue kinds cannot state, and the round-trip comparison reads it back from the trace
+	// the inherited reader projects from the installed message.
+	ItemReasoning TargetItemKind = "reasoning_trace"
 )
 
 // TargetItem is one written piece of evidence verified during structural read-back.

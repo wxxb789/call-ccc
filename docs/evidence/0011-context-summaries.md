@@ -146,11 +146,39 @@ tool-use id) stays unpaired after a summary replaces one of those calls, and the
 `unpaired_tool_results` instead of publishing an invented link
 (`TestSummaryKeepsThePairingTheReadCouldNotCloseUnpaired`). And a bookkeeping record whose whole content
 is text no target holds is filtered out before lowering, but the writer still counts its normal
-`system_records` (or `tool_role_messages` / `unclassified_role_messages` / `sidechain_messages`)
-omission from the withheld set, so requesting a summary never understates `conversion.losses[]`
+`system_records` (or `tool_role_messages` / `unclassified_role_messages`) omission from the withheld
+set, so requesting a summary never understates `conversion.losses[]`
 (`TestSummaryKeepsTheSystemRecordOmissionInTheConversionLosses`,
-`TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute`). A split call/result pair is
-pulled into the retained tail when no strict arm is requested:
+`TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute`).
+
+The delivery rule also withholds the records no target writer answers with a record of its own, which
+review round 3 found planned as required: a sidechain turn (every writer's first branch omits it) and,
+on a target that records reasoning only as its provider's own signed artifact (Claude Code and Codex),
+a reasoning-only row. Planning either one made `closeSummaryStream` require an emitted record the writer
+produces no item for, so the whole conversion refused with `ErrUnrepresentableSelection` — including the
+Codex → Claude pair the unflagged run converts cleanly. Withheld, the same writer count states the
+omission the unflagged run states (`sidechain_messages`, `reasoning_text`), and
+`TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream` (prepend and `--summary-file` over a
+Codex rollout grown by the committed `codex-reasoning-only.jsonl` fragment) and
+`TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute` (all four Claude Code source targets)
+pin the lowered documents, the loss parity and the structural read-back.
+
+The three targets that persist a plaintext trace carry it instead: Pi and OMP write it as a `thinking`
+block of the assistant message, OpenCode as a reasoning part. Pi's and OMP's selected lowering names that
+block as the record's own plan evidence (`ItemReasoning`, whose text the round-trip comparison reads back
+from the installed message), OpenCode's assistant item already carries the rendered reasoning part, and
+`TestPiSelectedConversionCarriesATraceOnlyRecord` pins the Pi ledger. `ccc summarize` has no target, so
+its coverage stays target-independent and includes the row
+(`TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow`).
+
+Two selected-lowering refusals remain deliberate and are not delivery-rule omissions: Q-0009d-01 settles
+that a delivered record whose own text has no truthful target record refuses even when the record also
+carries tool evidence (the Claude Code and Codex writers), and Q-0020-02 settles that OpenCode refuses a
+closed result with no recorded status word rather than publish the unflagged writer's `completed` mapping.
+A summary run over a transcript holding those shapes answers them as the same seam rules, not as a row
+the writer skips.
+
+A split call/result pair is pulled into the retained tail when no strict arm is requested:
 
 ```text
 $ ccc continue ... --summary evidence --summary-mode replace --summary-keep-recent 5 --json
@@ -281,20 +309,20 @@ counting one ordinal, so a malformed report fails the region/totals reconciliati
 
 ```text
 $ (cd ccc && env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...)
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	96.737s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	59.692s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	92.887s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	53.003s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.689s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.824s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.646s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.778s
 
 $ env -u GOROOT python scripts/gate.py
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
-The gate's required steps were `parity PASS`, `oraclelock PASS`, `citations PASS` (347 rows across 17
-manifests, 51 of them this goal's) and `selftest PASS` (632 tests); `gofmt` (3695 files), `build`, `vet`,
-`test` and `secrets` passed, and `portability` was disclosed as its own optional step (the host cache is
-not a clean checkout of the pin). `git ls-files --eol` reports no `i/crlf` entry.
+The gate's required steps were `parity PASS`, `oraclelock PASS`, `citations PASS` (351 rows across 17
+manifests, 55 of them this goal's) and `selftest PASS` (632 tests); `gofmt` (3695 files), `build`, `vet`,
+`test` (4 packages) and `secrets` passed, and `portability` was disclosed as its own optional step (the
+host cache is not a clean checkout of the pin). `git ls-files --eol` reports no `i/crlf` entry.

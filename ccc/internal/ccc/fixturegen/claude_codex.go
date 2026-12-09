@@ -526,3 +526,20 @@ func codexGrowthTurn() string {
 		testjsonl.CodexMsgJSON("assistant", growthAnswer, "2026-05-04T09:16:24.000Z"),
 	)
 }
+
+// codexGrowthReasoning is the one shape a Codex rollout records that has no dialogue: a reasoning item
+// whose readable summary the inherited reader keeps as a thinking row with an explicitly empty dialogue
+// projection. It is grown onto the 2026-05-08 rollout, so its instant follows that file's last record.
+func codexGrowthReasoning() string {
+	return testjsonl.JoinJSONL(marshal(map[string]any{
+		"timestamp": "2026-05-08T08:52:08.000Z",
+		"type":      "response_item",
+		"payload": map[string]any{
+			"type": "reasoning",
+			"summary": []map[string]any{{
+				"type": "summary_text",
+				"text": "The budget constant is the one to cite.",
+			}},
+		},
+	}))
+}
