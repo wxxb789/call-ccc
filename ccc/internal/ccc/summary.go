@@ -1,0 +1,737 @@
+package ccc
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const (
+	SummaryModePrepend = "prepend"
+	SummaryModeReplace = "replace"
+)
+
+const (
+	summaryDefaultMaxBytes   = 4096
+	summaryMinMaxBytes       = 256
+	summaryMaxMaxBytes       = 65536
+	summaryDefaultKeepRecent = 2
+)
+
+var (
+	ErrBadSummary = errors.New("the summary request cannot be honoured")
+	// ErrSummaryUnsupported is answered before any source is opened.
+	ErrSummaryUnsupported = errors.New("summaries are not performed on this pair by this build")
+	// ErrSummarySourceUnsupported is answered after the read: the command line was valid and this read
+	// cannot supply the closure's facts.
+	ErrSummarySourceUnsupported = errors.New("summaries are not performed on this read by this build")
+	// ErrSummaryInputInvalid is answered after the read and before any target file exists.
+	ErrSummaryInputInvalid = errors.New("the supplied summary file cannot be used")
+)
+
+func IsSummaryRefusal(err error) bool {
+	return errors.Is(err, ErrBadSummary) || errors.Is(err, ErrSummaryUnsupported)
+}
+
+type summarySettings struct {
+	style      string
+	mode       string
+	regions    []selectionRegion
+	regionsSet bool
+	keepRecent int
+	maxBytes   int
+	file       *string
+}
+
+func summaryRequested(opts ContinueOptions) bool {
+	return opts.Summary != nil || opts.SummaryFile != nil || opts.SummaryMode != nil ||
+		opts.SummaryRegions != nil || opts.SummaryKeepRecent != nil || opts.SummaryMaxBytes != nil
+}
+
+func summaryFlags(opts ContinueOptions) string {
+	var supplied []string
+	for _, flag := range []struct {
+		name string
+		set  bool
+	}{
+		{"--summary", opts.Summary != nil},
+		{"--summary-file", opts.SummaryFile != nil},
+		{"--summary-mode", opts.SummaryMode != nil},
+		{"--summary-regions", opts.SummaryRegions != nil},
+		{"--summary-keep-recent", opts.SummaryKeepRecent != nil},
+		{"--summary-max-bytes", opts.SummaryMaxBytes != nil},
+	} {
+		if flag.set {
+			supplied = append(supplied, flag.name)
+		}
+	}
+	return strings.Join(supplied, ", ")
+}
+
+func CheckSummaryRequest(opts ContinueOptions) error {
+	if !summaryRequested(opts) {
+		return nil
+	}
+	route, err := targetRouteFor(strings.ToLower(strings.TrimSpace(opts.Target)))
+	if err != nil {
+		return err
+	}
+	supplied := summaryFlags(opts)
+	if !selectionPair(route, opts.Ref) {
+		return fmt.Errorf("%w: %s is refused on this pair (this run reads %q and writes %q). "+
+			"Summaries are performed on the pairs with a selection lowering (%s), and every other pair "+
+			"is refused by name", ErrSummaryUnsupported, supplied, opts.Ref.Provider, route.Name,
+			selectionPairSentence(selectionPairNames()))
+	}
+	_, err = newSummarySettings(opts)
+	return err
+}
+
+func newSummarySettings(opts ContinueOptions) (summarySettings, error) {
+	settings := summarySettings{
+		mode: SummaryModePrepend, keepRecent: summaryDefaultKeepRecent, maxBytes: summaryDefaultMaxBytes,
+	}
+	if opts.Summary != nil && opts.SummaryFile != nil {
+		return summarySettings{}, fmt.Errorf(
+			"%w: --summary and --summary-file name two different summaries; supply one",
+			ErrBadSummary)
+	}
+	if opts.Summary == nil && opts.SummaryFile == nil {
+		return summarySettings{}, fmt.Errorf(
+			"%w: %s requires --summary or --summary-file: the other flags are that summary's settings",
+			ErrBadSummary, summaryFlags(opts))
+	}
+	if opts.Summary != nil {
+		switch *opts.Summary {
+		case SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions:
+			settings.style = *opts.Summary
+		default:
+			return summarySettings{}, fmt.Errorf(
+				"%w: --summary names %q; the styles are %s, %s and %s (case-sensitive)",
+				ErrBadSummary, *opts.Summary, SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions)
+		}
+	}
+	if opts.SummaryFile != nil {
+		settings.file = opts.SummaryFile
+	}
+	if opts.SummaryMode != nil {
+		switch *opts.SummaryMode {
+		case SummaryModePrepend, SummaryModeReplace:
+			settings.mode = *opts.SummaryMode
+		default:
+			return summarySettings{}, fmt.Errorf(
+				"%w: --summary-mode names %q; the modes are %s and %s (case-sensitive)",
+				ErrBadSummary, *opts.SummaryMode, SummaryModePrepend, SummaryModeReplace)
+		}
+	}
+	if opts.SummaryRegions != nil {
+		regions, err := parseSummarySpec("--summary-regions", *opts.SummaryRegions)
+		if err != nil {
+			return summarySettings{}, err
+		}
+		settings.regions, settings.regionsSet = regions, true
+	}
+	if opts.SummaryKeepRecent != nil {
+		if settings.mode != SummaryModeReplace {
+			return summarySettings{}, fmt.Errorf(
+				"%w: --summary-keep-recent is a setting of --summary-mode %s; it is refused under %s",
+				ErrBadSummary, SummaryModeReplace, settings.mode)
+		}
+		if *opts.SummaryKeepRecent < 0 {
+			return summarySettings{}, fmt.Errorf(
+				"%w: --summary-keep-recent names %d; it is a count of carried records at or above 0",
+				ErrBadSummary, *opts.SummaryKeepRecent)
+		}
+		settings.keepRecent = *opts.SummaryKeepRecent
+	}
+	if opts.SummaryMaxBytes != nil {
+		if *opts.SummaryMaxBytes < summaryMinMaxBytes || *opts.SummaryMaxBytes > summaryMaxMaxBytes {
+			return summarySettings{}, fmt.Errorf(
+				"%w: --summary-max-bytes names %d; the budget is between %d and %d bytes",
+				ErrBadSummary, *opts.SummaryMaxBytes, summaryMinMaxBytes, summaryMaxMaxBytes)
+		}
+		settings.maxBytes = *opts.SummaryMaxBytes
+	}
+	return settings, nil
+}
+
+func parseSummarySpec(flag, spec string) ([]selectionRegion, error) {
+	trimmed := strings.TrimSpace(spec)
+	if trimmed == "" {
+		return nil, fmt.Errorf(
+			"%w: %s is present with an empty specification: name ordinal values and ranges, as "+
+				"regions like 0-5,9,12-", ErrBadSummary, flag)
+	}
+	regions, err := parseSelectionSpec(trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s cannot be read: %v", ErrBadSummary, flag, err)
+	}
+	return regions, nil
+}
+
+type summaryStrictSplitRefusal struct {
+	callOrdinal   int
+	resultOrdinal int
+}
+
+func (e summaryStrictSplitRefusal) Error() string {
+	return fmt.Sprintf(
+		"%s: the call recorded at ordinal %d and the result recorded at ordinal %d that answers it would "+
+			"land on opposite sides of the --summary-keep-recent / replaced boundary; --strict-selection "+
+			"refuses a half-pair rather than pulling its counterpart into the retained tail",
+		ErrStrictSelection, e.callOrdinal, e.resultOrdinal)
+}
+
+func (e summaryStrictSplitRefusal) Unwrap() error { return ErrStrictSelection }
+
+type summaryRun struct {
+	artifact        SummaryArtifact
+	report          SummaryReport
+	losses          []Loss
+	conversation    Conversation
+	selection       *closedSelection
+	originPositions []int
+	dispositions    map[int]string
+	requirements    map[int]string
+}
+
+func runSummary(
+	read, stream Conversation, selection *closedSelection, boundarySHA string, opts ContinueOptions,
+) (*summaryRun, error) {
+	if !summaryRequested(opts) {
+		return nil, nil
+	}
+	if !characterizedRead(read) {
+		return nil, fmt.Errorf(
+			"%w: a summary needs the established call↔result facts of a characterized source read "+
+				"(the Claude Code transcript or the Codex rollout), and this run read %q from %q",
+			ErrSummarySourceUnsupported, read.Fidelity.ReadFrom, read.Source.Provider)
+	}
+	settings, err := newSummarySettings(opts)
+	if err != nil {
+		return nil, err
+	}
+	var binding boundSource = keepAll(stream)
+	if selection != nil {
+		binding = selection.binding
+	}
+	handles := binding.recordHandles()
+	positions := allPositions(binding)
+	if selection != nil {
+		if positions, err = carriedPositions(binding, selection); err != nil {
+			return nil, err
+		}
+	}
+	ordinals := recordOrdinals(stream)
+	space := ordinalSpaceOf(ordinals)
+	if settings.regionsSet {
+		if len(stream.Messages) == 0 {
+			return nil, fmt.Errorf(
+				"%w: the read returned no records, so --summary-regions has no ordinal to name "+
+					"(the read's ordinal space is empty)", ErrBadSummary)
+		}
+		if err := checkSummaryRegions(settings.regions, space,
+			strings.Join(spellOrdinalRuns(ordinals), ",")); err != nil {
+			return nil, err
+		}
+	}
+	strict := opts.StrictSelection != nil && *opts.StrictSelection
+	summarized, retained, closurePulled, err := summaryRegions(
+		stream, binding, handles, positions, settings, strict)
+	if err != nil {
+		return nil, err
+	}
+	artifact, span, err := newSummaryArtifact(stream, summarized, settings.style, SummaryOriginGenerated)
+	if err != nil {
+		return nil, err
+	}
+	if boundarySHA != "" {
+		artifact.Source.BoundarySHA256 = boundarySHA
+	}
+	var external *summaryExternal
+	if settings.file != nil {
+		loaded, err := loadSummaryFile(*settings.file, settings.maxBytes, read)
+		if err != nil {
+			return nil, err
+		}
+		external = &loaded
+		artifact.Origin = SummaryOriginExternalFile
+		artifact.Style = loaded.style
+	}
+	body, truncated := "", false
+	if external != nil {
+		body = summaryValidText(external.body)
+	} else {
+		body, truncated = boundSummaryBody(renderSummaryBody(artifact, span), settings.maxBytes)
+	}
+	artifact.BodyMarkdown = body
+	artifact.BodyBytes = len(body)
+	artifact.BodySHA256 = fullSHA256(body)
+	artifact.Truncated = truncated
+	envelope := artifact.Envelope()
+
+	combined, originPositions := buildSummaryStream(stream, retained, artifact)
+	product, err := closeWholeStream(combined)
+	if err != nil {
+		return nil, err
+	}
+	report := summaryReport(artifact, settings, summarized, retained, closurePulled,
+		ordinals, external)
+	if settings.regionsSet {
+		var notApplicable []int
+		carriedSet := make(map[int]bool, len(positions))
+		for _, position := range positions {
+			carriedSet[position] = true
+		}
+		for position, message := range stream.Messages {
+			if !carriedSet[position] && regionsName(settings.regions, message.Ordinal) {
+				notApplicable = append(notApplicable, message.Ordinal)
+			}
+		}
+		if len(notApplicable) > 0 {
+			class := compactionClass(notApplicable)
+			report.NotApplicable = &class
+		}
+	}
+	report.SummaryBytes = len(envelope)
+	report.Totals.SummaryBytes = len(envelope)
+	return &summaryRun{
+		artifact: artifact, report: report, losses: summaryLosses(artifact, settings, summarized),
+		conversation: combined, selection: &product, originPositions: originPositions,
+		dispositions: summaryDispositions(settings.mode, len(stream.Messages), summarized, retained),
+		requirements: summaryRequirements(selection),
+	}, nil
+}
+
+func summaryRequirements(selection *closedSelection) map[int]string {
+	requirements := map[int]string{}
+	if selection == nil {
+		return requirements
+	}
+	handles := selection.binding.recordHandles()
+	positionOf := make(map[recordHandle]int, len(handles))
+	for index, handle := range handles {
+		positionOf[handle] = index
+	}
+	for _, record := range selection.records {
+		if position, placed := positionOf[record.id]; placed {
+			requirements[position] = requirementName(record.requirement)
+		}
+	}
+	return requirements
+}
+
+func summaryDispositionRows(
+	writerRows []SelectionDisposition, run *summaryRun, read Conversation, compaction *compactionRun,
+	selected bool,
+) []SelectionDisposition {
+	writerBySource := make(map[int]SelectionDisposition, len(writerRows))
+	for _, row := range writerRows {
+		if row.Position < 0 || row.Position >= len(run.originPositions) {
+			continue
+		}
+		source := run.originPositions[row.Position]
+		if source < 0 {
+			continue
+		}
+		row.Position = source
+		writerBySource[source] = row
+	}
+	compactionBySource := make(map[int]SelectionDisposition)
+	if compaction != nil {
+		for _, row := range compaction.outcome.dispositions {
+			compactionBySource[row.Position] = row
+		}
+	}
+	rows := make([]SelectionDisposition, 0, len(read.Messages))
+	for position, message := range read.Messages {
+		row := SelectionDisposition{
+			Position: position, Ordinal: message.Ordinal, Requirement: "not-required",
+			Planned: planName(planOmit), Disposition: "omitted", PulledBy: -1,
+		}
+		if base, ok := compactionBySource[position]; ok {
+			row = base
+			row.Position = position
+		}
+		if writer, ok := writerBySource[position]; ok {
+			row = writer
+		}
+		if base, ok := compactionBySource[position]; ok {
+			row.Compaction = base.Compaction
+		}
+		mark := run.dispositions[position]
+		row.Summary = mark
+		switch mark {
+		case SummaryDispositionSummarizedReplaced, SummaryDispositionOmitted:
+			row.Planned = planName(planOmit)
+			row.Disposition = "omitted"
+			row.Items = 0
+			if requirement, ok := run.requirements[position]; ok {
+				row.Requirement = requirement
+			} else if row.Requirement == "" {
+				row.Requirement = "not-required"
+			}
+		}
+		if !selected {
+			row.Requirement = ""
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func checkSummaryRegions(regions []selectionRegion, space OrdinalSpace, spelled string) error {
+	check := func(ordinal int) error {
+		if ordinal >= space.Min && ordinal <= space.Max {
+			return nil
+		}
+		return fmt.Errorf(
+			"%w: --summary-regions names ordinal %d, which the read's own ordinals do not hold: the read "+
+				"returned %d record(s) at ordinals %s", ErrBadSummary, ordinal, space.Records, spelled)
+	}
+	for _, region := range regions {
+		if err := check(region.first); err != nil {
+			return err
+		}
+		if !region.open {
+			if err := check(region.last); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func summaryRegions(
+	stream Conversation, binding boundSource, handles []recordHandle, carried []int,
+	settings summarySettings, strict bool,
+) ([]int, []int, []int, error) {
+	carriedSet := make(map[int]bool, len(carried))
+	for _, position := range carried {
+		carriedSet[position] = true
+	}
+	if settings.mode == SummaryModePrepend {
+		var summarized []int
+		for _, position := range carried {
+			if !settings.regionsSet || regionsName(settings.regions, stream.Messages[position].Ordinal) {
+				summarized = append(summarized, position)
+			}
+		}
+		return summarized, carried, nil, nil
+	}
+	retained := make(map[int]bool, len(carried))
+	for _, position := range carried {
+		if !settings.regionsSet || regionsName(settings.regions, stream.Messages[position].Ordinal) {
+			continue
+		}
+		retained[position] = true
+	}
+	tail := settings.keepRecent
+	if tail > len(carried) {
+		tail = len(carried)
+	}
+	for _, position := range carried[len(carried)-tail:] {
+		retained[position] = true
+	}
+	var closurePulled []int
+	positionOf := make(map[recordHandle]int, len(handles))
+	for index, handle := range handles {
+		positionOf[handle] = index
+	}
+	type unitPlace struct{ call, result int }
+	var units []unitPlace
+	for position, handle := range handles {
+		if !carriedSet[position] {
+			continue
+		}
+		bound, held := binding.record(handle)
+		if !held {
+			return nil, nil, nil, errBindingGap
+		}
+		for index := range bound.results {
+			facts, held := binding.result(bound.results[index])
+			if !held {
+				return nil, nil, nil, errBindingGap
+			}
+			if !facts.Linked {
+				continue
+			}
+			callPosition, placed := positionOf[facts.Call.Record]
+			if !placed || !carriedSet[callPosition] {
+				continue
+			}
+			units = append(units, unitPlace{call: callPosition, result: position})
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, unit := range units {
+			if retained[unit.call] == retained[unit.result] {
+				continue
+			}
+			pulled := unit.call
+			if retained[pulled] {
+				pulled = unit.result
+			}
+			if strict {
+				return nil, nil, nil, summaryStrictSplitRefusal{
+					callOrdinal:   stream.Messages[unit.call].Ordinal,
+					resultOrdinal: stream.Messages[unit.result].Ordinal,
+				}
+			}
+			retained[pulled] = true
+			closurePulled = append(closurePulled, stream.Messages[pulled].Ordinal)
+			changed = true
+		}
+	}
+	var summarized, retainedPositions []int
+	for _, position := range carried {
+		if retained[position] {
+			retainedPositions = append(retainedPositions, position)
+		} else {
+			summarized = append(summarized, position)
+		}
+	}
+	return summarized, retainedPositions, closurePulled, nil
+}
+
+func summaryDispositions(
+	mode string, records int, summarized, retained []int,
+) map[int]string {
+	marks := make(map[int]string, records)
+	for position := range records {
+		marks[position] = SummaryDispositionOmitted
+	}
+	for _, position := range summarized {
+		if mode == SummaryModeReplace {
+			marks[position] = SummaryDispositionSummarizedReplaced
+		} else {
+			marks[position] = SummaryDispositionSummarizedKept
+		}
+	}
+	for _, position := range retained {
+		if marks[position] == SummaryDispositionOmitted {
+			marks[position] = SummaryDispositionRetained
+		}
+	}
+	return marks
+}
+
+func summaryLosses(artifact SummaryArtifact, settings summarySettings, summarized []int) []Loss {
+	losses := []Loss{{
+		Category: summaryLossContextAdded, Disposition: DispositionCarriedWithCaveat, Count: 1,
+		Detail: "a synthetic [ccc:summary …] handoff record was added to the target session; its text " +
+			"is a deterministic extraction (or an explicitly supplied file), never original source " +
+			"history, and conversion.summary records its provenance",
+	}}
+	if settings.mode == SummaryModeReplace && len(summarized) > 0 {
+		losses = append(losses, Loss{
+			Category: summaryLossReplaced, Disposition: DispositionNarrowed, Count: len(summarized),
+			Detail: "these source records were replaced by the single summary record in the target " +
+				"session; the source keeps its own bytes and conversion.summary names the regions",
+		})
+	}
+	if artifact.Truncated {
+		losses = append(losses, Loss{
+			Category: summaryLossTruncated, Disposition: DispositionNarrowed, Count: 1,
+			Detail: "the generated summary body exceeded --summary-max-bytes and was bounded at a " +
+				"UTF-8 rune boundary; the artifact states truncated=true",
+		})
+	}
+	return losses
+}
+
+// The summary record opens the stream, so the first kept root hangs off it: otherwise a tree target's
+// loader walks a branch that does not include the handoff, or counts a parent the conversion chose.
+func buildSummaryStream(
+	stream Conversation, retained []int, artifact SummaryArtifact,
+) (Conversation, []int) {
+	keptParent := make(map[string]bool, len(retained))
+	for _, position := range retained {
+		if id := strings.TrimSpace(stream.Messages[position].SourceUUID); id != "" {
+			keptParent[id] = true
+		}
+	}
+	sourcePosition := make(map[string]int, len(stream.Messages))
+	for position, message := range stream.Messages {
+		if id := strings.TrimSpace(message.SourceUUID); id != "" {
+			sourcePosition[id] = position
+		}
+	}
+	summaryUUID := "ccc-summary-" + prefix8(artifact.Coverage.SourceRecordsSHA256)
+	summary := Message{
+		Ordinal: -1, Role: "user", Dialogue: artifact.Envelope(), DialogueProjected: true,
+		SourceUUID: summaryUUID,
+	}
+	combined := Conversation{
+		Source: stream.Source, Fidelity: stream.Fidelity, Branch: stream.Branch,
+		Messages: make([]Message, 0, len(retained)+1),
+	}
+	combined.Messages = append(combined.Messages, summary)
+	origin := make([]int, 0, len(retained)+1)
+	origin = append(origin, -1)
+	for _, position := range retained {
+		message := stream.Messages[position]
+		if len(combined.Messages) == 1 {
+			parent := strings.TrimSpace(message.SourceParentUUID)
+			if parent == "" {
+				message.SourceParentUUID = summaryUUID
+			} else if _, known := sourcePosition[parent]; known && !keptParent[parent] {
+				message.SourceParentUUID = summaryUUID
+			}
+		}
+		combined.Messages = append(combined.Messages, message)
+		origin = append(origin, position)
+	}
+	return combined, origin
+}
+
+func closeWholeStream(conversation Conversation) (closedSelection, error) {
+	binding := keepAll(conversation)
+	handles := binding.recordHandles()
+	positionOf := make(map[recordHandle]int, len(handles))
+	ordinalOf := make(map[recordHandle]int, len(handles))
+	for index, handle := range handles {
+		bound, held := binding.record(handle)
+		if !held {
+			return closedSelection{}, errBindingGap
+		}
+		positionOf[handle] = index
+		ordinalOf[handle] = bound.message.Ordinal
+	}
+	product := closedSelection{binding: binding}
+	product.records = make([]closedRecord, 0, len(handles))
+	for _, handle := range handles {
+		bound, held := binding.record(handle)
+		if !held {
+			return closedSelection{}, errBindingGap
+		}
+		product.records = append(product.records, closedRecord{
+			id: handle, message: bound.message, requirement: requirementSelected, pulledBy: -1,
+		})
+		product.decisions = append(product.decisions, selectionDecision{
+			kind: occurrenceRecord, record: handle, ordinal: bound.message.Ordinal,
+			required: requirementSelected, planned: planEmit,
+		})
+		for callIndex := range bound.message.ToolCalls {
+			planned := planEmit
+			if invocationUnit(bound, callIndex).Call != callIndex {
+				planned = planOmit
+			}
+			product.decisions = append(product.decisions, selectionDecision{
+				kind: occurrenceCall, record: handle, call: callIndex, ordinal: bound.message.Ordinal,
+				required: requirementSelected, planned: planned,
+			})
+		}
+		for _, result := range bound.results {
+			facts, held := binding.result(result)
+			if !held {
+				return closedSelection{}, errBindingGap
+			}
+			planned := planOmit
+			if facts.Linked {
+				planned = planEmit
+				if callPosition, placed := positionOf[facts.Call.Record]; !placed ||
+					callPosition > positionOf[handle] {
+					return closedSelection{}, fmt.Errorf(
+						"%w: the tool call recorded at ordinal %d and the result recorded at ordinal %d "+
+							"that answers it would be carried with the result first",
+						ErrUnrepresentableOrder, ordinalOf[facts.Call.Record], bound.message.Ordinal)
+				}
+			}
+			product.decisions = append(product.decisions, selectionDecision{
+				kind: occurrenceResult, record: handle, result: result, ordinal: bound.message.Ordinal,
+				required: requirementSelected, planned: planned,
+			})
+		}
+	}
+	for _, handle := range handles {
+		bound, held := binding.record(handle)
+		if !held {
+			return closedSelection{}, errBindingGap
+		}
+		for _, result := range bound.results {
+			facts, held := binding.result(result)
+			if !held {
+				return closedSelection{}, errBindingGap
+			}
+			if facts.Linked {
+				product.units = append(product.units, closedUnit{call: facts.Call, result: result})
+			}
+		}
+	}
+	return product, nil
+}
+
+func summaryReport(
+	artifact SummaryArtifact, settings summarySettings, summarized, retained, closure []int,
+	ordinals []int, external *summaryExternal,
+) SummaryReport {
+	summarizedSet := make(map[int]bool, len(summarized))
+	for _, position := range summarized {
+		summarizedSet[position] = true
+	}
+	retainedOrdinals := make([]int, 0, len(retained))
+	for _, position := range retained {
+		if !summarizedSet[position] {
+			retainedOrdinals = append(retainedOrdinals, ordinals[position])
+		}
+	}
+	replaced := []string{}
+	replacedCount := 0
+	if settings.mode == SummaryModeReplace {
+		replaced = emptyIfNil(spellOrdinalRuns(sourceOrdinals(ordinals, summarized)))
+		replacedCount = len(summarized)
+	}
+	keepRecent := 0
+	if settings.mode == SummaryModeReplace {
+		keepRecent = settings.keepRecent
+	}
+	report := SummaryReport{
+		Schema:                 SummarySchema,
+		Origin:                 artifact.Origin,
+		Style:                  artifact.Style,
+		Mode:                   settings.mode,
+		MaxBytes:               settings.maxBytes,
+		KeepRecent:             keepRecent,
+		SummarizedRegions:      emptyIfNil(artifact.Coverage.SummarizedRegions),
+		ReplacedRegions:        replaced,
+		RetainedRegions:        emptyIfNil(spellOrdinalRuns(retainedOrdinals)),
+		RetainedClosureRegions: emptyIfNil(spellOrdinalRuns(closure)),
+		SourceRecordsSHA256:    artifact.Coverage.SourceRecordsSHA256,
+		SummarySHA256:          artifact.BodySHA256,
+		Truncated:              artifact.Truncated,
+		Totals: SummaryTotals{
+			RecordsSummarized: len(summarized),
+			RecordsReplaced:   replacedCount,
+			RecordsRetained:   len(retainedOrdinals),
+		},
+	}
+	if external != nil {
+		report.InputFile = external.inputFile
+		report.Detail = "an external summary supplied as " + external.inputFile +
+			" was carried verbatim; it is not a deterministic extraction of the source"
+	}
+	if len(summarized) == 0 && report.Detail == "" {
+		if artifact.Coverage.RecordCount == 0 {
+			if len(ordinals) == 0 {
+				report.Detail = "the read returned no records; the summary record states that emptiness"
+			} else if !settings.regionsSet {
+				report.Detail = "no carried record was eligible outside the retained tail; the summary " +
+					"record states the empty span"
+			} else {
+				report.Detail = "no carried record lies in the named --summary-regions; the summary " +
+					"record states the empty span"
+			}
+		}
+	}
+	return report
+}
+
+func sourceOrdinals(ordinals []int, positions []int) []int {
+	values := make([]int, 0, len(positions))
+	for _, position := range positions {
+		values = append(values, ordinals[position])
+	}
+	return values
+}

@@ -1,0 +1,41 @@
+# Obligation citations — goal 0011 context summaries.
+# Columns: rule_id, test, package, artifact (the matrix section the pair comes from).
+# This manifest discharges D1–D4 with gate-runnable Go tests.
+#
+# Deliberately left out of this manifest:
+# D5-*  the native Codex load/resume arm is not a Go test: its re-derivation is
+#       scripts/codex-selected-native-check.py driven by cases in
+#       scripts/tests/test_codex_selected_native_check.py, run by the selftest step.
+# D6-race, D6-gate  command transcripts, not test functions: docs/evidence/0011-context-summaries.md
+#       records the real `go test -race` and `scripts/gate.py` output.
+# D6-comments, D6-eol  review/`git ls-files --eol` statements, not test functions.
+rule_id	test	package	artifact
+D1-styles	TestSummaryStylesAreDeterministicAndDistinct	./internal/ccc	styles and determinism
+D1-slices	TestSummaryArtifactSerializesEmptySlicesAsArrays	./internal/ccc	artifact contract
+D1-utf8	TestSummaryBoundedUTF8NeverSplitsRunes	./internal/ccc	byte bounding
+D1-digest	TestSummaryInvalidUTF8IsSanitizedWhileTheDigestHashesSourceBytes	./internal/ccc	provenance digest
+D1-dialogue	TestSummaryRespectsDialogueProvenance	./internal/ccc	dialogueOf
+D1-single-turn	TestSummarySingleTurnUsesTheWholeSessionAndReplaceKeepsTheDefaultTail	./internal/ccc	edge cases
+D1-external	TestSummaryExternalFileIsValidatedAndStamped	./internal/ccc	external input
+D1-external-refusals	TestSummaryExternalFileRefusals	./internal/ccc	external input
+D1-regions	TestSummaryRegionsRefuseAnOrdinalTheReadDoesNotHold	./internal/ccc	regions
+D1-replace-prefix	TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix	./internal/ccc	replace mode
+D1-selection	TestSummarizeSourceSelectsAClosedSubset	./internal/ccc	summarize --select
+D1-source-reject	TestSummarySourceRejectsArchivesAndUncharacterizedProviders	./internal/ccc	source gating
+D2-gate-pair	TestSummaryGateRefusesThePairBeforeDependentFlags	./internal/ccc	pre-read gating
+D2-gate-flags	TestSummaryGateRefusesMalformedRequests	./internal/ccc	pre-read gating
+D2-class	TestSummaryRefusalClassification	./internal/ccc	exit classes
+D2-zero-reader-pair	TestSummaryFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpened	./cmd/ccc	zero-reader gating
+D2-zero-reader-flags	TestTheSeamPairsRefuseABadSummaryRequestBeforeTheSourceIsOpened	./cmd/ccc	zero-reader gating
+D2-invalid-file	TestSummaryContinueRefusesAnInvalidFileWithNothingWritten	./cmd/ccc	external input
+D2-summarize-gate	TestSummarizeRefusesBadRequestsBeforeTheSourceIsOpened	./cmd/ccc	summarize gating
+D2-output	TestSummarizeWritesMarkdownJSONAndAnExclusiveFile	./cmd/ccc	summarize output
+D2-empty-session	TestSummaryEmptySessionConvertsWithZeroRecords	./internal/ccc	edge cases
+D2-archive	TestSummaryRefusesAnArchiveReadAfterReadingIt	./internal/ccc	post-read refusal
+D3-report	TestSummaryContinueReportsTheHandoffAndItsDispositions	./cmd/ccc	audit report
+D3-compose	TestSummaryComposesWithSelectionAndCompaction	./internal/ccc	composition
+D3-not-applicable	TestSummaryNamesNotApplicableRegionsWithoutRevivingThem	./internal/ccc	composition
+D3-replace-closure	TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix	./internal/ccc	closure
+D4-routes	TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact	./internal/ccc	multi-target lowering
+D4-closure-routes	TestSummaryReplacePullsAClosureCounterpartOnEverySeamRoute	./internal/ccc	multi-target closure
+D4-strict	TestSummaryContinueStrictRefusesASplitBoundary	./cmd/ccc	strict boundary

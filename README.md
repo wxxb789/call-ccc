@@ -21,6 +21,8 @@ one.
 
 bin/ccc inspect claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10
 bin/ccc inspect codex:/path/to/rollout-2026-05-04T09-15-00-0c8e5f21-3d6a-4b7c-9f10-2ab4cd6ef812.jsonl --json
+bin/ccc summarize claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 --style evidence --json
+bin/ccc continue claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 --to codex --summary brief
 
 bin/ccc continue codex:0c8e5f21-3d6a-4b7c-9f10-2ab4cd6ef812 --to claude
 bin/ccc continue pi:01a1c335-7098-71c2-a91b-b5295c0464f5 --to claude      # Pi → Claude Code
@@ -75,6 +77,17 @@ check, which reads them back through the harness's own reader around the run
 (`scripts/opencode-native-check.py --direction opencode-to-codex`). And a source record the reader renders
 rather than quotes (a persisted reasoning trace it folds into the record's text as
 `[Thinking]…[/Thinking]`) travels as that rendering with the caveat counted (`unprojected_dialogue`).
+
+`ccc summarize` is the read-only half of context summaries: it builds a deterministic, offline
+`ccc-summary/v1` artifact (or a Markdown envelope) from the characterized Claude Code or Codex source
+read, with `brief`, `evidence` or `decisions` styles. No model, network or credential is used.
+`ccc continue --summary STYLE` carries the same artifact into a target as an explicitly marked
+`[ccc:summary …]` handoff record ahead of the carried history (`--summary-mode prepend`, the default)
+or in place of the summarized prefix while the recent tail stays verbatim (`--summary-mode replace`,
+`--summary-keep-recent N`); `--summary-file PATH` carries a validated external artifact or plain UTF-8
+text under `origin: external-file`. The flags are accepted only on the five selection pairs, are
+refused before any source is opened elsewhere, and every record the summary covers or replaces is
+audited in `conversion.summary` and `conversion.record_dispositions[]`.
 
 `ccc continue` reads that session through the same inherited reader, writes it as a **new** session of
 the requested target (a Codex rollout under the target's own `sessions/` tree with `--to codex`, a

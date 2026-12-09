@@ -3981,3 +3981,85 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   drop the two columns from rows this transform builds and disclose the absence in the audit detail.
 - **Settled by:** `TestCompactionOfAnAllProtectedStreamIsANoOp` (internal table) and
   `TestCompactionZeroSpanRunReportsNoLossAndNamesEachRowsPlan` (the JSON surface).
+
+## Q-0011-01 — How the summary handoff attaches on a tree target
+
+- **Status:** resolved (default taken by the 0011 implement stage, 2026-12-09)
+- **Question:** Claude Code, Pi and OMP resolve a session through the parent chain from the last
+  written entry. A summary record written first with no parent is a second root, so the loader's active
+  path never reaches the handoff, and the target's structural read-back cannot show it.
+- **Options:** (a) leave the summary as a sibling root and accept a handoff the resumed agent never
+  reads; (b) parent the first kept record to the summary record through the writer's own source-tree
+  mapping; (c) write the summary as a synthetic assistant turn.
+- **Default taken:** (b). The summary record is the stream's first record with a synthetic source id;
+  the first kept record's parent is that id when its own parent is empty or lies in the replaced prefix.
+  The target writer mints its own record ids, so the link is the writer's own tree mapping and not a
+  source parent rewrite. A later retained record whose source parent was replaced keeps its recorded
+  parent and is counted as an unresolved source parent.
+- **Reversal:** drop the first-kept parent rewrite in `buildSummaryStream`; the summary stays in the
+  file but not on the tree's active path.
+- **Settled by:** `TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact` (structure verified on all
+  five routes) and the Codex native arm's marker assertion.
+
+## Q-0011-02 — Records outside `--summary-regions` stay verbatim under replace
+
+- **Status:** resolved (default taken by the 0011 implement stage, 2026-12-09)
+- **Question:** under `--summary-mode replace`, does a carried record outside `--summary-regions`
+  get replaced anyway (because replace means "prefix plus tail") or stay a live turn?
+- **Options:** (a) replace every carried record outside the recent tail and let the named regions only
+  choose the excerpt; (b) summarize only the named records and keep every other carried record verbatim.
+- **Default taken:** (b). `--summary-regions` names what is summarized, so a record it does not name is
+  retained rather than silently dropped; the recent tail is added to the retained set, and closure
+  pulls any counterpart that would otherwise split.
+- **Reversal:** compute the replaced set from the tail alone and treat `--summary-regions` as an
+  excerpt filter; the report's retained regions would then include only the tail.
+- **Settled by:** `TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix` and
+  `TestSummaryNamesNotApplicableRegionsWithoutRevivingThem`.
+
+## Q-0011-03 — A JSON artifact can be larger than its body budget
+
+- **Status:** resolved (default taken by the 0011 implement stage, 2026-12-09)
+- **Question:** `--summary-file` refuses a file above `--summary-max-bytes` (default 4096), but a
+  `ccc-summary/v1` JSON artifact carries coverage, provenance and sections beside its body, so a valid
+  artifact from a long session can exceed 4096 bytes while its body is well inside the budget.
+- **Options:** (a) bound only the body member of a JSON artifact; (b) bound the file's own bytes as the
+  goal states; (c) raise the default.
+- **Default taken:** (b). The goal names the file's size and its body budget in one rule; the refusal
+  names the file's byte count and the effective budget, and the native round trip passes
+  `--summary-max-bytes 65536` so the artifact's envelope fits. A caller can pass a larger budget for an
+  artifact and a smaller one for a plain text file.
+- **Reversal:** stat the artifact, parse it, and compare `body_bytes` instead of the file bytes; the
+  input rule would then differ from the generated-output rule.
+- **Settled by:** `TestSummaryExternalFileRefusals` (oversized file) and
+  `TestSummaryExternalFileIsValidatedAndStamped` (artifact round trip within a larger budget).
+
+## Q-0011-04 — The standalone Markdown export is the provenance envelope
+
+- **Status:** resolved (default taken by the 0011 implement stage, 2026-12-09)
+- **Question:** `ccc summarize` defaults to Markdown. Does it print the artifact's `body_markdown`
+  alone, or the `[ccc:summary …]` envelope that a target continuation receives?
+- **Options:** (a) body only, leaving provenance to `--json`; (b) the envelope, so the same text can be
+  inspected and carried by hand; (c) both separated by a delimiter.
+- **Default taken:** (b). The envelope carries origin, style, source, covered ordinals and both digest
+  prefixes; piping it to a file or pasting it into a continuation keeps the provenance that separates
+  the summary from original turns. `--json` remains the machine-readable artifact.
+- **Reversal:** make the Markdown renderer print `BodyMarkdown`; the envelope would then be reachable
+  only through the JSON artifact or a target continuation.
+- **Settled by:** `TestSummarizeWritesMarkdownJSONAndAnExclusiveFile` (the first line is the envelope).
+
+## Q-0011-05 — A Codex folded result cannot be split at the replace boundary
+
+- **Status:** resolved (default taken by the 0011 implement stage, 2026-12-09)
+- **Question:** the replace/keep-recent split checks that no recorded call and result land on opposite
+  sides. The carried Codex reader folds a `function_call_output` onto the call's own record, so the pair
+  is one record and no keep-recent count can split it. Does the route then need a synthetic split arm?
+- **Options:** (a) split the folded record artificially to exercise closure; (b) disclose that the
+  source's own shape folds the pair, verify every other route's split, and assert the Codex route's
+  closure list is empty because no pair can cross records.
+- **Default taken:** (b). The closure rule is about records; a pair recorded on one record has no
+  boundary to cross. The closure case walks keep-recent values, requires a pull on every fixture whose
+  read establishes a cross-record pair, and accepts the Codex fixture's folded shape.
+- **Reversal:** add a committed Codex-shaped fixture with a result on a later record, then require the
+  pull there too.
+- **Settled by:** `TestSummaryReplacePullsAClosureCounterpartOnEverySeamRoute` (its
+  `fixtureHasCrossRecordPair` guard).

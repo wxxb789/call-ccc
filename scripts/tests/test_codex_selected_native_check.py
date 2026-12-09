@@ -156,6 +156,140 @@ def compaction_document() -> dict:
     }
 
 
+def summary_document(origin: str = "generated", mode: str = "prepend") -> dict:
+    """One summarized conversion report in the shape goal 0011's CLI writes."""
+    rows = [
+        {"position": 0, "ordinal": 0, "summary": "summarized_kept" if mode == "prepend" else "summarized_replaced"},
+        {"position": 1, "ordinal": 1, "summary": "retained"},
+        {"position": 2, "ordinal": 2, "summary": "retained"},
+    ]
+    replaced = 0 if mode == "prepend" else 1
+    retained = 2 if mode == "prepend" else 2
+    losses = [
+        {"category": "summary_context_added", "disposition": "carried-with-caveat", "count": 1},
+    ]
+    if replaced:
+        losses.append({"category": "summarized_records_replaced", "disposition": "narrowed",
+                       "count": replaced})
+    return {
+        "conversion": {
+            "state": "converted",
+            "summary": {
+                "schema": "ccc-summary/v1",
+                "origin": origin,
+                "style": "brief",
+                "mode": mode,
+                "max_bytes": 4096,
+                "keep_recent": 1 if mode == "replace" else 0,
+                "summarized_regions": ["0-1"] if mode == "replace" else ["0"],
+                "replaced_regions": ["0"] if mode == "replace" else [],
+                "retained_regions": ["1-2"] if mode == "replace" else ["1-2"],
+                "retained_closure_regions": [],
+                "source_records_sha256": "a" * 64,
+                "summary_sha256": "b" * 64,
+                "summary_bytes": 900,
+                "input_file": "artifact.json" if origin == "external-file" else "",
+                "truncated": False,
+                "totals": {
+                    "records_summarized": 1,
+                    "records_replaced": replaced,
+                    "records_retained": retained,
+                    "summary_bytes": 900,
+                },
+                "detail": "an external summary supplied as artifact.json was carried verbatim"
+                if origin == "external-file" else "",
+            },
+            "record_dispositions": rows,
+            "losses": losses,
+        },
+    }
+
+
+class SummaryChecks(unittest.TestCase):
+    def run_checks(self, subject: dict, **kwargs) -> bool:
+        saved = list(NATIVE_CHECK.RESULTS)
+        NATIVE_CHECK.RESULTS.clear()
+        try:
+            return NATIVE_CHECK.summary_checks(subject, **kwargs)
+        finally:
+            NATIVE_CHECK.RESULTS[:] = saved
+
+    def test_a_coherent_generated_summary_passes(self) -> None:
+        self.assertTrue(self.run_checks(
+            summary_document(), origin="generated", style="brief", mode="prepend", keep_recent=2))
+
+    def test_a_coherent_replace_summary_passes(self) -> None:
+        self.assertTrue(self.run_checks(
+            summary_document(mode="replace"), origin="generated", style="brief", mode="replace",
+            keep_recent=1))
+
+    def test_a_coherent_external_summary_passes(self) -> None:
+        self.assertTrue(self.run_checks(
+            summary_document(origin="external-file"), origin="external-file", style="brief",
+            mode="prepend", keep_recent=2))
+
+    def test_a_wrong_schema_is_red(self) -> None:
+        subject = summary_document()
+        subject["conversion"]["summary"]["schema"] = "ccc-summary/v2"
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="prepend", keep_recent=2))
+
+    def test_a_null_region_slice_is_red(self) -> None:
+        subject = summary_document()
+        subject["conversion"]["summary"]["retained_regions"] = None
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="prepend", keep_recent=2))
+
+    def test_unreconciled_totals_are_red(self) -> None:
+        subject = summary_document()
+        subject["conversion"]["summary"]["totals"]["records_retained"] = 99
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="prepend", keep_recent=2))
+
+    def test_a_row_without_a_summary_disposition_is_red(self) -> None:
+        subject = summary_document()
+        subject["conversion"]["record_dispositions"][1].pop("summary")
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="prepend", keep_recent=2))
+
+    def test_a_replace_run_without_its_loss_is_red(self) -> None:
+        subject = summary_document(mode="replace")
+        subject["conversion"]["losses"] = subject["conversion"]["losses"][:1]
+        self.assertFalse(self.run_checks(
+            subject, origin="generated", style="brief", mode="replace", keep_recent=1))
+
+    def test_an_external_file_without_its_label_is_red(self) -> None:
+        subject = summary_document(origin="external-file")
+        subject["conversion"]["summary"]["input_file"] = ""
+        self.assertFalse(self.run_checks(
+            subject, origin="external-file", style="brief", mode="prepend", keep_recent=2))
+
+
+class SummaryFileStyle(unittest.TestCase):
+    def test_a_plain_text_file_is_external(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "summary.md"
+            path.write_text("# handoff\n", encoding="utf-8")
+            self.assertEqual(NATIVE_CHECK.summary_file_style(path), "external")
+
+    def test_an_artifact_declares_its_style(self) -> None:
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "summary.json"
+            path.write_text(json.dumps({"schema": "ccc-summary/v1", "style": "decisions"}),
+                            encoding="utf-8")
+            self.assertEqual(NATIVE_CHECK.summary_file_style(path), "decisions")
+
+    def test_a_malformed_file_is_external(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "summary.json"
+            path.write_text("{", encoding="utf-8")
+            self.assertEqual(NATIVE_CHECK.summary_file_style(path), "external")
+
+
 class CompactionChecks(unittest.TestCase):
     """The compaction arm's report reading, with one red arm per assertion it makes."""
 
