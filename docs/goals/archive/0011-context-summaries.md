@@ -1,7 +1,7 @@
 # 0011 — Produce reusable, explicit conversation summaries
 
-**Status:** Ready.  
-**Prerequisite:** [0009d — Codex lowering and native acceptance](archive/0009d-codex-lowering.md) and the four selection-seam route increments ([0018 Pi](archive/0018-pi-selection-seam.md), [0019 OMP](archive/0019-omp-selection-seam.md), [0020 OpenCode](archive/0020-opencode-selection-seam.md), [0021 Codex source](archive/0021-codex-source-selection-seam.md)) — all accepted on `main`. Independent of [0010](archive/0010-selective-compaction.md).
+**Status:** Accepted: archived 2026-12-10 in its squash-merge PR onto `main` (implementation branch `wxxb789/call-ccc-0011`).  
+**Prerequisite:** [0009d — Codex lowering and native acceptance](0009d-codex-lowering.md) and the four selection-seam route increments ([0018 Pi](0018-pi-selection-seam.md), [0019 OMP](0019-omp-selection-seam.md), [0020 OpenCode](0020-opencode-selection-seam.md), [0021 Codex source](0021-codex-source-selection-seam.md)) — all accepted on `main`. Independent of [0010](0010-selective-compaction.md).
 
 ## Intended advance
 
@@ -190,9 +190,9 @@ Sentinel errors (mirroring `selection_gate.go` and `compaction.go`):
 ## Non-Goals (Explicit Exclusions)
 
 - **No LLM / external model calls, API keys, or network dependencies** — summaries are deterministic offline extractions or explicitly supplied `--summary-file` inputs; no model provider SDK or prompt orchestration is added.
-- **No sensitive-data / secret / PII redaction** — belongs to [0012](0012-minimal-content-redaction.md), which remains untouched.
-- **No editing or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](0013-persisted-reasoning-traces.md), which remains untouched.
-- **No GitHub Copilot CLI work** — [0015](0015-github-copilot-cli-continuation.md) remains deferred and untouched.
+- **No sensitive-data / secret / PII redaction** — belongs to [0012](../0012-minimal-content-redaction.md), which remains untouched.
+- **No editing or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](../0013-persisted-reasoning-traces.md), which remains untouched.
+- **No GitHub Copilot CLI work** — [0015](../0015-github-copilot-cli-continuation.md) remains deferred and untouched.
 - **No edits to carried `agentsview/` files** — upstream parity (`scripts/upstream-parity.py`) remains strictly unmodified.
 - **No general-purpose agent memory service, cross-session chaining, or second persistent index** — Core Design §2, §4, §6, §7.
 - **No expansion of selection/summary seam to uncharacterized source providers** (`pi`, `omp`, `opencode`, `dsh`, `vscode-copilot`, `visualstudio-copilot` sources stay refused by name until their own binding increments exist).

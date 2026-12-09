@@ -11,7 +11,7 @@ Compaction is **pure, offline, deterministic, and strictly opt-in** (zero LLM ca
 
 ## Refinement decisions (settled for activation)
 
-1. **Deterministic structural compaction, no LLM:** Goal 0010 operates purely on the bound, closed conversation document (`binding.go` → `selection.go` → deterministic compaction transform → target lowering). No external model call, API key, or network dependency is introduced; LLM-authored narrative summaries remain [0011](../0011-context-summaries.md).
+1. **Deterministic structural compaction, no LLM:** Goal 0010 operates purely on the bound, closed conversation document (`binding.go` → `selection.go` → deterministic compaction transform → target lowering). No external model call, API key, or network dependency is introduced; LLM-authored narrative summaries remain [0011](0011-context-summaries.md).
 2. **Scoped to the five selection-seam routes:** Because compaction depends on established call↔result pairing, occurrence handles, and active-line facts from the 0009/0018–0021 seam, compaction is accepted **only** on the five characterized routes that carry that seam (`claude → codex`, `claude → pi`, `claude → omp`, `claude → opencode`, `codex → claude`) and only over a characterized source transcript read (`Fidelity.ReadFrom == "source"`). Every other pair and every archive projection is refused by name before reading or installing — never silently ignored.
 3. **Fresh identity & strict source immutability:** Compaction acts solely on the transient `Conversation` / `closedSelection` document in memory. Source files, OpenCode/AgentsView databases, and existing target sessions are never modified.
 4. **Clear provenance distinction:** Every compacted payload carries an explicit deterministic marker distinguishing compacted/excerpted evidence from verbatim original evidence (never masquerading as untouched original bytes or fabricated tool output), and every compacted span is audited in the conversion report (`conversion.compaction` and `conversion.losses[]`).
@@ -127,7 +127,7 @@ Given identical source bytes, `ContinueOptions` (same policy, regions, threshold
 
 ## Non-Goals (Explicit Exclusions)
 
-- **No LLM / model-backed summarization** — belongs to [0011](../0011-context-summaries.md).
+- **No LLM / model-backed summarization** — belongs to [0011](0011-context-summaries.md).
 - **No sensitive-data / secret / PII redaction** — belongs to [0012](../0012-minimal-content-redaction.md).
 - **No editing or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](../0013-persisted-reasoning-traces.md); reasoning traces keep their existing route handling.
 - **No GitHub Copilot CLI work** — [0015](../0015-github-copilot-cli-continuation.md) remains deferred and untouched.

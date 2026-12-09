@@ -1,6 +1,6 @@
 # Evidence — 0011 Context Summaries
 
-**Goal:** [`docs/goals/0011-context-summaries.md`](../goals/0011-context-summaries.md)  
+**Goal:** [`docs/goals/archive/0011-context-summaries.md`](../goals/archive/0011-context-summaries.md)  
 **Plan:** [`docs/plans/0011-context-summaries.md`](../plans/0011-context-summaries.md)  
 **Citations:** [`0011-citations.tsv`](0011-citations.tsv)
 

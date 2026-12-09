@@ -1,6 +1,6 @@
 # Plan — 0011 Context Summaries
 
-**Goal:** `docs/goals/0011-context-summaries.md` (refined to `Ready` at `519057f`).
+**Goal:** `docs/goals/archive/0011-context-summaries.md` (refined to `Ready` at `519057f`).
 
 ## Outcome
 
