@@ -341,7 +341,7 @@ func TestSummaryMarkdownEnvelopeRoundTripsAtMaxBudgetWithoutDoubleWrapping(t *te
 		{
 			name:    "mismatched-source",
 			content: strings.Replace(exported, "source=claude:long-session", "source=claude:other-session", 1),
-			want:    "does not match the source session claude:long-session",
+			want:    "does not match the source session",
 		},
 		{
 			name: "body-over-budget",
@@ -467,7 +467,7 @@ func TestSummaryMarkdownEnvelopeSourceTokenIsLosslessAndReversible(t *testing.T)
 		if !errors.Is(err, ErrSummaryInputInvalid) {
 			t.Fatalf("importing 'topic one' summary into 'topic_one' error = %v, want ErrSummaryInputInvalid", err)
 		}
-		if !strings.Contains(err.Error(), "does not match the source session claude:topic_one") {
+		if !strings.Contains(err.Error(), "does not match the source session") {
 			t.Errorf("error = %v, want source session mismatch named", err)
 		}
 	})
@@ -653,4 +653,53 @@ func TestSummaryFileErrorsBoundUntrustedFields(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("artifact/huge-body-bytes-literal", func(t *testing.T) {
+		hugeDigits := strings.Repeat("9", 1<<20)
+		raw := fmt.Sprintf(`{"schema":%q,"body_bytes":%s}`, SummarySchema, hugeDigits)
+		path := filepath.Join(directory, "huge-body-bytes.json")
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := loadSummaryFile(path, summaryDefaultMaxBytes, read)
+		if !errors.Is(err, ErrSummaryInputInvalid) || !strings.Contains(err.Error(), "is not valid JSON") {
+			t.Fatalf("loadSummaryFile error = %v, want invalid JSON error", err)
+		}
+		if len(err.Error()) >= 256+len(path) {
+			t.Errorf("error length = %d (path %d), want O(1) bounded message", len(err.Error()), len(path))
+		}
+	})
+
+	t.Run("artifact/huge-read-session-id-mismatch", func(t *testing.T) {
+		hugeRead := read
+		hugeRead.Source.SessionID = bigText
+		encoded, err := json.Marshal(artifact)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(directory, "huge-read-session.json")
+		if err := os.WriteFile(path, encoded, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = loadSummaryFile(path, summaryDefaultMaxBytes, hugeRead)
+		if !errors.Is(err, ErrSummaryInputInvalid) || !strings.Contains(err.Error(), "does not match the source session") {
+			t.Fatalf("loadSummaryFile error = %v, want source session mismatch", err)
+		}
+		if len(err.Error()) >= 256 {
+			t.Errorf("error length = %d, want < 256 bytes", len(err.Error()))
+		}
+	})
+
+	t.Run("envelope/huge-read-session-id-mismatch", func(t *testing.T) {
+		hugeRead := read
+		hugeRead.Source.SessionID = bigText
+		content := artifact.Envelope() + "\n"
+		_, claimed, err := parseSummaryMarkdownEnvelope("mismatch.md", content, summaryDefaultMaxBytes, hugeRead)
+		if !claimed || !errors.Is(err, ErrSummaryInputInvalid) || !strings.Contains(err.Error(), "does not match the source session") {
+			t.Fatalf("parseSummaryMarkdownEnvelope = (claimed=%v, err=%v), want source session mismatch", claimed, err)
+		}
+		if len(err.Error()) >= 256 {
+			t.Errorf("error length = %d, want < 256 bytes", len(err.Error()))
+		}
+	})
 }

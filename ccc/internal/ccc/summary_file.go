@@ -82,8 +82,8 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 	var artifact SummaryArtifact
 	if err := json.Unmarshal(data, &artifact); err != nil {
 		return summaryExternal{}, fmt.Errorf(
-			"%w: %s claims a %s artifact but is not valid JSON: %v",
-			ErrSummaryInputInvalid, trimmed, SummarySchema, err)
+			"%w: %s claims a %s artifact but is not valid JSON",
+			ErrSummaryInputInvalid, trimmed, SummarySchema)
 	}
 	if artifact.Schema != SummarySchema {
 		return summaryExternal{}, fmt.Errorf(
@@ -172,9 +172,8 @@ func summaryArtifactSourceMatches(artifact SummaryArtifact, read Conversation) e
 	if !strings.EqualFold(provider, strings.TrimSpace(read.Source.Provider)) ||
 		session != strings.TrimSpace(read.Source.SessionID) {
 		return fmt.Errorf(
-			"%w: the summary artifact does not match the source session %s:%s",
-			ErrSummaryInputInvalid,
-			read.Source.Provider, read.Source.SessionID)
+			"%w: the summary artifact does not match the source session",
+			ErrSummaryInputInvalid)
 	}
 	return nil
 }
@@ -329,9 +328,8 @@ func summaryEnvelopeSourceMatches(path, source string, read Conversation) error 
 	wantSession := summaryValidText(read.Source.SessionID)
 	if !strings.EqualFold(provider, wantProvider) || session != wantSession {
 		return fmt.Errorf(
-			"%w: the summary envelope does not match the source session %s:%s",
-			ErrSummaryInputInvalid,
-			read.Source.Provider, read.Source.SessionID)
+			"%w: the summary envelope does not match the source session",
+			ErrSummaryInputInvalid)
 	}
 	return nil
 }
