@@ -339,21 +339,20 @@ func newCompactionPlan(
 		protected: make(map[int]compactionProtection, len(positions)),
 		eligible:  make(map[int]bool, len(positions)),
 	}
-	tail := make(map[int]bool, settings.protectRecent)
+	// The tail guard is a count of carried records, so it is read as one: only the smaller of the
+	// caller's N and the stream's own length can name a record, and N itself sizes nothing.
+	tail := 0
 	if settings.protectRecent > 0 {
-		start := len(positions) - settings.protectRecent
-		if start < 0 {
-			start = 0
-		}
-		for _, position := range positions[start:] {
-			tail[position] = true
+		tail = settings.protectRecent
+		if tail > len(positions) {
+			tail = len(positions)
 		}
 	}
-	for _, position := range positions {
+	for index, position := range positions {
 		message := read.Messages[position]
 		protection := compactionProtection{
 			explicit:   settings.protectSet && regionsName(settings.protect, message.Ordinal),
-			recentTail: tail[position],
+			recentTail: index >= len(positions)-tail,
 			boundary:   message.IsCompactBoundary,
 			system:     message.IsSystem,
 		}

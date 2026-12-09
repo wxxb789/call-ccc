@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -87,6 +88,21 @@ func spanKinds(spans []CompactionSpan) map[string]int {
 		counts[span.Kind]++
 	}
 	return counts
+}
+
+// compactedSpansJSON answers the audit's own wire form for one field, so an empty span set is pinned to
+// the array the goal's edge cases name rather than to a null a caller cannot iterate.
+func compactedSpansJSON(t *testing.T, report CompactionReport) string {
+	t.Helper()
+	encoded, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("encoding the audit: %v", err)
+	}
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &document); err != nil {
+		t.Fatalf("decoding the audit: %v", err)
+	}
+	return string(document["compacted_spans"])
 }
 
 // TestCompactionPoliciesAreDeterministicAndDistinct pins D1's core: two runs over one document and one
@@ -228,6 +244,33 @@ func TestCompactionDefaultRecentTailProtectsTheTrailingExchange(t *testing.T) {
 	}
 }
 
+// TestCompactionProtectRecentBeyondTheStreamProtectsEveryRecord pins what a tail count larger than the
+// carried stream answers -- every record protected, no span -- and that the count is data rather than a
+// buffer size: the transform must not reserve a slot per requested record, because N is unbounded.
+func TestCompactionProtectRecentBeyondTheStreamProtectsEveryRecord(t *testing.T) {
+	conversation := compactionConversation()
+	huge := 1 << 21
+	options := compactionOptions(CompactionPolicyDense, func(options *ContinueOptions) {
+		options.ProtectRecent = &huge
+	})
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	run := mustCompactionRun(t, conversation, options)
+	runtime.ReadMemStats(&after)
+	if run.outcome.spans != 0 || run.selection != nil {
+		t.Fatalf("a tail beyond the stream answered %d span(s) and selection=%t",
+			run.outcome.spans, run.selection != nil)
+	}
+	if got, want := run.outcome.report.ProtectedRegions.RecentTail.Count, len(conversation.Messages); got != want {
+		t.Errorf("recent-tail class holds %d record(s), want every carried record (%d)", got, want)
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 4<<20 {
+		t.Errorf("a tail count of %d allocated %d byte(s) for a %d-record document: the count is a "+
+			"threshold, not a capacity hint", huge, allocated, len(conversation.Messages))
+	}
+}
+
 // TestCompactionLeavesBelowThresholdRecordsUntouched pins the below-threshold case: a clean short
 // document answers no span, no marker, no byte change, and a detail saying why.
 func TestCompactionLeavesBelowThresholdRecordsUntouched(t *testing.T) {
@@ -284,6 +327,9 @@ func TestCompactionOfAnAllProtectedStreamIsANoOp(t *testing.T) {
 	}
 	if run.outcome.report.Totals.BytesSaved != 0 || len(run.outcome.report.CompactedSpans) != 0 {
 		t.Errorf("an all-protected run reported %+v", run.outcome.report.Totals)
+	}
+	if got := compactedSpansJSON(t, run.outcome.report); got != "[]" {
+		t.Errorf("compacted_spans reads %s, want the goal's empty array", got)
 	}
 	if run.outcome.report.ProtectedRegions.ExplicitProtect.Count != len(conversation.Messages) {
 		t.Errorf("explicit class = %+v, want every record",
@@ -400,6 +446,28 @@ func TestCompactionCondensesALargeToolInputToValidJSON(t *testing.T) {
 	if got := light.outcome.conversation.Messages[2].ToolCalls[0].InputJSON; got != conversation.Messages[2].ToolCalls[0].InputJSON {
 		t.Error("light rewrote a tool call's arguments")
 	}
+	// The threshold bounds only what exceeds it: an argument object under it keeps its exact bytes.
+	short := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "short-input"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "assistant", Dialogue: "Reading the glob.", DialogueProjected: true,
+				ToolCalls: []ToolCall{{ToolUseID: "call_small", Name: "Glob",
+					InputJSON: `{"pattern":"*.go"}`}}},
+			{Ordinal: 1, Role: "user", ToolResults: []ToolResult{{ToolUseID: "call_small",
+				Status: "completed", ContentRaw: "internal/retry/policy.go", ContentDecoded: true}}},
+		},
+	}
+	small := mustCompactionRun(t, short, compactionOptions(CompactionPolicyDense,
+		func(options *ContinueOptions) { options.ProtectRecent = new(int) }))
+	if small.outcome.spans != 0 {
+		t.Errorf("a below-threshold input answered %d span(s): %+v", small.outcome.spans,
+			small.outcome.report.CompactedSpans)
+	}
+	if got, want := small.outcome.conversation.Messages[0].ToolCalls[0].InputJSON,
+		short.Messages[0].ToolCalls[0].InputJSON; got != want {
+		t.Errorf("dense rewrote a below-threshold argument object: %q, want %q", got, want)
+	}
 }
 
 // TestCompactionReportReconcilesSpansTotalsAndDispositions pins the audit arithmetic: every source
@@ -469,6 +537,9 @@ func TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec(t *testing.T) {
 	if run.outcome.spans != 0 || run.outcome.report.Totals.BytesSaved != 0 ||
 		len(run.outcome.report.CompactedSpans) != 0 {
 		t.Errorf("an empty session reported %+v", run.outcome.report)
+	}
+	if got := compactedSpansJSON(t, run.outcome.report); got != "[]" {
+		t.Errorf("compacted_spans reads %s, want the goal's empty array", got)
 	}
 	for _, flag := range []string{"regions", "protect"} {
 		t.Run(flag, func(t *testing.T) {

@@ -3899,8 +3899,8 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   it. The cost is that a byte saved by whitespace normalization is partly spent on the marker; the audit
   reports the real `compacted_bytes`, so a negative saving is visible rather than hidden. Line-run
   folding keeps its own `[ccc:repeated count=K]` in place beside the value's marker.
-- **Reversal:** drop the marker append in `compactDialogue`/`compactToolResult` for the
-  `compactionActionNormalized` arm; the audit and the dispositions are unchanged.
+- **Reversal:** drop the marker append in `compactText` for the `compactionActionNormalized` arm; the
+  audit and the dispositions are unchanged.
 - **Settled by:** `TestCompactionLeavesBelowThresholdRecordsUntouched`,
   `TestCompactionPoliciesAreDeterministicAndDistinct`, and
   `TestCompactionReportReconcilesSpansTotalsAndDispositions`.

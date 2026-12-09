@@ -86,6 +86,11 @@ func (plan *compactionPlan) apply() (compactionOutcome, error) {
 	}
 	totals.BytesSaved = totals.OriginalBytes - totals.CompactedBytes
 
+	// The goal's zero-span edges state compacted_spans as an empty array; a nil slice would serialise
+	// as null, which a caller iterating the audit reads as "no answer" rather than "no span".
+	if spans == nil {
+		spans = []CompactionSpan{}
+	}
 	report := CompactionReport{
 		Policy:           plan.settings.policy,
 		MaxBytes:         plan.settings.maxBytes,

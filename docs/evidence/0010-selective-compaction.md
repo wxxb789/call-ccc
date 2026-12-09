@@ -145,7 +145,7 @@ and the dense run of the same document:
   compacted:    dialogue 1, tool-result 1, tool-input 1; 2165 -> 770 bytes, 1395 saved
 ~~~
 
-Its three spans are the condensed tool input (398 → 137 bytes, `condensed_json`), the excerpted tool
+Its three spans are the condensed tool input (395 → 137 bytes, `condensed_json`), the excerpted tool
 result (1475 → 317, `excerpted`) and the excerpted dialogue (295 → 316, `excerpted`). The first
 generated artifact carries the marker verbatim, e.g.:
 
@@ -243,15 +243,15 @@ prompt are read from `thread/read`, not from the file alone.
 ## 7. D6 — full verification
 
 ~~~text
-$ cd ccc && env -u GOROOT CGO_ENABLED=1 go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	136.456s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	77.289s
+$ cd ccc && env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	163.750s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	119.193s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.925s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	21.093s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	2.107s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	4.516s
 ~~~
 
 The gate over this tree (its one optional network step disclosed, not passed):
@@ -260,16 +260,16 @@ The gate over this tree (its one optional network step disclosed, not passed):
 $ env -u GOROOT python scripts/gate.py
 gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0010
 gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3683 file(s) gofmt-clean
+  PASS     gofmt       3684 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin…[this record's elision]
-  PASS     selftest    Ran 611 tests in 85.575s (rc=0)
-  PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5898 …[this record's elision]
+  PASS     selftest    Ran 611 tests in 89.631s (rc=0)
+  PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5899 …[this record's elision]
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | … | docs/evidence/0010-citations.tsv: 27 row(s) verified | …[this record's elision]
-  PASS     secrets     no leaks found in 326 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     secrets     no leaks found in 327 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ~~~
 
@@ -277,12 +277,13 @@ All four required steps (`parity`, `oraclelock`, `citations`, `selftest`) are `P
 manifest's 27 rows are the 27 tests this record cites. `portability` is the gate's one optional,
 networked step; it refused to delete a cached checkout it did not create (that cache is at
 `f5020ef6…`, not the pin), so the verdict names it rather than passing or failing it. `gofmt` covers
-the whole tracked tree (3 683 files), `test` runs the four packages the knob covers, and `secrets`
-scans this repository's own 326 files. `scripts/oracle-lock.py` and its manifest are untouched by
+the whole tracked tree (3 684 files), `test` runs the four packages the knob covers, and `secrets`
+scans this repository's own 327 files. `scripts/oracle-lock.py` and its manifest are untouched by
 this increment: the frozen 0009a oracle's digests are unchanged, and `oraclelock` is a required step.
 
-The commit that records this transcript changes only this evidence record and the increment's own
-documentation; the gate was re-run over that commit and answered the same verdict.
+Both transcripts are from the tree with every fix in this increment applied; the commit that records
+them adds only this record's own text on top, and the gate was re-run over that commit and answered the
+same verdict.
 
 A fresh `portability` attempt with an empty cache (`CCC_UPSTREAM_CACHE=Q:/.scratch/call-ccc/upstream-cache
 python3 scripts/portability.py`) answered `INCOMPLETE` (exit `2`) before any build: the pin's corpus holds
