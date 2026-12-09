@@ -36,7 +36,9 @@ read → binding (keepAll) → selection (--select or the whole read) → compac
    nothing takes the ordinary path instead, which is what keeps the all-protected/below-threshold edge
    byte-identical to an unflagged conversion. *Departed:* the plan originally expected every compacted
    run to use the selected writer; the zero-span fallback was added when the byte-identity acceptance
-   clause was read against the all-protected edge case (Q-0010-01).
+   clause was read against the all-protected edge case (Q-0010-01), and the disposition rows that
+   fallback adds carry the identity pass's own `keep`/`kept` in the 0009d plan columns because no
+   writer plan ran (Q-0010-06).
 2. **No new writer or format work.** Compaction edits the `Conversation` values the existing writers
    already read (`dialogueOf`, `resultText`, `ToolCall.InputJSON`), so every route's own lowering,
    losses and structural read-back stay the authority. The tests assert each route's read-back verifies

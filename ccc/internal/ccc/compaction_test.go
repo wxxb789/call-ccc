@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"reflect"
 	"runtime"
 	"strings"
@@ -90,9 +91,9 @@ func spanKinds(spans []CompactionSpan) map[string]int {
 	return counts
 }
 
-// compactedSpansJSON answers the audit's own wire form for one field, so an empty span set is pinned to
-// the array the goal's edge cases name rather than to a null a caller cannot iterate.
-func compactedSpansJSON(t *testing.T, report CompactionReport) string {
+// compactionFieldJSON answers the audit's own wire form for one field, so an empty collection is pinned
+// to the array the goal's edge cases name rather than to a null a caller cannot iterate.
+func compactionFieldJSON(t *testing.T, report CompactionReport, field string) string {
 	t.Helper()
 	encoded, err := json.Marshal(report)
 	if err != nil {
@@ -102,7 +103,7 @@ func compactedSpansJSON(t *testing.T, report CompactionReport) string {
 	if err := json.Unmarshal(encoded, &document); err != nil {
 		t.Fatalf("decoding the audit: %v", err)
 	}
-	return string(document["compacted_spans"])
+	return string(document[field])
 }
 
 // TestCompactionPoliciesAreDeterministicAndDistinct pins D1's core: two runs over one document and one
@@ -328,8 +329,24 @@ func TestCompactionOfAnAllProtectedStreamIsANoOp(t *testing.T) {
 	if run.outcome.report.Totals.BytesSaved != 0 || len(run.outcome.report.CompactedSpans) != 0 {
 		t.Errorf("an all-protected run reported %+v", run.outcome.report.Totals)
 	}
-	if got := compactedSpansJSON(t, run.outcome.report); got != "[]" {
+	if got := compactionFieldJSON(t, run.outcome.report, "compacted_spans"); got != "[]" {
 		t.Errorf("compacted_spans reads %s, want the goal's empty array", got)
+	}
+	if got := compactionFieldJSON(t, run.outcome.report, "eligible_regions"); got != "[]" {
+		t.Errorf("eligible_regions reads %s, want the goal's empty array", got)
+	}
+	if losses := run.outcome.compactionLosses(); len(losses) != 0 {
+		t.Errorf("a zero-span run reported %d compaction loss row(s): %+v", len(losses), losses)
+	}
+	rows := run.outcome.dispositionsWithCompaction(nil, true)
+	if len(rows) != len(conversation.Messages) {
+		t.Fatalf("the zero-span table holds %d row(s) for %d record(s)", len(rows), len(conversation.Messages))
+	}
+	for _, row := range rows {
+		if row.Planned != compactionPlanKept || row.Disposition != compactionDispositionKept {
+			t.Errorf("row %d planned/disposition = %q/%q, want the identity pass's %q/%q",
+				row.Position, row.Planned, row.Disposition, compactionPlanKept, compactionDispositionKept)
+		}
 	}
 	if run.outcome.report.ProtectedRegions.ExplicitProtect.Count != len(conversation.Messages) {
 		t.Errorf("explicit class = %+v, want every record",
@@ -351,15 +368,15 @@ func TestCompactionTruncationNeverSplitsAUTF8Rune(t *testing.T) {
 			message := run.outcome.conversation.Messages[span.Position]
 			var text string
 			switch span.Kind {
-			case compactionSpanDialogue:
+			case CompactionSpanDialogue:
 				text = dialogueOf(message).Text
-			case compactionSpanResult:
+			case CompactionSpanResult:
 				for _, result := range message.ToolResults {
 					if result.ToolUseID == span.ToolUseID {
 						text, _ = resultText(result)
 					}
 				}
-			case compactionSpanToolInput:
+			case CompactionSpanToolInput:
 				for _, call := range message.ToolCalls {
 					if call.ToolUseID == span.ToolUseID {
 						text = call.InputJSON
@@ -369,7 +386,7 @@ func TestCompactionTruncationNeverSplitsAUTF8Rune(t *testing.T) {
 			if !utf8.ValidString(text) {
 				t.Fatalf("policy %s produced invalid UTF-8 for a %s span", policy, span.Kind)
 			}
-			if span.Kind == compactionSpanToolInput {
+			if span.Kind == CompactionSpanToolInput {
 				continue
 			}
 			head, rest, hasMarker := strings.Cut(text, "\n[ccc:compacted")
@@ -378,9 +395,9 @@ func TestCompactionTruncationNeverSplitsAUTF8Rune(t *testing.T) {
 			}
 			var original string
 			switch span.Kind {
-			case compactionSpanDialogue:
+			case CompactionSpanDialogue:
 				original = conversation.Messages[span.Position].Dialogue
-			case compactionSpanResult:
+			case CompactionSpanResult:
 				original = compactionLongText()
 			}
 			if utf8.RuneCountInString(head) == 0 && len(original) > 0 {
@@ -405,6 +422,142 @@ func TestCompactionTruncationNeverSplitsAUTF8Rune(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestCompactionSanitizesArbitrarySourceBytesToValidUTF8 pins D1's validity guarantee against a raw tool
+// output holding invalid byte sequences: every compacted value is valid UTF-8, and a span's provenance
+// still measures the source's own bytes rather than the sanitized text.
+func TestCompactionSanitizesArbitrarySourceBytesToValidUTF8(t *testing.T) {
+	broken := strings.Repeat("attempt failed: \xff\xfe", 60)
+	if utf8.ValidString(broken) {
+		t.Fatal("the fixture is valid UTF-8, so it pins nothing")
+	}
+	dialogue := broken + "   "
+	conversation := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "invalid-utf8"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "assistant", Dialogue: dialogue, DialogueProjected: true,
+				ToolCalls: []ToolCall{{ToolUseID: "call_bytes", Name: "Read", InputJSON: `{"file":"a.go"}`}}},
+			{Ordinal: 1, Role: "user", ToolResults: []ToolResult{{ToolUseID: "call_bytes", Status: "completed",
+				ContentRaw: broken, ContentDecoded: true, ContentSize: len(broken)}}},
+		},
+	}
+	for _, policy := range []string{CompactionPolicyLight, CompactionPolicyDense} {
+		run := mustCompactionRun(t, conversation, compactionOptions(policy,
+			func(options *ContinueOptions) {
+				zero := 0
+				options.ProtectRecent = &zero
+			}))
+		if run.outcome.spans == 0 {
+			t.Fatalf("policy %s compacted nothing over invalid source bytes", policy)
+		}
+		for _, span := range run.outcome.report.CompactedSpans {
+			original := broken
+			if span.Kind == CompactionSpanDialogue {
+				original = dialogue
+			}
+			if span.OriginalBytes != len(original) {
+				t.Errorf("policy %s %s span reports %d original byte(s), want the source's %d",
+					policy, span.Kind, span.OriginalBytes, len(original))
+			}
+		}
+		for _, message := range run.outcome.conversation.Messages {
+			if !utf8.ValidString(dialogueOf(message).Text) {
+				t.Errorf("policy %s left invalid UTF-8 in a record's dialogue", policy)
+			}
+			for _, result := range message.ToolResults {
+				text, _ := resultText(result)
+				if !utf8.ValidString(text) {
+					t.Errorf("policy %s left invalid UTF-8 in a tool result", policy)
+				}
+			}
+		}
+	}
+}
+
+// TestCompactionExcerptBudgetCannotOverflowOrPanic pins the excerpt's budget arithmetic at the signed
+// range's edge: a threshold near MaxInt answers a 70/30 budget without the product that overflowed into
+// a negative slice bound, and every budget below it is byte-identical to the goal's 70%.
+func TestCompactionExcerptBudgetCannotOverflowOrPanic(t *testing.T) {
+	text := compactionLongText()
+	for _, limit := range []int{math.MaxInt, math.MaxInt/70 + 1, math.MaxInt / 2, 1 << 40} {
+		for _, headTail := range []bool{false, true} {
+			excerpt := compactionExcerpt(text, text, limit, CompactionPolicyLight, headTail)
+			if !utf8.ValidString(excerpt) {
+				t.Fatalf("limit %d headTail %t produced invalid UTF-8", limit, headTail)
+			}
+			if !strings.Contains(excerpt, "[ccc:compacted") {
+				t.Fatalf("limit %d headTail %t answered no marker: %q", limit, headTail, excerpt)
+			}
+		}
+	}
+	for limit := 1; limit <= 4096; limit++ {
+		if got, want := compactionHeadBudget(limit), limit*70/100; got != want {
+			t.Fatalf("limit %d head budget = %d, want the goal's %d", limit, got, want)
+		}
+	}
+	for _, limit := range []int{0, -1, -4096} {
+		if got := utf8Prefix(text, limit); got != "" {
+			t.Errorf("utf8Prefix with budget %d answered %d byte(s), want nothing", limit, len(got))
+		}
+		if got := utf8Suffix(text, limit); got != "" {
+			t.Errorf("utf8Suffix with budget %d answered %d byte(s), want nothing", limit, len(got))
+		}
+	}
+}
+
+// TestCompactionCountsOneCodexApplyPatchProjectionAsOneToolInputSpan pins the invocation-unit rule on the
+// Codex read's per-file projection: several call rows sharing one id are one invocation, the writer
+// coalesces the group to its head, and only the head's argument object is a compacted value.
+func TestCompactionCountsOneCodexApplyPatchProjectionAsOneToolInputSpan(t *testing.T) {
+	const callID = "call_patch_projection"
+	input := `{"patch":"` + strings.Repeat("*** Update File: internal/retry/policy.go\\n", 12) + `"}`
+	conversation := Conversation{
+		Source:   SourceIdentity{Provider: codexProvider, SessionID: "projected-patch"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "assistant", Dialogue: "patching", DialogueProjected: true,
+				ToolCalls: []ToolCall{
+					{ToolUseID: callID, Name: "apply_patch", InputJSON: input},
+					{ToolUseID: callID, Name: "apply_patch", InputJSON: input},
+				},
+				ToolResults: []ToolResult{{ToolUseID: callID, Status: "completed",
+					ContentRaw: "patch applied", ContentDecoded: true}}},
+		},
+	}
+	run := mustCompactionRun(t, conversation, compactionOptions(CompactionPolicyDense,
+		func(options *ContinueOptions) {
+			zero := 0
+			options.ProtectRecent = &zero
+		}))
+	spans := run.outcome.report.CompactedSpans
+	if len(spans) != 1 || spans[0].Kind != CompactionSpanToolInput {
+		t.Fatalf("spans = %+v, want the invocation's one tool-input span", spans)
+	}
+	if run.outcome.counts[CompactionSpanToolInput] != 1 ||
+		run.outcome.report.Totals.RecordsCompacted != 1 {
+		t.Errorf("counts = %v, totals = %+v, want one compacted input on one record",
+			run.outcome.counts, run.outcome.report.Totals)
+	}
+	if run.outcome.report.Totals.OriginalBytes != spans[0].OriginalBytes ||
+		run.outcome.report.Totals.CompactedBytes != spans[0].CompactedBytes {
+		t.Errorf("totals = %+v, want the one span's own bytes %+v", run.outcome.report.Totals, spans[0])
+	}
+	for _, loss := range run.outcome.compactionLosses() {
+		if loss.Category == compactionLossToolInputs && loss.Count != 1 {
+			t.Errorf("%s counts %d, want the one invocation", loss.Category, loss.Count)
+		}
+	}
+	compacted := run.outcome.conversation.Messages[0]
+	if len(compacted.ToolCalls) != 2 || compacted.ToolCalls[0].ToolUseID != callID ||
+		compacted.ToolCalls[1].ToolUseID != callID {
+		t.Fatalf("the projection's own rows did not survive: %+v", compacted.ToolCalls)
+	}
+	if !strings.Contains(compacted.ToolCalls[0].InputJSON, "_ccc_compacted") {
+		t.Errorf("the invocation's head kept its large argument object: %q",
+			compacted.ToolCalls[0].InputJSON)
 	}
 }
 
@@ -509,9 +662,9 @@ func TestCompactionReportReconcilesSpansTotalsAndDispositions(t *testing.T) {
 		}
 	}
 	kinds := spanKinds(report.CompactedSpans)
-	if losses[compactionLossDialogue] != kinds[compactionSpanDialogue] ||
-		losses[compactionLossResults] != kinds[compactionSpanResult] ||
-		losses[compactionLossToolInputs] != kinds[compactionSpanToolInput] {
+	if losses[compactionLossDialogue] != kinds[CompactionSpanDialogue] ||
+		losses[compactionLossResults] != kinds[CompactionSpanResult] ||
+		losses[compactionLossToolInputs] != kinds[CompactionSpanToolInput] {
 		t.Errorf("losses = %v do not match the span kinds %v", losses, kinds)
 	}
 	compactedRows := 0
@@ -538,8 +691,17 @@ func TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec(t *testing.T) {
 		len(run.outcome.report.CompactedSpans) != 0 {
 		t.Errorf("an empty session reported %+v", run.outcome.report)
 	}
-	if got := compactedSpansJSON(t, run.outcome.report); got != "[]" {
+	if got := compactionFieldJSON(t, run.outcome.report, "compacted_spans"); got != "[]" {
 		t.Errorf("compacted_spans reads %s, want the goal's empty array", got)
+	}
+	if got := compactionFieldJSON(t, run.outcome.report, "eligible_regions"); got != "[]" {
+		t.Errorf("eligible_regions reads %s, want the goal's empty array", got)
+	}
+	if got := compactionFieldJSON(t, run.outcome.report, "protected_regions"); strings.Contains(got, "null") {
+		t.Errorf("a protected class serialised as null: %s", got)
+	}
+	if losses := run.outcome.compactionLosses(); len(losses) != 0 {
+		t.Errorf("an empty session reported %d compaction loss row(s): %+v", len(losses), losses)
 	}
 	for _, flag := range []string{"regions", "protect"} {
 		t.Run(flag, func(t *testing.T) {

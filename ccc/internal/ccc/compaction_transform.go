@@ -34,10 +34,14 @@ func (plan *compactionPlan) apply() (compactionOutcome, error) {
 	protected, compacted := 0, 0
 	var spans []CompactionSpan
 	for position, message := range plan.read.Messages {
-		row := SelectionDisposition{Position: position, Ordinal: message.Ordinal, PulledBy: -1}
+		row := SelectionDisposition{
+			Position: position, Ordinal: message.Ordinal, PulledBy: -1,
+			Planned: compactionPlanKept, Disposition: compactionDispositionKept,
+		}
 		switch protection := plan.protected[position]; {
 		case !plan.carried[position]:
 			row.Compaction = CompactionDispositionOmitted
+			row.Planned, row.Disposition = planName(planOmit), "omitted"
 		case protection.protected():
 			row.Compaction = CompactionDispositionProtected
 			protected++
@@ -91,12 +95,16 @@ func (plan *compactionPlan) apply() (compactionOutcome, error) {
 	if spans == nil {
 		spans = []CompactionSpan{}
 	}
+	eligible := spellOrdinalRuns(plan.eligibleOrdinals())
+	if eligible == nil {
+		eligible = []string{}
+	}
 	report := CompactionReport{
 		Policy:           plan.settings.policy,
 		MaxBytes:         plan.settings.maxBytes,
 		DialogueMaxBytes: plan.settings.dialogueBytes,
 		ProtectRecent:    plan.settings.protectRecent,
-		EligibleRegions:  spellOrdinalRuns(plan.eligibleOrdinals()),
+		EligibleRegions:  eligible,
 		ProtectedRegions: CompactionProtected{
 			ExplicitProtect: compactionClass(explicit),
 			RecentTail:      compactionClass(recentTail),
@@ -145,11 +153,21 @@ func (plan *compactionPlan) compactRecord(
 		if next, action, changed := plan.compactText(text, plan.settings.dialogueBytes); changed {
 			applyCompactionDialogue(&compacted, next)
 			spans = append(spans, newCompactionSpan(
-				message.Ordinal, position, compactionSpanDialogue, "", text, next, action))
+				message.Ordinal, position, CompactionSpanDialogue, "", text, next, action))
 		}
+	}
+	bound, held := plan.binding.record(plan.handles[position])
+	if !held {
+		return Message{}, nil, errBindingGap
 	}
 	if plan.settings.policy == CompactionPolicyDense {
 		for index := range compacted.ToolCalls {
+			if invocationUnit(bound, index).Call != index {
+				// A later row of one invocation the read projected across several (a Codex multi-file
+				// apply_patch): the writer coalesces the group to its head, so only the head's input
+				// crosses and only the head's input is a compacted value.
+				continue
+			}
 			call := &compacted.ToolCalls[index]
 			input := strings.TrimSpace(call.InputJSON)
 			if len(input) <= plan.settings.maxBytes {
@@ -157,13 +175,9 @@ func (plan *compactionPlan) compactRecord(
 			}
 			next := condensedToolInput(*call, input, plan.settings.policy)
 			spans = append(spans, newCompactionSpan(message.Ordinal, position,
-				compactionSpanToolInput, call.ToolUseID, input, next, compactionActionCondensedJSON))
+				CompactionSpanToolInput, call.ToolUseID, input, next, compactionActionCondensedJSON))
 			call.InputJSON = next
 		}
-	}
-	bound, held := plan.binding.record(plan.handles[position])
-	if !held {
-		return Message{}, nil, errBindingGap
 	}
 	for index := range compacted.ToolResults {
 		result := &compacted.ToolResults[index]
@@ -188,7 +202,7 @@ func (plan *compactionPlan) compactRecord(
 			continue
 		}
 		spans = append(spans, newCompactionSpan(message.Ordinal, position,
-			compactionSpanResult, result.ToolUseID, text, next, action))
+			CompactionSpanResult, result.ToolUseID, text, next, action))
 		result.ContentRaw = next
 		result.ContentDecoded = true
 		result.ContentSize = len(next)
@@ -231,7 +245,8 @@ func (plan *compactionPlan) compactText(text string, limit int) (string, string,
 	if action == "" {
 		return "", "", false
 	}
-	return appendCompactionMarker(candidate, compactionMarker(plan.settings.policy, text)), action, true
+	return appendCompactionMarker(compactionValidText(candidate),
+		compactionMarker(plan.settings.policy, text)), action, true
 }
 
 // compactionMarker is the deterministic provenance marker every compacted text value carries.
@@ -252,12 +267,25 @@ func appendCompactionMarker(text, marker string) string {
 // Light keeps a head and a tail (70/30 of the budget) around the marker; dense keeps a leading excerpt.
 func compactionExcerpt(text, original string, limit int, policy string, headTail bool) string {
 	marker := compactionMarker(policy, original)
+	text = compactionValidText(text)
 	if !headTail {
 		return utf8Prefix(text, limit) + "\n" + marker
 	}
-	headBudget := limit * 70 / 100
+	headBudget := compactionHeadBudget(limit)
 	tailBudget := limit - headBudget
 	return utf8Prefix(text, headBudget) + "\n" + marker + "\n" + utf8Suffix(text, tailBudget)
+}
+
+// compactionHeadBudget answers 70% of one excerpt budget without the product limit*70 the signed range
+// cannot hold near MaxInt, where the negative budget it answered reached a slice expression as a panic.
+func compactionHeadBudget(limit int) int {
+	return limit/10*7 + limit%10*7/10
+}
+
+// compactionValidText answers text a compacted document may hold: a raw tool output is arbitrary bytes,
+// and the audit's own guarantee is valid UTF-8 whatever the source held.
+func compactionValidText(text string) string {
+	return strings.ToValidUTF8(text, "\uFFFD")
 }
 
 // normalizeCompactionText collapses blank-line runs to one blank line, trims trailing horizontal
@@ -323,6 +351,9 @@ func collapseCompactionNewlines(text string) string {
 
 // utf8Prefix answers the longest prefix of text at or below limit bytes that ends on a rune boundary.
 func utf8Prefix(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
 	if limit >= len(text) {
 		return text
 	}
@@ -335,6 +366,9 @@ func utf8Prefix(text string, limit int) string {
 
 // utf8Suffix answers the longest suffix of text at or below limit bytes that starts on a rune boundary.
 func utf8Suffix(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
 	if limit >= len(text) {
 		return text
 	}
@@ -409,30 +443,41 @@ func newCompactionSpan(
 
 // compactionClass spells one protected reason's class in the selection report's own shape.
 func compactionClass(ordinals []int) SelectionClass {
-	return SelectionClass{Count: len(ordinals), Regions: spellOrdinalRuns(ordinals)}
+	regions := spellOrdinalRuns(ordinals)
+	if regions == nil {
+		// Every collection in this audit is the array the goal's edges name, never a null a caller
+		// iterating it reads as "no answer".
+		regions = []string{}
+	}
+	return SelectionClass{Count: len(ordinals), Regions: regions}
 }
 
 // compactionLosses are the conversion-loss rows a compacted run adds: the modified values counted by
 // kind, with the existing `narrowed` disposition.
 func (outcome *compactionOutcome) compactionLosses() []Loss {
+	if outcome.spans == 0 {
+		// The goal's zero-span edge reports no compaction loss: nothing was rewritten, and three
+		// zero-count rows would claim a measured compaction the audit's empty span set contradicts.
+		return nil
+	}
 	return []Loss{
 		{
 			Category: compactionLossDialogue, Disposition: DispositionNarrowed,
-			Count: outcome.counts[compactionSpanDialogue],
+			Count: outcome.counts[CompactionSpanDialogue],
 			Detail: "these dialogue values are deterministic excerpts or normalized text under the " +
 				"requested policy, not the source's own bytes; each carries a [ccc:compacted …] marker " +
 				"and each is audited in conversion.compaction",
 		},
 		{
 			Category: compactionLossResults, Disposition: DispositionNarrowed,
-			Count: outcome.counts[compactionSpanResult],
+			Count: outcome.counts[CompactionSpanResult],
 			Detail: "these linked tool results are deterministic excerpts or normalized text under the " +
 				"requested policy, not the tool's full recorded output; each carries a [ccc:compacted …] " +
 				"marker and each is audited in conversion.compaction",
 		},
 		{
 			Category: compactionLossToolInputs, Disposition: DispositionNarrowed,
-			Count: outcome.counts[compactionSpanToolInput],
+			Count: outcome.counts[CompactionSpanToolInput],
 			Detail: "these tool-call argument objects were replaced by a [_ccc_compacted …] JSON object " +
 				"naming the compaction; the target therefore carries no forged arguments, and the " +
 				"source's own arguments remain only in the source session",

@@ -255,12 +255,19 @@ func writeCompaction(out io.Writer, report ccc.ConversionReport) {
 		protected.RecentTail.Count, protected.RecentTail.Regions,
 		protected.CompactBoundary.Count, protected.CompactBoundary.Regions,
 		protected.SystemRecord.Count, protected.SystemRecord.Regions)
+	if notApplicable := compaction.NotApplicable; notApplicable != nil && notApplicable.Count > 0 {
+		// A region the caller named that --select excluded is reported rather than revived or dropped:
+		// the ordinal it names is in the source, and this run's carried stream does not hold it.
+		fmt.Fprintf(out, "  not-applicable: %d record(s) %v\n",
+			notApplicable.Count, notApplicable.Regions)
+	}
 	counts := map[string]int{}
 	for _, span := range compaction.CompactedSpans {
 		counts[span.Kind]++
 	}
 	fmt.Fprintf(out, "  compacted:    dialogue %d, tool-result %d, tool-input %d; %d -> %d bytes, %d saved\n",
-		counts["dialogue"], counts["tool_result"], counts["tool_call_input"],
+		counts[ccc.CompactionSpanDialogue], counts[ccc.CompactionSpanResult],
+		counts[ccc.CompactionSpanToolInput],
 		compaction.Totals.OriginalBytes, compaction.Totals.CompactedBytes, compaction.Totals.BytesSaved)
 	if compaction.Detail != "" {
 		fmt.Fprintf(out, "                %s\n", oneLine(compaction.Detail))

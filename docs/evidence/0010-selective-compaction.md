@@ -89,6 +89,12 @@ conversion, exit `1`), an ordinal outside the read's own values is `ErrBadCompac
 (`the read returned 3 record(s) at ordinals 3-4,6`), and an ordinal the selection excluded is reported
 in `not_applicable_regions` and its bytes stay untouched.
 
+The pair is answered before the flags' grammar, exactly as `--select`'s pair is: `--protect 0` on
+`--to dsh` is `ErrCompactionUnsupported` (the pair's own refusal, flagged by `errors.Is` and by the CLI
+case), not the dependent-flag `ErrBadCompaction` it would be on a seam pair. The policy token is matched
+exactly, so `--compact " light "` is `ErrBadCompaction` naming the value and the case-sensitive
+vocabulary rather than being trimmed into `light`.
+
 ## 4. D3 — the audit on both surfaces
 
 `ccc continue … --compact light --json`, one Codex-route run over the committed Claude compaction
@@ -101,7 +107,7 @@ fixture (fields cut to the audit; nothing here holds a message body or a tool ar
   "protect_recent": 2,
   "eligible_regions": ["0-4"],
   "protected_regions": {
-    "explicit_protect": {"count": 0, "regions": null},
+    "explicit_protect": {"count": 0, "regions": []},
     "recent_tail": {"count": 2, "regions": ["6-7"]},
     "compact_boundary": {"count": 1, "regions": ["5"]},
     "system_record": {"count": 1, "regions": ["5"]}
@@ -152,6 +158,18 @@ generated artifact carries the marker verbatim, e.g.:
 ~~~text
 [ccc:compacted policy=dense orig_bytes=295 sha256=e825458f]
 ~~~
+
+Every collection in that block is the array the goal's edges name — `eligible_regions` and each
+protected class answer `[]` when empty, never `null` a caller iterating them reads as "no answer"
+(`TestCompactionOfAnAllProtectedStreamIsANoOp`, `TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec`).
+A run that rewrites nothing reports the goal's zero-span edge as its own answer: no `compacted_*` loss
+row, `eligible_regions` as `[]`, a `detail` — and the human report's warning — saying no carried record
+required compaction, and `keep`/`kept` in the 0009d plan columns, which is what the identity pass did
+rather than an emission count no writer reported (Q-0010-06;
+`TestCompactionZeroSpanRunReportsNoLossAndNamesEachRowsPlan`). A region the caller named that `--select`
+excluded is printed on the human block as its own `not-applicable:` line beside the `protected:` classes,
+and its JSON form is `not_applicable_regions`
+(`TestCompactionReportsRegionsTheSelectionExcludedOnBothSurfaces`).
 
 ## 5. D4 — the five seam routes
 
@@ -244,14 +262,14 @@ prompt are read from `thread/read`, not from the file alone.
 
 ~~~text
 $ cd ccc && env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	163.750s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	119.193s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	167.692s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	73.566s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	21.093s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.564s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	4.516s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.937s
 ~~~
 
 The gate over this tree (its one optional network step disclosed, not passed):
@@ -265,16 +283,16 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin…[this record's elision]
-  PASS     selftest    Ran 611 tests in 89.631s (rc=0)
+  PASS     selftest    Ran 611 tests in 70.986s (rc=0)
   PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5899 …[this record's elision]
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | … | docs/evidence/0010-citations.tsv: 27 row(s) verified | …[this record's elision]
+  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | … | docs/evidence/0010-citations.tsv: 33 row(s) verified | …[this record's elision]
   PASS     secrets     no leaks found in 327 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 ~~~
 
 All four required steps (`parity`, `oraclelock`, `citations`, `selftest`) are `PASS`, and the 0010
-manifest's 27 rows are the 27 tests this record cites. `portability` is the gate's one optional,
+manifest's 33 rows are the 33 tests this record cites. `portability` is the gate's one optional,
 networked step; it refused to delete a cached checkout it did not create (that cache is at
 `f5020ef6…`, not the pin), so the verdict names it rather than passing or failing it. `gofmt` covers
 the whole tracked tree (3 684 files), `test` runs the four packages the knob covers, and `secrets`
@@ -311,3 +329,21 @@ the required steps above do not depend on it.
   unbounded).
 - The transform is offline and deterministic: no model call, no network, no key, no clock, no
   process-global state. `--select` still runs first; the closure and `--strict-selection` are unchanged.
+- **A zero-span run's plan columns state `keep`/`kept`** (Q-0010-06): the identity path executed no
+  writer plan, so the 0009d columns say what that pass did instead of claiming an `emit` no writer
+  reported; the compaction column the goal requires is unchanged.
+
+## 9. Stage 4 review round 1 — the findings and their fixes
+
+The independent SOTA review's first round named two P1, three P2 and two P3 findings; each is fixed
+here, and every fix carries a test that fails on the reviewed tree.
+
+| Finding | Fix | Pinned by |
+| --- | --- | --- |
+| P1 — a Codex multi-file `apply_patch` counted one tool input per projection row | `compactRecord` asks the binding for the invocation unit each recorded row stands for and compacts only its head, so the one call the writer coalesces is one span and one loss count | `TestCompactionCountsOneCodexApplyPatchProjectionAsOneToolInputSpan` |
+| P1 — `limit*70` overflowed signed `int` near `MaxInt`, and excerpts passed invalid bytes through | `compactionHeadBudget` divides first (byte-identical to the goal's 70% for every budget the settings accept), `utf8Prefix`/`utf8Suffix` answer nothing for a non-positive budget, and `compactionValidText` turns arbitrary source bytes into valid UTF-8 | `TestCompactionExcerptBudgetCannotOverflowOrPanic`, `TestCompactionSanitizesArbitrarySourceBytesToValidUTF8` |
+| P2 — `--compact " light "` was trimmed into a policy | the token is matched exactly, as the goal's case-sensitive vocabulary states | `TestCompactionRequestMatrixRefusesBeforeAnyRead` (`padded-policy`), `TestTheSeamPairsRefuseABadCompactionRequestBeforeTheSourceIsOpened` |
+| P2 — zero-span runs reported three zero loss rows and empty plan columns | the zero-span edge reports no compaction loss, and each row names the identity pass (`keep`/`kept`, Q-0010-06) | `TestCompactionOfAnAllProtectedStreamIsANoOp`, `TestCompactionZeroSpanRunReportsNoLossAndNamesEachRowsPlan` |
+| P2 — a dependent flag on an unsupported pair answered `ErrBadCompaction` | the pair is answered first, as `CheckSelectionRequest` answers it | `TestCompactionPairIsAnsweredBeforeTheDependentFlag`, `TestCompactionFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpened` |
+| P3 — `eligible_regions` serialised as `null` | it is an empty array when empty, as `compacted_spans` already was | `TestCompactionOfAnAllProtectedStreamIsANoOp`, `TestCompactionEmptySessionIsANoOpOrARefusedOrdinalSpec` |
+| P3 — the human block hid not-applicable regions and repeated span-kind literals | the block prints the class when non-empty and reads the exported span-kind constants | `TestCompactionReportsRegionsTheSelectionExcludedOnBothSurfaces` |

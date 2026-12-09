@@ -68,6 +68,11 @@ func TestCompactionRequestMatrixRefusesBeforeAnyRead(t *testing.T) {
 			want:   []string{"--compact", "light", "dense"},
 		},
 		{
+			name:   "padded-policy",
+			mutate: func(options *ContinueOptions) { *options.Compact = " light " },
+			want:   []string{"--compact", `" light "`, "case-sensitive"},
+		},
+		{
 			name:   "empty-policy",
 			mutate: func(options *ContinueOptions) { *options.Compact = empty },
 			want:   []string{"--compact"},
@@ -185,6 +190,26 @@ func TestCompactionAcceptsAWellFormedRequestOnEverySeamPair(t *testing.T) {
 	}
 	if err := CheckCompactionRequest(ContinueOptions{}); err != nil {
 		t.Errorf("an invocation without compaction flags was refused: %v", err)
+	}
+}
+
+// TestCompactionPairIsAnsweredBeforeTheDependentFlag pins the gate order: a pair that performs no
+// compaction refuses a dependent flag as that pair's own refusal, exactly as the selection gate answers
+// its dependent flag, rather than as a malformed request.
+func TestCompactionPairIsAnsweredBeforeTheDependentFlag(t *testing.T) {
+	protect := "0"
+	options := compactionCheckOptions(func(options *ContinueOptions) {
+		options.Compact, options.Protect, options.Target = nil, &protect, TargetDSH
+	})
+	err := CheckCompactionRequest(options)
+	if !errors.Is(err, ErrCompactionUnsupported) {
+		t.Fatalf("error = %v, want ErrCompactionUnsupported", err)
+	}
+	if errors.Is(err, ErrBadCompaction) {
+		t.Error("the pair's refusal was answered as a malformed request")
+	}
+	if !strings.Contains(err.Error(), "--protect") {
+		t.Errorf("refusal = %q, want it to name the supplied flag", err)
 	}
 }
 

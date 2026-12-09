@@ -3960,3 +3960,24 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** `TestCompactionLowersEverySeamRouteAndKeepsTheSourceIntact`,
   `TestCompactionKeepsAProtectedRecordVerbatimInTheInstalledArtifact`, and
   `TestFixturesMatchTheirGenerator`.
+
+## Q-0010-06 — A zero-span run's 0009d plan columns state keep/kept
+
+- **Status:** resolved (default taken by the 0010 Stage 4 fix round, 2026-12-09)
+- **Question:** a compaction that changes nothing runs the identity path, whose writer produces no
+  per-record plan, so the disposition rows this transform emits carried empty `planned`/`disposition`
+  strings. Goal 0010 requires `record_dispositions` on every compacted run and reuses the 0009d table;
+  what do those two columns say when no selection lowering ran?
+- **Options:** (a) claim the selected writer's `emit`/`emitted`, which the identity writer never reported
+  and whose per-record item counts are unavailable; (b) clear the two columns (absent in JSON), as the
+  implicit run already clears `requirement`; (c) state the identity pass's own answer, `keep`/`kept`,
+  beside the compaction disposition the goal actually requires.
+- **Default taken:** (c). The goal's per-record contract is the compaction column; the plan columns are
+  the 0009d table's and must not invent an emission count, and (b) leaves a caller iterating the table
+  with a missing key where the schema declares one. `keep` says exactly what the identity pass did — the
+  read's records crossed as they were — and the closure's `omit`/`omitted` stays for a record the
+  implicit whole-read selection excluded.
+- **Reversal:** emit `emit`/`emitted` after teaching the identity writers to report per-record items, or
+  drop the two columns from rows this transform builds and disclose the absence in the audit detail.
+- **Settled by:** `TestCompactionOfAnAllProtectedStreamIsANoOp` (internal table) and
+  `TestCompactionZeroSpanRunReportsNoLossAndNamesEachRowsPlan` (the JSON surface).

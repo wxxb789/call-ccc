@@ -55,13 +55,21 @@ const (
 
 // The span kinds and actions the audit reports.
 const (
-	compactionSpanDialogue  = "dialogue"
-	compactionSpanToolInput = "tool_call_input"
-	compactionSpanResult    = "tool_result"
+	CompactionSpanDialogue  = "dialogue"
+	CompactionSpanToolInput = "tool_call_input"
+	CompactionSpanResult    = "tool_result"
 
 	compactionActionNormalized    = "normalized"
 	compactionActionExcerpted     = "excerpted"
 	compactionActionCondensedJSON = "condensed_json"
+)
+
+// The two 0009d plan columns' values on a run with no selection lowering: the identity pass carried every
+// record of the read and executed no writer plan, so a row states what that pass did rather than claiming
+// an emission count no writer reported.
+const (
+	compactionPlanKept        = "keep"
+	compactionDispositionKept = "kept"
 )
 
 // The conversion-loss categories a compacted run adds (docs/goals/0010-selective-compaction.md).
@@ -166,22 +174,24 @@ func CheckCompactionRequest(opts ContinueOptions) error {
 	if !compactionRequested(opts) {
 		return nil
 	}
-	supplied := compactionFlags(opts)
-	if opts.Compact == nil {
-		return fmt.Errorf("%w: %s is refused without --compact: the policy is what enables the "+
-			"transform, and every other compaction flag is one of its settings", ErrBadCompaction, supplied)
-	}
 	route, err := targetRouteFor(strings.ToLower(strings.TrimSpace(opts.Target)))
 	if err != nil {
 		return err
 	}
+	supplied := compactionFlags(opts)
 	// Compaction depends on the same call↔result closure and active-line answers selection does, so it
-	// is performed on exactly the pairs the route table gives a selection lowering.
+	// is performed on exactly the pairs the route table gives a selection lowering. The pair is answered
+	// before the flags' own grammar, as the selection gate answers it: a pair that performs no compaction
+	// refuses every flag with the same name, dependent or not.
 	if !selectionPair(route, opts.Ref) {
 		return fmt.Errorf("%w: %s is refused on this pair (this run reads %q and writes %q). "+
 			"Compaction is performed on the pairs with a selection lowering (%s), and every other pair "+
 			"is refused by name", ErrCompactionUnsupported, supplied, opts.Ref.Provider, route.Name,
 			selectionPairSentence(selectionPairNames()))
+	}
+	if opts.Compact == nil {
+		return fmt.Errorf("%w: %s is refused without --compact: the policy is what enables the "+
+			"transform, and every other compaction flag is one of its settings", ErrBadCompaction, supplied)
 	}
 	_, err = newCompactionSettings(opts)
 	return err
@@ -190,7 +200,7 @@ func CheckCompactionRequest(opts ContinueOptions) error {
 // newCompactionSettings validates the flags' own values and answers their effective settings.
 func newCompactionSettings(opts ContinueOptions) (compactionSettings, error) {
 	settings := compactionSettings{protectRecent: compactionDefaultProtectRecent}
-	policy := strings.TrimSpace(*opts.Compact)
+	policy := *opts.Compact
 	switch policy {
 	case CompactionPolicyLight:
 		settings.policy = policy
