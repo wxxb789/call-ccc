@@ -87,23 +87,23 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 	}
 	if artifact.Schema != SummarySchema {
 		return summaryExternal{}, fmt.Errorf(
-			"%w: %s states schema %q, and a JSON summary artifact names %q",
-			ErrSummaryInputInvalid, trimmed, artifact.Schema, SummarySchema)
+			"%w: %s states schema that is not %q",
+			ErrSummaryInputInvalid, trimmed, SummarySchema)
 	}
 	switch artifact.Origin {
 	case SummaryOriginGenerated, SummaryOriginExternalFile:
 	default:
 		return summaryExternal{}, fmt.Errorf(
-			"%w: %s holds a %s artifact whose origin %q is neither %q nor %q",
-			ErrSummaryInputInvalid, trimmed, SummarySchema, artifact.Origin,
+			"%w: %s holds a %s artifact whose origin is neither %q nor %q",
+			ErrSummaryInputInvalid, trimmed, SummarySchema,
 			SummaryOriginGenerated, SummaryOriginExternalFile)
 	}
 	switch artifact.Style {
 	case SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions, SummaryStyleExternal:
 	default:
 		return summaryExternal{}, fmt.Errorf(
-			"%w: %s holds a %s artifact whose style %q is not one of %s, %s, %s or %s",
-			ErrSummaryInputInvalid, trimmed, SummarySchema, artifact.Style,
+			"%w: %s holds a %s artifact whose style is not one of %s, %s, %s or %s",
+			ErrSummaryInputInvalid, trimmed, SummarySchema,
 			SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions, SummaryStyleExternal)
 	}
 	if err := summaryArtifactSourceMatches(artifact, read); err != nil {
@@ -131,8 +131,8 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 	}
 	if digest := fullSHA256(artifact.BodyMarkdown); !strings.EqualFold(artifact.BodySHA256, digest) {
 		return summaryExternal{}, fmt.Errorf(
-			"%w: %s holds a %s artifact whose body_sha256 %q does not match its body",
-			ErrSummaryInputInvalid, trimmed, SummarySchema, artifact.BodySHA256)
+			"%w: %s holds a %s artifact whose body_sha256 does not match its body",
+			ErrSummaryInputInvalid, trimmed, SummarySchema)
 	}
 	external.style = artifact.Style
 	external.body = artifact.BodyMarkdown
@@ -172,8 +172,8 @@ func summaryArtifactSourceMatches(artifact SummaryArtifact, read Conversation) e
 	if !strings.EqualFold(provider, strings.TrimSpace(read.Source.Provider)) ||
 		session != strings.TrimSpace(read.Source.SessionID) {
 		return fmt.Errorf(
-			"%w: the summary artifact describes %s:%s, and this run converts %s:%s",
-			ErrSummaryInputInvalid, provider, session,
+			"%w: the summary artifact does not match the source session %s:%s",
+			ErrSummaryInputInvalid,
 			read.Source.Provider, read.Source.SessionID)
 	}
 	return nil
@@ -217,7 +217,7 @@ func parseSummaryMarkdownEnvelope(
 	headerBody := header[len("[ccc:summary ") : len(header)-1]
 	// Scan header tokens lazily so a pathological all-space header fails on the first empty token
 	// without allocating an O(N) slice.
-	for remaining := headerBody; ; {
+	for remaining, fieldIndex := headerBody, 0; ; fieldIndex++ {
 		space := strings.IndexByte(remaining, ' ')
 		token := remaining
 		if space >= 0 {
@@ -225,26 +225,26 @@ func parseSummaryMarkdownEnvelope(
 		}
 		if token == "" {
 			return summaryExternal{}, true, fmt.Errorf(
-				"%w: %s holds a summary envelope with malformed header spacing",
-				ErrSummaryInputInvalid, path)
+				"%w: %s holds a summary envelope with malformed header spacing at field %d",
+				ErrSummaryInputInvalid, path, fieldIndex)
 		}
 		key, value, ok := strings.Cut(token, "=")
 		if !ok || key == "" || value == "" {
 			return summaryExternal{}, true, fmt.Errorf(
-				"%w: %s holds a summary envelope with malformed header field %q",
-				ErrSummaryInputInvalid, path, token)
+				"%w: %s holds a summary envelope with malformed header field at index %d",
+				ErrSummaryInputInvalid, path, fieldIndex)
 		}
 		if !summaryHeaderTokenValid(key) || !summaryHeaderTokenValid(value) {
 			return summaryExternal{}, true, fmt.Errorf(
-				"%w: %s holds a summary envelope with malformed header field %q",
-				ErrSummaryInputInvalid, path, token)
+				"%w: %s holds a summary envelope with malformed header field at index %d",
+				ErrSummaryInputInvalid, path, fieldIndex)
 		}
 		switch key {
 		case "schema", "origin", "style", "source", "ordinals", "source_sha256", "summary_sha256":
 		default:
 			return summaryExternal{}, true, fmt.Errorf(
-				"%w: %s holds a summary envelope with unknown header field %q",
-				ErrSummaryInputInvalid, path, key)
+				"%w: %s holds a summary envelope with unknown header field at index %d",
+				ErrSummaryInputInvalid, path, fieldIndex)
 		}
 		if _, duplicate := fields[key]; duplicate {
 			return summaryExternal{}, true, fmt.Errorf(
@@ -259,15 +259,15 @@ func parseSummaryMarkdownEnvelope(
 	}
 	if fields["schema"] != SummarySchema {
 		return summaryExternal{}, true, fmt.Errorf(
-			"%w: %s holds a summary envelope whose schema %q is not %q",
-			ErrSummaryInputInvalid, path, fields["schema"], SummarySchema)
+			"%w: %s holds a summary envelope whose schema is not %q",
+			ErrSummaryInputInvalid, path, SummarySchema)
 	}
 	switch fields["origin"] {
 	case SummaryOriginGenerated, SummaryOriginExternalFile:
 	default:
 		return summaryExternal{}, true, fmt.Errorf(
-			"%w: %s holds a %s envelope whose origin %q is neither %q nor %q",
-			ErrSummaryInputInvalid, path, SummarySchema, fields["origin"],
+			"%w: %s holds a %s envelope whose origin is neither %q nor %q",
+			ErrSummaryInputInvalid, path, SummarySchema,
 			SummaryOriginGenerated, SummaryOriginExternalFile)
 	}
 	style := fields["style"]
@@ -275,8 +275,8 @@ func parseSummaryMarkdownEnvelope(
 	case SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions, SummaryStyleExternal:
 	default:
 		return summaryExternal{}, true, fmt.Errorf(
-			"%w: %s holds a %s envelope whose style %q is not one of %s, %s, %s or %s",
-			ErrSummaryInputInvalid, path, SummarySchema, style,
+			"%w: %s holds a %s envelope whose style is not one of %s, %s, %s or %s",
+			ErrSummaryInputInvalid, path, SummarySchema,
 			SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions, SummaryStyleExternal)
 	}
 	if err := summaryEnvelopeSourceMatches(path, fields["source"], read); err != nil {
@@ -300,8 +300,8 @@ func parseSummaryMarkdownEnvelope(
 	}
 	if got := prefix8(fullSHA256(body)); !strings.EqualFold(wantSHA, got) {
 		return summaryExternal{}, true, fmt.Errorf(
-			"%w: %s holds a %s envelope whose summary_sha256 %q does not match its body (%q)",
-			ErrSummaryInputInvalid, path, SummarySchema, wantSHA, got)
+			"%w: %s holds a %s envelope whose summary_sha256 does not match its body (%q)",
+			ErrSummaryInputInvalid, path, SummarySchema, got)
 	}
 	return summaryExternal{body: body, style: style}, true, nil
 }
@@ -316,21 +316,21 @@ func summaryEnvelopeSourceMatches(path, source string, read Conversation) error 
 	provider, ok := decodeSummaryToken(rawProvider)
 	if !ok || provider == "" {
 		return fmt.Errorf(
-			"%w: %s holds a %s envelope with malformed source provider token %q",
-			ErrSummaryInputInvalid, path, SummarySchema, rawProvider)
+			"%w: %s holds a %s envelope with malformed source provider token",
+			ErrSummaryInputInvalid, path, SummarySchema)
 	}
 	session, ok := decodeSummaryToken(rawSession)
 	if !ok || session == "" {
 		return fmt.Errorf(
-			"%w: %s holds a %s envelope with malformed source session token %q",
-			ErrSummaryInputInvalid, path, SummarySchema, rawSession)
+			"%w: %s holds a %s envelope with malformed source session token",
+			ErrSummaryInputInvalid, path, SummarySchema)
 	}
 	wantProvider := summaryValidText(read.Source.Provider)
 	wantSession := summaryValidText(read.Source.SessionID)
 	if !strings.EqualFold(provider, wantProvider) || session != wantSession {
 		return fmt.Errorf(
-			"%w: the summary envelope describes %s:%s, and this run converts %s:%s",
-			ErrSummaryInputInvalid, provider, session,
+			"%w: the summary envelope does not match the source session %s:%s",
+			ErrSummaryInputInvalid,
 			read.Source.Provider, read.Source.SessionID)
 	}
 	return nil

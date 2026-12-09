@@ -341,7 +341,7 @@ func TestSummaryMarkdownEnvelopeRoundTripsAtMaxBudgetWithoutDoubleWrapping(t *te
 		{
 			name:    "mismatched-source",
 			content: strings.Replace(exported, "source=claude:long-session", "source=claude:other-session", 1),
-			want:    "describes claude:other-session",
+			want:    "does not match the source session claude:long-session",
 		},
 		{
 			name: "body-over-budget",
@@ -467,8 +467,8 @@ func TestSummaryMarkdownEnvelopeSourceTokenIsLosslessAndReversible(t *testing.T)
 		if !errors.Is(err, ErrSummaryInputInvalid) {
 			t.Fatalf("importing 'topic one' summary into 'topic_one' error = %v, want ErrSummaryInputInvalid", err)
 		}
-		if !strings.Contains(err.Error(), "describes claude:topic one") {
-			t.Errorf("error = %v, want decoded source identity named", err)
+		if !strings.Contains(err.Error(), "does not match the source session claude:topic_one") {
+			t.Errorf("error = %v, want source session mismatch named", err)
 		}
 	})
 
@@ -527,5 +527,130 @@ func TestSummaryMarkdownEnvelopeAllSpaceHeaderFailsWithoutLargeAllocation(t *tes
 	}
 	if delta := after.TotalAlloc - before.TotalAlloc; delta > 64<<10 {
 		t.Errorf("all-space header allocated %d bytes, want O(1) lazy scan", delta)
+	}
+}
+
+func TestSummaryFileErrorsBoundUntrustedFields(t *testing.T) {
+	read := summaryTestConversation()
+	bigText := strings.Repeat("a", 1<<20)
+	bigNUL := strings.Repeat("\x00", 1<<20)
+	envelopeCases := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "malformed-token-with-nul",
+			content: "[ccc:summary " + bigNUL + "]\nbody\n[/ccc:summary]\n",
+			want:    "malformed header field at index 0",
+		},
+		{
+			name:    "malformed-value-with-nul",
+			content: "[ccc:summary schema=" + bigNUL + "]\nbody\n[/ccc:summary]\n",
+			want:    "malformed header field at index 0",
+		},
+		{
+			name:    "unknown-key",
+			content: "[ccc:summary " + bigText + "=1]\nbody\n[/ccc:summary]\n",
+			want:    "unknown header field at index 0",
+		},
+		{
+			name:    "unknown-schema",
+			content: "[ccc:summary schema=" + bigText + " origin=generated style=brief source=claude:summary-session summary_sha256=00000000]\nbody\n[/ccc:summary]\n",
+			want:    "schema is not",
+		},
+		{
+			name:    "unknown-origin",
+			content: "[ccc:summary schema=ccc-summary/v1 origin=" + bigText + " style=brief source=claude:summary-session summary_sha256=00000000]\nbody\n[/ccc:summary]\n",
+			want:    "origin is neither",
+		},
+		{
+			name:    "unknown-style",
+			content: "[ccc:summary schema=ccc-summary/v1 origin=generated style=" + bigText + " source=claude:summary-session summary_sha256=00000000]\nbody\n[/ccc:summary]\n",
+			want:    "style is not one of",
+		},
+		{
+			name:    "malformed-source-provider",
+			content: "[ccc:summary schema=ccc-summary/v1 origin=generated style=brief source=" + bigText + "%ZZ:summary-session summary_sha256=00000000]\nbody\n[/ccc:summary]\n",
+			want:    "malformed source provider token",
+		},
+		{
+			name:    "malformed-source-session",
+			content: "[ccc:summary schema=ccc-summary/v1 origin=generated style=brief source=claude:" + bigText + "%ZZ summary_sha256=00000000]\nbody\n[/ccc:summary]\n",
+			want:    "malformed source session token",
+		},
+		{
+			name:    "mismatched-source",
+			content: "[ccc:summary schema=ccc-summary/v1 origin=generated style=brief source=claude:" + bigText + " summary_sha256=00000000]\nbody\n[/ccc:summary]\n",
+			want:    "does not match the source session",
+		},
+		{
+			name:    "mismatched-summary-sha256",
+			content: "[ccc:summary schema=ccc-summary/v1 origin=generated style=brief source=claude:summary-session summary_sha256=" + bigText + "]\nbody\n[/ccc:summary]\n",
+			want:    "summary_sha256 does not match",
+		},
+	}
+	for _, tc := range envelopeCases {
+		t.Run("envelope/"+tc.name, func(t *testing.T) {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, claimed, err := parseSummaryMarkdownEnvelope("bad.md", tc.content, summaryDefaultMaxBytes, read)
+			runtime.ReadMemStats(&after)
+			if !claimed || !errors.Is(err, ErrSummaryInputInvalid) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("parseSummaryMarkdownEnvelope = (claimed=%v, err=%v), want %q", claimed, err, tc.want)
+			}
+			if len(err.Error()) >= 256 {
+				t.Errorf("error length = %d, want < 256 bytes", len(err.Error()))
+			}
+			// Malformed-header paths must not allocate proportionally to the 1 MiB token.
+			if strings.HasPrefix(tc.name, "malformed-token") ||
+				strings.HasPrefix(tc.name, "malformed-value") ||
+				tc.name == "unknown-key" {
+				if delta := after.TotalAlloc - before.TotalAlloc; delta > 64<<10 {
+					t.Errorf("allocated %d bytes for 1 MiB header token, want O(1)", delta)
+				}
+			}
+		})
+	}
+
+	directory := t.TempDir()
+	artifact, _, err := newSummaryArtifact(read, []int{0}, SummaryStyleBrief, SummaryOriginGenerated)
+	if err != nil {
+		t.Fatalf("building artifact: %v", err)
+	}
+	artifact.BodyMarkdown = "handoff body\n"
+	artifact.BodyBytes = len(artifact.BodyMarkdown)
+	artifact.BodySHA256 = fullSHA256(artifact.BodyMarkdown)
+	artifactCases := []struct {
+		name   string
+		mutate func(*SummaryArtifact)
+		want   string
+	}{
+		{name: "schema", mutate: func(a *SummaryArtifact) { a.Schema = bigText }, want: "schema"},
+		{name: "origin", mutate: func(a *SummaryArtifact) { a.Origin = bigText }, want: "origin"},
+		{name: "style", mutate: func(a *SummaryArtifact) { a.Style = bigText }, want: "style"},
+		{name: "source", mutate: func(a *SummaryArtifact) { a.Source.SessionID = bigText }, want: "does not match the source session"},
+		{name: "body-sha256", mutate: func(a *SummaryArtifact) { a.BodySHA256 = bigText }, want: "body_sha256"},
+	}
+	for _, tc := range artifactCases {
+		t.Run("artifact/"+tc.name, func(t *testing.T) {
+			bad := artifact
+			tc.mutate(&bad)
+			encoded, err := json.Marshal(bad)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(directory, tc.name+".json")
+			if err := os.WriteFile(path, encoded, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err = loadSummaryFile(path, summaryDefaultMaxBytes, read)
+			if !errors.Is(err, ErrSummaryInputInvalid) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("loadSummaryFile error = %v, want %q", err, tc.want)
+			}
+			if len(err.Error()) >= 256+len(path) {
+				t.Errorf("error length = %d (path %d), want O(1) bounded message", len(err.Error()), len(path))
+			}
+		})
 	}
 }
