@@ -95,6 +95,7 @@ func (b *piSessionBuilder) writeClosedSelection(
 	var lastWritten recordHandle
 	wroteAnything := false
 	b.countWithheldRecords(selection.withheld)
+	b.lossInactiveBranch += selection.inactiveBranch
 	b.lossUnpaired += selection.unpaired
 	delivered := make(map[recordHandle]closedRecord, len(selection.records))
 	for _, record := range selection.records {

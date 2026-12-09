@@ -196,10 +196,14 @@ type closedSelection struct {
 	units     []closedUnit
 	decisions []selectionDecision
 	// withheld names the records the summary's delivery rule kept out of its stream because their whole
-	// content is bookkeeping text no target lowers. They are not records of this selection -- nothing is
-	// written for them -- but the writer's own loss report is the conversion's account of every omission,
-	// so it states these under the categories it states for the unflagged run's same records.
+	// content has no target record. They are not records of this selection -- nothing is written for them
+	// -- but the writer's own loss report is the conversion's account of every omission, so it states
+	// these under the categories it states for the unflagged run's same records.
 	withheld []Message
+	// inactiveBranch counts records established off the source's selected line that the summary's active
+	// line filter omitted before summarization, so writers report inactive_branch_records identically to
+	// the unflagged walk.
+	inactiveBranch int
 	// unpaired counts the result occurrences this selection carries with no link the read established:
 	// a result whose call the read could not name, or whose call's record the summary replaced. The
 	// writer counts them under its unpaired-result category rather than dropping them in silence. Both
@@ -217,7 +221,7 @@ type closedSelection struct {
 // its own occurrences does. Recording a trace keeps the record required where the plan emits it on a
 // target that holds a plaintext trace, and a linked result keeps it wherever the read answered the link.
 func recordCarriesNothing(message Message, linkedResult bool) bool {
-	if len(message.ToolCalls) > 0 || linkedResult {
+	if message.IsCompactBoundary || len(message.ToolCalls) > 0 || linkedResult {
 		return false
 	}
 	if strings.TrimSpace(message.Thinking) != "" {

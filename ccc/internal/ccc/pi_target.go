@@ -233,6 +233,7 @@ type piSessionBuilder struct {
 	selected              bool
 	lossCompactionCalls   int
 	lossCompactionResults int
+	lossInactiveBranch    int
 	dispositions          []SelectionDisposition
 	entryIDs              []piWrittenEntry
 }
@@ -342,27 +343,53 @@ func (b *piSessionBuilder) countWithheldRecords(messages []Message) {
 		}
 		if message.IsSystem {
 			b.lossSystemRecords++
+			b.lossUnpaired += len(message.ToolResults)
 			continue
 		}
 		role := parser.RoleType(message.Role)
-		switch {
-		case role == parser.RoleTool:
-			b.lossToolRoles++
-		case role == parser.RoleSystem:
-			b.lossSystemRecords++
-		case role != parser.RoleUser && role != parser.RoleAssistant:
-			b.lossUnclassified++
-		}
-		if strings.TrimSpace(message.Thinking) == "" {
+		if role != parser.RoleUser && role != parser.RoleAssistant {
+			switch role {
+			case parser.RoleTool:
+				b.lossToolRoles++
+			case parser.RoleSystem:
+				b.lossSystemRecords++
+			default:
+				b.lossUnclassified++
+			}
+			if strings.TrimSpace(message.Thinking) != "" {
+				b.lossNonAssistantReasoning++
+			}
+			b.lossUnpaired += len(message.ToolResults)
 			continue
 		}
-		// The delivery rule keeps no assistant trace out of this stream: this format writes it as a
-		// `thinking` block, so a withheld trace is another role's.
-		b.lossNonAssistantReasoning++
-		if text := dialogueOf(message).Text; role == parser.RoleUser && text != "" &&
-			strings.TrimSpace(text) == "" {
+		dialogue := dialogueOf(message)
+		text := dialogue.Text
+		if dialogueLossOf(dialogue) == dialogueLossUnresolved {
+			b.lossUnresolvedDialogue++
+		} else if dialogueLossOf(dialogue) == dialogueLossUnprojected {
+			b.lossUnprojectedDialogue++
+		}
+		hasThinking := strings.TrimSpace(message.Thinking) != ""
+		if hasThinking {
+			if role == parser.RoleAssistant {
+				b.lossReasoning++
+			} else {
+				b.lossNonAssistantReasoning++
+			}
+		}
+		switch {
+		case strings.TrimSpace(text) == "" && !hasThinking && len(message.ToolResults) == 0 && len(message.ToolCalls) == 0:
+			if role == parser.RoleAssistant {
+				b.lossEmptyAssistant++
+			} else if strings.TrimSpace(message.Content) == "" {
+				b.lossEmptyUser++
+			} else {
+				b.lossNonDialogue++
+			}
+		case text != "" && strings.TrimSpace(text) == "":
 			b.lossWhitespace++
 		}
+		b.lossUnpaired += len(message.ToolResults)
 	}
 }
 

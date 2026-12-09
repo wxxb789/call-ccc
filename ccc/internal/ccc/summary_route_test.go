@@ -875,3 +875,370 @@ func TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow(t *test
 			run.artifact.Coverage.RecordCount)
 	}
 }
+
+// TestSummaryPreservesEmptyCompactionBoundaryAndLossParity pins P1-a: a compaction boundary whose
+// summary is empty or whitespace-only (such as a Codex remote `compacted` record) must stay in the
+// summarized/retained stream across every seam route, emitting the target's boundary record(s) and
+// preserving `empty_compaction_summary` parity with the unflagged run.
+func TestSummaryPreservesEmptyCompactionBoundaryAndLossParity(t *testing.T) {
+	t.Run("codex-to-claude-end-to-end", func(t *testing.T) {
+		sourceRoot := t.TempDir()
+		const sessionID = "0c8e5f21-0000-4000-8000-00000000cafe"
+		relative := filepath.Join("2026", "05", "04", "rollout-2026-05-04T09-15-00-"+sessionID+".jsonl")
+		path := filepath.Join(sourceRoot, relative)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatalf("creating source dir: %v", err)
+		}
+		lines := []string{
+			`{"timestamp":"2026-05-04T09:15:00Z","type":"session_meta","payload":{"cwd":"/home/user/code/example-api","id":"` + sessionID + `","originator":"codex_cli_rs"}}`,
+			`{"timestamp":"2026-05-04T09:15:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"before boundary"}]}}`,
+			`{"timestamp":"2026-05-04T09:16:00Z","type":"compacted","payload":{"message":"   "}}`,
+			`{"timestamp":"2026-05-04T09:16:10Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"after boundary"}]}}`,
+		}
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatalf("writing rollout: %v", err)
+		}
+		cfg := fixtureConfig(t)
+		dirs := make(map[parser.AgentType][]string, len(cfg.AgentDirs)+1)
+		for agent, roots := range cfg.AgentDirs {
+			dirs[agent] = roots
+		}
+		dirs[parser.AgentCodex] = []string{sourceRoot}
+		cfg.AgentDirs = dirs
+
+		handoff := filepath.Join(t.TempDir(), "handoff.md")
+		if err := os.WriteFile(handoff, []byte("External handoff after empty compaction.\n"), 0o600); err != nil {
+			t.Fatalf("writing handoff: %v", err)
+		}
+		home, _ := claudeTargetHome(t)
+		run := func(name string, mutate func(*ContinueOptions)) (ContinueResult, []byte) {
+			opts := ContinueOptions{
+				Ref: Ref{Provider: "codex", ID: sessionID}, Target: TargetClaude, Config: cfg,
+				TargetHome: home, TargetBinary: missingTargetBinary, Verify: VerifyNone,
+			}
+			if mutate != nil {
+				mutate(&opts)
+			}
+			res, err := Continue(context.Background(), opts)
+			if err != nil {
+				t.Fatalf("%s: continuing: %v", name, err)
+			}
+			data, err := os.ReadFile(res.TargetSession.Path)
+			if err != nil {
+				t.Fatalf("%s: reading transcript: %v", name, err)
+			}
+			return res, data
+		}
+
+		unflagged, _ := run("unflagged", nil)
+		wantLoss := lossCount(t, unflagged.Conversion.Losses, "empty_compaction_summary")
+		if wantLoss.Count != 1 || unflagged.Conversion.Carried.CompactionBoundaries != 1 {
+			t.Fatalf("unflagged baseline failed: carried=%+v loss=%+v",
+				unflagged.Conversion.Carried, wantLoss)
+		}
+
+		style := SummaryStyleBrief
+		replaceMode := SummaryModeReplace
+		keep := 2
+		for _, arm := range []struct {
+			name   string
+			mutate func(*ContinueOptions)
+		}{
+			{"summary-prepend", func(o *ContinueOptions) { o.Summary = &style }},
+			{"summary-replace", func(o *ContinueOptions) {
+				o.Summary = &style
+				o.SummaryMode = &replaceMode
+				o.SummaryKeepRecent = &keep
+			}},
+			{"summary-file", func(o *ContinueOptions) { o.SummaryFile = &handoff }},
+		} {
+			t.Run(arm.name, func(t *testing.T) {
+				res, data := run(arm.name, arm.mutate)
+				if res.Conversion.Carried.CompactionBoundaries != 1 {
+					t.Errorf("carried boundaries = %d, want 1", res.Conversion.Carried.CompactionBoundaries)
+				}
+				gotLoss := lossCount(t, res.Conversion.Losses, "empty_compaction_summary")
+				if gotLoss.Count != wantLoss.Count || gotLoss.Disposition != wantLoss.Disposition {
+					t.Errorf("empty_compaction_summary = %+v, want %+v", gotLoss, wantLoss)
+				}
+				if !strings.Contains(string(data), `"subtype":"compact_boundary"`) ||
+					!strings.Contains(string(data), `"isCompactSummary":true`) {
+					t.Errorf("installed Claude transcript lacks compaction boundary pair:\n%s", data)
+				}
+				if res.Verification.Structure.State != VerificationStateVerified {
+					t.Errorf("structure = %+v", res.Verification.Structure)
+				}
+				reconcileSummaryDispositions(t, res)
+			})
+		}
+	})
+
+	t.Run("all-seam-routes", func(t *testing.T) {
+		conversation := testConversation(
+			Message{Ordinal: 0, Role: "user", Dialogue: "before", DialogueProjected: true, SourceUUID: "u0"},
+			Message{Ordinal: 1, Role: "assistant", IsSystem: true, IsCompactBoundary: true,
+				Content: "", SourceUUID: "b1", SourceParentUUID: "u0"},
+			Message{Ordinal: 2, Role: "assistant", Dialogue: "after", DialogueProjected: true,
+				SourceUUID: "a2", SourceParentUUID: "b1"},
+		)
+		style := SummaryStyleBrief
+		in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
+		for _, target := range []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode} {
+			t.Run(target, func(t *testing.T) {
+				route, err := targetRouteFor(target)
+				if err != nil {
+					t.Fatalf("route %q: %v", target, err)
+				}
+				unflagged, err := convertWithBinding(route, conversation, in)
+				if err != nil {
+					t.Fatalf("unflagged: %v", err)
+				}
+				run, err := runSummary(conversation, conversation, nil, "", ContinueOptions{
+					Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+				})
+				if err != nil {
+					t.Fatalf("runSummary: %v", err)
+				}
+				selected, err := route.ConvertSelected(*run.selection, in)
+				if err != nil {
+					t.Fatalf("ConvertSelected: %v", err)
+				}
+				if selected.Carried.CompactionBoundaries != unflagged.Carried.CompactionBoundaries ||
+					selected.Carried.CompactionBoundaries != 1 {
+					t.Errorf("boundaries = %d, unflagged = %d, want 1",
+						selected.Carried.CompactionBoundaries, unflagged.Carried.CompactionBoundaries)
+				}
+				if target != TargetCodex {
+					got := lossCount(t, selected.Losses, "empty_compaction_summary")
+					want := lossCount(t, unflagged.Losses, "empty_compaction_summary")
+					if got.Count != want.Count || want.Count != 1 {
+						t.Errorf("empty_compaction_summary = %+v, unflagged = %+v", got, want)
+					}
+				}
+			})
+		}
+	})
+}
+
+// TestSummaryReportsInactiveBranchRecordsParity pins P1-b: off-line branch records dropped by
+// summaryLinePositions (or linear active-line filtering on fallback reads) are carried into the writer's
+// inactive_branch_records accounting on every seam route, matching unflagged conversion.
+func TestSummaryReportsInactiveBranchRecordsParity(t *testing.T) {
+	branched := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "root prompt", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "abandoned branch reply", DialogueProjected: true,
+			SourceUUID: "b1", SourceParentUUID: "u0"},
+		Message{Ordinal: 2, Role: "user", Dialogue: "abandoned branch follow-up", DialogueProjected: true,
+			SourceUUID: "b2", SourceParentUUID: "b1"},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "active reply", DialogueProjected: true,
+			SourceUUID: "a3", SourceParentUUID: "u0"},
+		Message{Ordinal: 4, Role: "user", Dialogue: "active follow-up", DialogueProjected: true,
+			SourceUUID: "u4", SourceParentUUID: "a3"},
+	)
+	in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
+	style := SummaryStyleBrief
+	replaceMode := SummaryModeReplace
+	keep := 2
+
+	t.Run("binding-established-off-line-records", func(t *testing.T) {
+		baseBinding := keepAll(branched)
+		handles := baseBinding.recordHandles()
+		offLine := multiOffLineBinding{
+			boundSource: baseBinding,
+			off:         map[recordHandle]bool{handles[1]: true, handles[2]: true},
+		}
+		for _, target := range []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode} {
+			t.Run(target, func(t *testing.T) {
+				route, err := targetRouteFor(target)
+				if err != nil {
+					t.Fatalf("route %q: %v", target, err)
+				}
+				for _, mode := range []string{SummaryModePrepend, SummaryModeReplace} {
+					opts := ContinueOptions{
+						Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+					}
+					if mode == SummaryModeReplace {
+						opts.SummaryMode = &replaceMode
+						opts.SummaryKeepRecent = &keep
+					}
+					run, err := runSummaryWithBinding(branched, branched, offLine, nil, "", opts)
+					if err != nil {
+						t.Fatalf("%s: runSummaryWithBinding: %v", mode, err)
+					}
+					selected, err := route.ConvertSelected(*run.selection, in)
+					if err != nil {
+						t.Fatalf("%s: ConvertSelected: %v", mode, err)
+					}
+					got := lossCount(t, selected.Losses, "inactive_branch_records")
+					if got.Count != 2 || got.Disposition != DispositionOmitted {
+						t.Errorf("%s: inactive_branch_records = %+v, want 2 omitted", mode, got)
+					}
+					if bytes.Contains(selected.Data, []byte("abandoned branch")) {
+						t.Errorf("%s: target output leaked off-line branch text", mode)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("unestablished-membership-linear-routes", func(t *testing.T) {
+		for _, target := range []string{TargetCodex, TargetOpenCode} {
+			t.Run(target, func(t *testing.T) {
+				route, err := targetRouteFor(target)
+				if err != nil {
+					t.Fatalf("route %q: %v", target, err)
+				}
+				unflagged, err := convertWithBinding(route, branched, in)
+				if err != nil {
+					t.Fatalf("unflagged: %v", err)
+				}
+				want := lossCount(t, unflagged.Losses, "inactive_branch_records")
+				if want.Count != 2 {
+					t.Fatalf("unflagged inactive_branch_records = %+v, want 2", want)
+				}
+				handoff := filepath.Join(t.TempDir(), "handoff.md")
+				if err := os.WriteFile(handoff, []byte("Handoff for branched session.\n"), 0o600); err != nil {
+					t.Fatalf("writing handoff: %v", err)
+				}
+				for _, arm := range []struct {
+					name string
+					opts ContinueOptions
+				}{
+					{"summary-prepend", ContinueOptions{
+						Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+					}},
+					{"summary-replace", ContinueOptions{
+						Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+						SummaryMode: &replaceMode, SummaryKeepRecent: &keep,
+					}},
+					{"summary-file", ContinueOptions{
+						Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, SummaryFile: &handoff,
+					}},
+				} {
+					run, err := runSummary(branched, branched, nil, "", arm.opts)
+					if err != nil {
+						t.Fatalf("%s: runSummary: %v", arm.name, err)
+					}
+					selected, err := route.ConvertSelected(*run.selection, in)
+					if err != nil {
+						t.Fatalf("%s: ConvertSelected: %v", arm.name, err)
+					}
+					got := lossCount(t, selected.Losses, "inactive_branch_records")
+					if got.Count != want.Count || got.Disposition != want.Disposition {
+						t.Errorf("%s: inactive_branch_records = %+v, unflagged = %+v", arm.name, got, want)
+					}
+					if bytes.Contains(selected.Data, []byte("abandoned branch")) {
+						t.Errorf("%s: target output leaked off-line branch text", arm.name)
+					}
+				}
+			})
+		}
+	})
+}
+
+type multiOffLineBinding struct {
+	boundSource
+	off map[recordHandle]bool
+}
+
+func (b multiOffLineBinding) onSourceLine(id recordHandle) (bool, bool) {
+	if b.off[id] {
+		return false, true
+	}
+	return b.boundSource.onSourceLine(id)
+}
+
+// TestSummaryWithheldEmptyWhitespaceAndUnresolvedRecordsParity pins the exhaustive 5-route audit on
+// empty user/assistant rows, non-dialogue user rows, whitespace-only dialogue rows, unresolved dialogue
+// rows, and unpaired tool results on withheld rows.
+func TestSummaryWithheldEmptyWhitespaceAndUnresolvedRecordsParity(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "start", DialogueProjected: true},
+		Message{Ordinal: 1, Role: "user", DialogueProjected: true},
+		Message{Ordinal: 2, Role: "user", Content: "tool rendering only", DialogueProjected: true},
+		Message{Ordinal: 3, Role: "assistant", DialogueProjected: true},
+		Message{Ordinal: 4, Role: "user", Dialogue: "   ", DialogueProjected: true},
+		Message{Ordinal: 5, Role: "assistant", Dialogue: "\t\n", DialogueProjected: true},
+		Message{Ordinal: 6, Role: "assistant", Content: "[Thinking]\ntrace\n[/Thinking]\nwords",
+			ContentRendersThinking: true, Thinking: "trace"},
+		Message{Ordinal: 7, Role: "user", DialogueProjected: true, ToolResults: []ToolResult{
+			{ToolUseID: "orphan-call", Status: "completed", ContentRaw: "orphan output"},
+		}},
+		Message{Ordinal: 8, Role: "user", Dialogue: "   ", DialogueProjected: true, Thinking: "user trace"},
+		Message{Ordinal: 9, Role: "user", Content: "[Thinking]\nu\n[/Thinking]\nwords",
+			ContentRendersThinking: true, Thinking: "u"},
+		Message{Ordinal: 10, Role: "assistant", Dialogue: "   ", DialogueProjected: true, Thinking: "a-ws-trace"},
+		Message{Ordinal: 11, Role: "assistant", Dialogue: "done", DialogueProjected: true},
+	)
+	in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
+	style := SummaryStyleBrief
+	replaceMode := SummaryModeReplace
+	keep := 2
+	handoff := filepath.Join(t.TempDir(), "handoff.md")
+	if err := os.WriteFile(handoff, []byte("External handoff.\n"), 0o600); err != nil {
+		t.Fatalf("writing handoff: %v", err)
+	}
+	for _, target := range []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode} {
+		t.Run(target, func(t *testing.T) {
+			route, err := targetRouteFor(target)
+			if err != nil {
+				t.Fatalf("route %q: %v", target, err)
+			}
+			unflagged, err := convertWithBinding(route, conversation, in)
+			if err != nil {
+				t.Fatalf("unflagged: %v", err)
+			}
+			categories := []string{
+				"empty_user_messages",
+				"non_dialogue_content",
+				"whitespace_only_dialogue",
+				"unresolved_dialogue",
+				"unpaired_tool_results",
+				"reasoning_text",
+			}
+			if target != TargetCodex {
+				categories = append(categories, "empty_assistant_messages")
+			}
+			for _, arm := range []struct {
+				name        string
+				opts        ContinueOptions
+				checkParity bool
+			}{
+				{"prepend", ContinueOptions{
+					Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+				}, true},
+				{"replace", ContinueOptions{
+					Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+					SummaryMode: &replaceMode, SummaryKeepRecent: &keep,
+				}, false},
+				{"summary-file", ContinueOptions{
+					Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, SummaryFile: &handoff,
+				}, true},
+			} {
+				t.Run(arm.name, func(t *testing.T) {
+					run, err := runSummary(conversation, conversation, nil, "", arm.opts)
+					if err != nil {
+						t.Fatalf("runSummary: %v", err)
+					}
+					selected, err := route.ConvertSelected(*run.selection, in)
+					if err != nil {
+						t.Fatalf("ConvertSelected: %v", err)
+					}
+					if !arm.checkParity {
+						return
+					}
+					for _, category := range categories {
+						got := lossCount(t, selected.Losses, category)
+						want := lossCount(t, unflagged.Losses, category)
+						if want.Count == 0 {
+							t.Errorf("unflagged %s = 0, case proves nothing", category)
+						}
+						if got.Count != want.Count || got.Disposition != want.Disposition {
+							t.Errorf("%s = %+v with summary, %+v unflagged", category, got, want)
+						}
+					}
+				})
+			}
+		})
+	}
+}

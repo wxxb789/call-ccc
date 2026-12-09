@@ -896,9 +896,12 @@ func TestSummaryLeavesOutRecordsTheReadEstablishesOffItsLine(t *testing.T) {
 	binding := keepAll(read)
 	handles := binding.recordHandles()
 	offLine := summaryOffLineBinding{boundSource: binding, handle: handles[2]}
-	positions, err := summaryLinePositions(offLine, allPositions(binding))
+	positions, inactive, err := summaryLinePositions(offLine, allPositions(binding))
 	if err != nil {
 		t.Fatalf("filtering the line: %v", err)
+	}
+	if inactive != 1 {
+		t.Errorf("inactive = %d, want 1", inactive)
 	}
 	want := []int{0, 1, 3, 4}
 	if len(positions) != len(want) {
@@ -910,9 +913,9 @@ func TestSummaryLeavesOutRecordsTheReadEstablishesOffItsLine(t *testing.T) {
 			break
 		}
 	}
-	kept, err := summaryLinePositions(binding, allPositions(binding))
-	if err != nil || len(kept) != len(read.Messages) {
-		t.Errorf("a read with no established membership kept %v (error %v), want every record", kept, err)
+	kept, keptInactive, err := summaryLinePositions(binding, allPositions(binding))
+	if err != nil || len(kept) != len(read.Messages) || keptInactive != 0 {
+		t.Errorf("a read with no established membership kept %v inactive %d (error %v), want every record", kept, keptInactive, err)
 	}
 }
 

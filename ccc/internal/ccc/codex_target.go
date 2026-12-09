@@ -278,6 +278,7 @@ func (b *codexRolloutBuilder) countWithheldRecords(messages []Message) {
 		}
 		if message.IsSystem {
 			b.lossSystemRecords++
+			b.lossUnpairedResults += len(message.ToolResults)
 			continue
 		}
 		if assistantReasoningOnlyRecord(message) {
@@ -297,18 +298,29 @@ func (b *codexRolloutBuilder) countWithheldRecords(messages []Message) {
 			default:
 				b.lossUnclassifiedRoles++
 			}
+			b.lossUnpairedResults += len(message.ToolResults)
 			continue
 		}
-		switch text := dialogueOf(message).Text; {
+		dialogue := dialogueOf(message)
+		if dialogueLossOf(dialogue) == dialogueLossUnresolved {
+			b.lossUnresolvedDialogue++
+			b.lossUnpairedResults += len(message.ToolResults)
+			continue
+		}
+		if dialogueLossOf(dialogue) == dialogueLossUnprojected {
+			b.lossUnprojectedDialogue++
+		}
+		switch text := dialogue.Text; {
 		case text != "" && strings.TrimSpace(text) == "":
 			b.lossWhitespaceDialogue++
-		case role == parser.RoleUser:
+		case text == "" && role == parser.RoleUser && len(message.ToolResults) == 0 && len(message.ToolCalls) == 0:
 			if strings.TrimSpace(message.Content) == "" {
 				b.lossEmptyUserMessages++
 			} else {
 				b.lossNonDialogueText++
 			}
 		}
+		b.lossUnpairedResults += len(message.ToolResults)
 	}
 }
 

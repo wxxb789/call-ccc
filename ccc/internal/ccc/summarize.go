@@ -104,8 +104,10 @@ func SummarizeSource(ctx context.Context, opts SummarizeOptions) (SummaryArtifac
 		if err != nil {
 			return SummaryArtifact{}, err
 		}
-	} else if positions, err = summaryLinePositions(binding, positions); err != nil {
-		return SummaryArtifact{}, err
+	} else {
+		if positions, _, err = summaryLinePositions(binding, positions); err != nil {
+			return SummaryArtifact{}, err
+		}
 	}
 	// ccc summarize answers the source on its own: no target's delivery rule applies, so a reasoning-only
 	// record is summarized like every other record the read carries.

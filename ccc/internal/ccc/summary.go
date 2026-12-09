@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 const (
@@ -227,22 +229,42 @@ func runSummary(
 				"(the Claude Code transcript or the Codex rollout), and this run read %q from %q",
 			ErrSummarySourceUnsupported, read.Fidelity.ReadFrom, read.Source.Provider)
 	}
+	var binding boundSource
+	if selection != nil {
+		binding = selection.binding
+	} else {
+		binding = keepAll(stream)
+	}
+	return runSummaryWithBinding(read, stream, binding, selection, boundarySHA, opts)
+}
+
+func runSummaryWithBinding(
+	read, stream Conversation, binding boundSource, selection *closedSelection,
+	boundarySHA string, opts ContinueOptions,
+) (*summaryRun, error) {
 	settings, err := newSummarySettings(opts)
 	if err != nil {
 		return nil, err
 	}
-	var binding boundSource
 	var positions []int
+	var inactiveBranch int
+	route, err := targetRouteFor(strings.ToLower(strings.TrimSpace(opts.Target)))
+	if err != nil {
+		return nil, err
+	}
 	if selection != nil {
-		binding = selection.binding
 		if positions, err = carriedPositions(binding, selection); err != nil {
 			return nil, err
 		}
 	} else {
-		binding = keepAll(stream)
 		positions = allPositions(binding)
-		if positions, err = summaryLinePositions(binding, positions); err != nil {
+		if positions, inactiveBranch, err = summaryLinePositions(binding, positions); err != nil {
 			return nil, err
+		}
+		if route.Name == TargetCodex || route.Name == TargetOpenCode {
+			var linearInactive int
+			positions, linearInactive = summaryLinearInactivePositions(stream, binding, positions)
+			inactiveBranch += linearInactive
 		}
 	}
 	handles := binding.recordHandles()
@@ -261,10 +283,6 @@ func runSummary(
 		}
 	}
 	strict := opts.StrictSelection != nil && *opts.StrictSelection
-	route, err := targetRouteFor(strings.ToLower(strings.TrimSpace(opts.Target)))
-	if err != nil {
-		return nil, err
-	}
 	positions, withheld, err := summaryDeliverablePositions(binding, handles, positions,
 		summaryDelivery{targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly})
 	if err != nil {
@@ -275,6 +293,17 @@ func runSummary(
 	if err != nil {
 		return nil, err
 	}
+	// Keep records with unresolved dialogue (and no tool evidence or retained trace) in the summarized
+	// span so the summary discloses unresolved_dialogue, while withholding them from the target stream
+	// where a writer would refuse or drop them and counting their unflagged omission instead.
+	retained, unresolvedWithheld, err := summaryWithholdUnresolvedRetained(
+		binding, handles, retained, summaryDelivery{
+			targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly,
+		})
+	if err != nil {
+		return nil, err
+	}
+	withheld = append(withheld, unresolvedWithheld...)
 	artifact, span, err := newSummaryArtifact(stream, summarized, settings.style, SummaryOriginGenerated)
 	if err != nil {
 		return nil, err
@@ -310,6 +339,7 @@ func runSummary(
 		return nil, err
 	}
 	product.withheld = withheld
+	product.inactiveBranch = inactiveBranch
 	report := summaryReport(artifact, settings, summarized, retained, closurePulled,
 		ordinals, external)
 	if settings.regionsSet && selection != nil {
@@ -360,20 +390,53 @@ func summaryRequirements(selection *closedSelection) map[int]string {
 // --select to name records explicitly, the unflagged conversion lowers the line and counts an off-line
 // record as inactive_branch_records; carrying one into the summary's closed selection would instead ask
 // a linear target to revive it (or refuse the whole run with ErrUnrepresentableSelection). Membership the
-// read did not establish is kept: there the unflagged writer writes the record too.
-func summaryLinePositions(binding boundSource, positions []int) ([]int, error) {
+// read did not establish is kept: there the unflagged writer writes the record too. The dropped count is
+// returned alongside the kept positions so writers report inactive_branch_records identically to the
+// unflagged walk.
+func summaryLinePositions(binding boundSource, positions []int) ([]int, int, error) {
 	handles := binding.recordHandles()
 	carried := make([]int, 0, len(positions))
+	inactive := 0
 	for _, position := range positions {
 		if position < 0 || position >= len(handles) {
-			return nil, errBindingGap
+			return nil, 0, errBindingGap
 		}
 		if onLine, known := binding.onSourceLine(handles[position]); known && !onLine {
+			inactive++
 			continue
 		}
 		carried = append(carried, position)
 	}
-	return carried, nil
+	return carried, inactive, nil
+}
+
+// summaryLinearInactivePositions drops records that loweredLine marks off the active line when
+// converting without --select into a linear target (Codex or OpenCode), matching the unflagged
+// writer's inactive_branch_records count for records whose membership keepAll did not establish.
+func summaryLinearInactivePositions(
+	stream Conversation, binding boundSource, positions []int,
+) ([]int, int) {
+	if len(stream.Messages) == 0 {
+		return positions, 0
+	}
+	handles := binding.recordHandles()
+	line := loweredLine(stream.Messages, stream.Source.Provider)
+	carried := make([]int, 0, len(positions))
+	inactive := 0
+	for _, position := range positions {
+		if position >= 0 && position < len(handles) {
+			if _, known := binding.onSourceLine(handles[position]); known {
+				carried = append(carried, position)
+				continue
+			}
+		}
+		if position >= 0 && position < len(line.inactive) && line.inactive[position] {
+			inactive++
+			continue
+		}
+		carried = append(carried, position)
+	}
+	return carried, inactive
 }
 
 func summaryDispositionRows(
@@ -498,11 +561,82 @@ func summaryDeliverablePositions(
 			}
 		}
 		if recordCarriesNothing(bound.message, linkedResult) {
+			if delivery.targeted {
+				withheld = append(withheld, bound.message)
+			}
+			continue
+		}
+		if delivery.withholdsNoTargetHistory(bound.message, linkedResult) {
+			withheld = append(withheld, bound.message)
 			continue
 		}
 		delivered = append(delivered, position)
 	}
 	return delivered, withheld, nil
+}
+
+func summaryWithholdUnresolvedRetained(
+	binding boundSource, handles []recordHandle, retained []int, delivery summaryDelivery,
+) ([]int, []Message, error) {
+	kept := make([]int, 0, len(retained))
+	var withheld []Message
+	for _, position := range retained {
+		bound, held := binding.record(handles[position])
+		if !held {
+			return nil, nil, errBindingGap
+		}
+		if bound.message.IsCompactBoundary || len(bound.message.ToolCalls) > 0 {
+			kept = append(kept, position)
+			continue
+		}
+		linkedResult := false
+		for _, result := range bound.results {
+			facts, held := binding.result(result)
+			if !held {
+				return nil, nil, errBindingGap
+			}
+			if facts.Linked {
+				linkedResult = true
+				break
+			}
+		}
+		if linkedResult {
+			kept = append(kept, position)
+			continue
+		}
+		role := parser.RoleType(bound.message.Role)
+		hasThinking := strings.TrimSpace(bound.message.Thinking) != ""
+		if dialogueOf(bound.message).State == dialogueUnestablished &&
+			!(role == parser.RoleAssistant && hasThinking && !delivery.withholdsReasoningOnly) {
+			withheld = append(withheld, bound.message)
+			continue
+		}
+		kept = append(kept, position)
+	}
+	return kept, withheld, nil
+}
+
+// withholdsNoTargetHistory answers whether a record that carries text or a trace would still produce no
+// target item on this route (or trigger selectionDroppedText) without tool evidence: whitespace-only
+// dialogue (except an assistant row with thinking on Pi/OMP/OpenCode, which still writes the thinking
+// block), or a non-user/non-assistant row without tool evidence.
+func (d summaryDelivery) withholdsNoTargetHistory(message Message, linkedResult bool) bool {
+	if !d.targeted || message.IsCompactBoundary || len(message.ToolCalls) > 0 || linkedResult {
+		return false
+	}
+	role := parser.RoleType(message.Role)
+	if role != parser.RoleUser && role != parser.RoleAssistant {
+		return true
+	}
+	hasThinking := strings.TrimSpace(message.Thinking) != ""
+	if role == parser.RoleAssistant && hasThinking && !d.withholdsReasoningOnly {
+		return false
+	}
+	dialogue := dialogueOf(message)
+	if dialogue.Text != "" && strings.TrimSpace(dialogue.Text) == "" {
+		return true
+	}
+	return false
 }
 
 // summaryCarriesOnlySuppressedText answers whether a record's whole content is bookkeeping text no target

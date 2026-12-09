@@ -65,4 +65,7 @@ D4-reasoning-item	TestPiSelectedConversionCarriesATraceOnlyRecord	./internal/ccc
 D4-reasoning-standalone	TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow	./internal/ccc	summarize --select
 D4-handoff-boundary	TestSummaryHandoffFollowsTheLastCompactionBoundary	./internal/ccc	multi-target lowering
 D4-handoff-offline	TestSummaryHandoffSkipsAnOffLineRecordAfterTheBoundary	./internal/ccc	multi-target lowering
+D4-empty-boundary	TestSummaryPreservesEmptyCompactionBoundaryAndLossParity	./internal/ccc	multi-target lowering
+D4-inactive-branch	TestSummaryReportsInactiveBranchRecordsParity	./internal/ccc	multi-target lowering
+D4-withheld-parity	TestSummaryWithheldEmptyWhitespaceAndUnresolvedRecordsParity	./internal/ccc	multi-target lowering
 D4-strict	TestSummaryContinueStrictRefusesASplitBoundary	./cmd/ccc	strict boundary

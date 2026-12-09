@@ -81,6 +81,7 @@ type openCodeSelectionCarrier struct {
 // record keeps a disposition row, while only the closure's records write messages.
 func (c *openCodeConverter) convertSelected(selection closedSelection) error {
 	c.countWithheldRecords(selection.withheld)
+	c.lossInactiveBranch += selection.inactiveBranch
 	c.lossUnpairedResults += selection.unpaired
 	handles := selection.binding.recordHandles()
 	if len(handles) != len(c.conv.Messages) || len(handles) != len(c.plan) {

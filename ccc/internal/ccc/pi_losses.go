@@ -343,7 +343,7 @@ func (b *piSessionBuilder) selectionLosses() []Loss {
 	if b.shape.Name == piFamilyOMP {
 		harness = "OMP's"
 	}
-	return []Loss{
+	losses := []Loss{
 		{
 			Category:    "compaction_record_tool_evidence",
 			Disposition: DispositionOmitted,
@@ -358,6 +358,17 @@ func (b *piSessionBuilder) selectionLosses() []Loss {
 				"record leaves the same evidence out without this count",
 		},
 	}
+	if b.lossInactiveBranch > 0 {
+		losses = append(losses, Loss{
+			Category:    "inactive_branch_records",
+			Disposition: DispositionOmitted,
+			Count:       b.lossInactiveBranch,
+			Detail: "the read established these records off the source's own selected line: they stand " +
+				"on a branch the source's conversation left, so the summary omitted them rather than " +
+				"summarizing or carrying an abandoned branch",
+		})
+	}
+	return losses
 }
 
 func (b *piSessionBuilder) modelAttributionCount() int {

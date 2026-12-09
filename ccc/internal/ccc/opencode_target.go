@@ -337,26 +337,69 @@ func (c *openCodeConverter) countWithheldRecords(messages []Message) {
 		}
 		if message.IsSystem {
 			c.lossSystemRecords++
+			c.countWithheldResults(message.ToolResults)
 			continue
 		}
 		role := parser.RoleType(message.Role)
-		switch {
-		case role == parser.RoleTool:
-			c.lossToolRoles++
-		case role == parser.RoleSystem:
-			c.lossSystemRecords++
-		case role != parser.RoleUser && role != parser.RoleAssistant:
-			c.lossUnclassified++
-		}
-		if strings.TrimSpace(message.Thinking) == "" {
+		reasoning := strings.TrimSpace(message.Thinking) != ""
+		if role != parser.RoleUser && role != parser.RoleAssistant {
+			switch role {
+			case parser.RoleTool:
+				c.lossToolRoles++
+			case parser.RoleSystem:
+				c.lossSystemRecords++
+			default:
+				c.lossUnclassified++
+			}
+			if reasoning {
+				c.lossNonAssistantReasoning++
+			}
+			c.countWithheldResults(message.ToolResults)
 			continue
 		}
-		// The delivery rule keeps no assistant trace out of this stream: this format writes it as a
-		// reasoning part, so a withheld trace is another role's.
-		c.lossNonAssistantReasoning++
-		if text := dialogueOf(message).Text; role == parser.RoleUser && text != "" &&
-			strings.TrimSpace(text) == "" {
+		if reasoning {
+			if role == parser.RoleAssistant {
+				c.lossReasoning++
+			} else {
+				c.lossNonAssistantReasoning++
+			}
+		}
+		dialogue := dialogueOf(message)
+		text := dialogue.Text
+		if dialogueLossOf(dialogue) == dialogueLossUnresolved {
+			c.lossUnresolvedDialogue++
+		} else if dialogueLossOf(dialogue) == dialogueLossUnprojected {
+			c.lossUnprojectedDialogue++
+		}
+		if role == parser.RoleUser {
+			switch {
+			case text != "" && strings.TrimSpace(text) == "":
+				c.lossWhitespace++
+			case text == "" && !reasoning:
+				if strings.TrimSpace(message.Content) == "" {
+					c.lossEmptyUser++
+				} else {
+					c.lossNonDialogue++
+				}
+			}
+			c.countWithheldResults(message.ToolResults)
+			continue
+		}
+		if text != "" && strings.TrimSpace(text) == "" {
 			c.lossWhitespace++
+		} else if !reasoning && text == "" {
+			c.lossEmptyAssistant++
+		}
+		c.countWithheldResults(message.ToolResults)
+	}
+}
+
+func (c *openCodeConverter) countWithheldResults(results []ToolResult) {
+	for _, result := range results {
+		if !openCodeResultStatesAnOutcome(result.Status) {
+			c.lossNonterminal++
+		} else {
+			c.lossUnpairedResults++
 		}
 	}
 }
