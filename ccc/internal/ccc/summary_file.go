@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -214,7 +215,14 @@ func parseSummaryMarkdownEnvelope(
 	}
 	fields := map[string]string{}
 	headerBody := header[len("[ccc:summary ") : len(header)-1]
-	for _, token := range strings.Split(headerBody, " ") {
+	// Scan header tokens lazily so a pathological all-space header fails on the first empty token
+	// without allocating an O(N) slice.
+	for remaining := headerBody; ; {
+		space := strings.IndexByte(remaining, ' ')
+		token := remaining
+		if space >= 0 {
+			token = remaining[:space]
+		}
 		if token == "" {
 			return summaryExternal{}, true, fmt.Errorf(
 				"%w: %s holds a summary envelope with malformed header spacing",
@@ -226,12 +234,28 @@ func parseSummaryMarkdownEnvelope(
 				"%w: %s holds a summary envelope with malformed header field %q",
 				ErrSummaryInputInvalid, path, token)
 		}
+		if !summaryHeaderTokenValid(key) || !summaryHeaderTokenValid(value) {
+			return summaryExternal{}, true, fmt.Errorf(
+				"%w: %s holds a summary envelope with malformed header field %q",
+				ErrSummaryInputInvalid, path, token)
+		}
+		switch key {
+		case "schema", "origin", "style", "source", "ordinals", "source_sha256", "summary_sha256":
+		default:
+			return summaryExternal{}, true, fmt.Errorf(
+				"%w: %s holds a summary envelope with unknown header field %q",
+				ErrSummaryInputInvalid, path, key)
+		}
 		if _, duplicate := fields[key]; duplicate {
 			return summaryExternal{}, true, fmt.Errorf(
 				"%w: %s holds a summary envelope with duplicate %q field",
 				ErrSummaryInputInvalid, path, key)
 		}
 		fields[key] = value
+		if space < 0 {
+			break
+		}
+		remaining = remaining[space+1:]
 	}
 	if fields["schema"] != SummarySchema {
 		return summaryExternal{}, true, fmt.Errorf(
@@ -310,4 +334,14 @@ func summaryEnvelopeSourceMatches(path, source string, read Conversation) error 
 			read.Source.Provider, read.Source.SessionID)
 	}
 	return nil
+}
+
+func summaryHeaderTokenValid(value string) bool {
+	for _, r := range value {
+		if r <= ' ' || r == 0x7f || r == '[' || r == ']' || r == '=' ||
+			unicode.IsSpace(r) || unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }

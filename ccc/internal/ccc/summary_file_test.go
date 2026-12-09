@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -383,6 +384,46 @@ func TestSummaryMarkdownEnvelopeRoundTripsAtMaxBudgetWithoutDoubleWrapping(t *te
 			content: "[ccc:summary schema=ccc-summary/v1]\n",
 			want:    "closing [/ccc:summary]",
 		},
+		{
+			name:    "tab-in-header-field",
+			content: strings.Replace(exported, "ordinals=0-1199", "ordinals=0\tBROKEN", 1),
+			want:    "malformed header field",
+		},
+		{
+			name:    "control-in-header-field",
+			content: strings.Replace(exported, "ordinals=0-1199", "ordinals=0\x001", 1),
+			want:    "malformed header field",
+		},
+		{
+			name:    "cr-in-header-field",
+			content: strings.Replace(exported, "ordinals=0-1199", "ordinals=0\r1", 1),
+			want:    "malformed header field",
+		},
+		{
+			name:    "nbsp-in-header-field",
+			content: strings.Replace(exported, "ordinals=0-1199", "ordinals=0\u00a01", 1),
+			want:    "malformed header field",
+		},
+		{
+			name:    "bracket-in-header-field",
+			content: strings.Replace(exported, "ordinals=0-1199", "ordinals=0]1", 1),
+			want:    "malformed header field",
+		},
+		{
+			name:    "extra-equals-in-header-field",
+			content: strings.Replace(exported, "ordinals=0-1199", "ordinals=0=1", 1),
+			want:    "malformed header field",
+		},
+		{
+			name:    "unknown-header-field",
+			content: strings.Replace(exported, "ordinals=0-1199", "ordinals=0-1199 extra=1", 1),
+			want:    "unknown header field",
+		},
+		{
+			name:    "consecutive-spaces-in-header",
+			content: strings.Replace(exported, "origin=generated ", "origin=generated  ", 1),
+			want:    "malformed header spacing",
+		},
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
@@ -469,5 +510,22 @@ func TestSummaryMarkdownEnvelopeSourceTokenIsLosslessAndReversible(t *testing.T)
 				t.Errorf("loaded = (%q, %q), want (%q, %q)", loaded.body, loaded.style, artifact.BodyMarkdown, SummaryStyleBrief)
 			}
 		})
+	}
+}
+
+func TestSummaryMarkdownEnvelopeAllSpaceHeaderFailsWithoutLargeAllocation(t *testing.T) {
+	read := summaryTestConversation()
+	// A 1 MiB all-space header would allocate ~16 MiB under strings.Split before inspecting a token.
+	allSpace := "[ccc:summary " + strings.Repeat(" ", 1<<20) + "]\nbody\n[/ccc:summary]\n"
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, claimed, err := parseSummaryMarkdownEnvelope("spaces.md", allSpace, summaryDefaultMaxBytes, read)
+	runtime.ReadMemStats(&after)
+	if !claimed || !errors.Is(err, ErrSummaryInputInvalid) ||
+		!strings.Contains(err.Error(), "malformed header spacing") {
+		t.Fatalf("all-space header = (claimed=%v, err=%v), want malformed header spacing", claimed, err)
+	}
+	if delta := after.TotalAlloc - before.TotalAlloc; delta > 64<<10 {
+		t.Errorf("all-space header allocated %d bytes, want O(1) lazy scan", delta)
 	}
 }
