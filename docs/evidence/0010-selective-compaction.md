@@ -263,7 +263,7 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin…[this record's elision]
-  PASS     selftest    Ran 611 tests in 125.667s (rc=0)
+  PASS     selftest    Ran 611 tests in 85.575s (rc=0)
   PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5898 …[this record's elision]
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
   PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | … | docs/evidence/0010-citations.tsv: 27 row(s) verified | …[this record's elision]
@@ -278,6 +278,9 @@ networked step; it refused to delete a cached checkout it did not create (that c
 the whole tracked tree (3 683 files), `test` runs the four packages the knob covers, and `secrets`
 scans this repository's own 326 files. `scripts/oracle-lock.py` and its manifest are untouched by
 this increment: the frozen 0009a oracle's digests are unchanged, and `oraclelock` is a required step.
+
+The commit that records this transcript changes only this evidence record and the increment's own
+documentation; the gate was re-run over that commit and answered the same verdict.
 
 A fresh `portability` attempt with an empty cache (`CCC_UPSTREAM_CACHE=Q:/.scratch/call-ccc/upstream-cache
 python3 scripts/portability.py`) answered `INCOMPLETE` (exit `2`) before any build: the pin's corpus holds
