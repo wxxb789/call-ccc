@@ -266,7 +266,8 @@ func TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence(t *testing.
 // whole content is one plaintext reasoning trace is written as the assistant message's `thinking` block,
 // and that block is what the plan accounts for (ItemReasoning). The selected lowering therefore carries
 // the record -- the target has a truthful message for it -- rather than refusing it as a record with no
-// plan-checked evidence.
+// plan-checked evidence, and the installed session's read-back finds the trace as the block it was
+// written as.
 func TestPiSelectedConversionCarriesATraceOnlyRecord(t *testing.T) {
 	tooling := readFixtureConversation(t, claudeToolingFixtureRef)
 	trace, ordinal := "", -1
@@ -304,6 +305,18 @@ func TestPiSelectedConversionCarriesATraceOnlyRecord(t *testing.T) {
 		if row.Planned != "emit" || row.Disposition != "emitted" || row.Items == 0 {
 			t.Errorf("the trace-only record's row = %+v, want an emitted row with its item counted", row)
 		}
+	}
+	home := t.TempDir()
+	if _, _, err := InstallPiSession(session, home); err != nil {
+		t.Fatalf("installing the trace-only session: %v", err)
+	}
+	verify, err := VerifyPiSessionStructure(context.Background(),
+		filepath.Join(home, piSessionsSubdir), session, fixtureConfig(t))
+	if err != nil {
+		t.Fatalf("reading the trace-only session back: %v", err)
+	}
+	if verify.State != VerificationStateVerified {
+		t.Fatalf("the installed trace-only session did not verify: %+v", verify)
 	}
 }
 

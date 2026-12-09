@@ -139,7 +139,9 @@ func TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact(t *testing.T) {
 
 // TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute pins the fidelity audit on the
 // records the summary's delivery rule filters: no writer lowers their text, so only the writer's own
-// count over the withheld set can keep its omission categories level with the unflagged conversion.
+// count over the withheld set can keep its omission categories level with the unflagged conversion. The
+// reasoning-only rows of roles other than the assistant's are the round-3 case: no target persists their
+// trace, so every route withholds them and states the role's own omission beside it.
 func TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute(t *testing.T) {
 	conversation := testConversation(
 		Message{Ordinal: 0, Role: "user", Dialogue: "hello", DialogueProjected: true},
@@ -148,10 +150,11 @@ func TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute(t *
 		Message{Ordinal: 3, Role: "narrator", Content: "vendor note"},
 		Message{Ordinal: 4, Role: "system", IsSidechain: true, Content: "subagent note"},
 		Message{Ordinal: 5, Role: "assistant", Dialogue: "hi", DialogueProjected: true},
+		Message{Ordinal: 6, Role: "user", Thinking: "the user row's trace", DialogueProjected: true},
+		Message{Ordinal: 7, Role: "tool", Thinking: "the tool row's trace", DialogueProjected: true},
+		Message{Ordinal: 8, Role: "system", Thinking: "the system row's trace", DialogueProjected: true},
+		Message{Ordinal: 9, Role: "user", Content: " ", Thinking: "the blank-text row's trace"},
 	)
-	categories := []string{
-		"system_records", "tool_role_messages", "unclassified_role_messages", "sidechain_messages",
-	}
 	in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
 	for _, target := range []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode} {
 		t.Run(target, func(t *testing.T) {
@@ -172,9 +175,19 @@ func TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute(t *
 			}
 			selected, err := route.ConvertSelected(*run.selection, in)
 			if err != nil {
-				t.Fatalf("lowering the summary's selection: %v", err)
+				t.Fatalf("lowering the summary's selection (want no ErrUnrepresentableSelection): %v", err)
 			}
-			compared := append([]string(nil), categories...)
+			compared := []string{
+				"system_records", "tool_role_messages", "unclassified_role_messages",
+				"sidechain_messages", "whitespace_only_dialogue",
+			}
+			if target == TargetCodex || target == TargetClaude {
+				// No trace row exists in either format, so even the user role's trace is counted as
+				// reasoning_text and its empty record as empty_user_messages.
+				compared = append(compared, "reasoning_text", "empty_user_messages")
+			} else {
+				compared = append(compared, "non_assistant_reasoning")
+			}
 			if target == TargetClaude {
 				compared = append(compared, "message_model_attribution")
 			}
@@ -763,6 +776,65 @@ func TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute(t *testing.
 			}
 			if reasoned != carriesTrace[target] {
 				t.Errorf("the item table names the trace = %v, want %v", reasoned, carriesTrace[target])
+			}
+		})
+	}
+}
+
+// TestSummaryKeepsACompactionBoundaryThatCarriesATrace pins review round 3's second finding: the
+// delivery rule asked the reasoning-only shape before the boundary one, so a boundary record that carries
+// a trace and no dialogue projection was withheld on the two routes whose writers hold no trace row --
+// the boundary a resume reads never reached the transcript and the trace was counted as reasoning_text.
+func TestSummaryKeepsACompactionBoundaryThatCarriesATrace(t *testing.T) {
+	const digest = "The session compacted after the budget review."
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "hello", DialogueProjected: true},
+		Message{Ordinal: 1, IsCompactBoundary: true, Content: digest,
+			Thinking: "a trace the boundary record carries", DialogueProjected: true},
+		Message{Ordinal: 2, Role: "assistant", Dialogue: "hi", DialogueProjected: true},
+	)
+	style := SummaryStyleBrief
+	in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
+	for _, target := range []string{TargetCodex, TargetClaude} {
+		t.Run(target, func(t *testing.T) {
+			route, err := targetRouteFor(target)
+			if err != nil {
+				t.Fatalf("resolving %q: %v", target, err)
+			}
+			unflagged, err := convertWithBinding(route, conversation, in)
+			if err != nil {
+				t.Fatalf("converting without a summary: %v", err)
+			}
+			run, err := runSummary(conversation, conversation, nil, "", ContinueOptions{
+				Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+			})
+			if err != nil {
+				t.Fatalf("summarizing: %v", err)
+			}
+			for _, message := range run.selection.withheld {
+				if message.IsCompactBoundary {
+					t.Fatalf("the delivery rule withheld the compaction boundary at ordinal %d",
+						message.Ordinal)
+				}
+			}
+			selected, err := route.ConvertSelected(*run.selection, in)
+			if err != nil {
+				t.Fatalf("lowering the summary's selection: %v", err)
+			}
+			found := false
+			for _, item := range summaryTargetItems(t, selected) {
+				if item.Kind == ItemCompactionBoundary && item.Text == digest {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("the target document carries no compaction boundary holding %q", digest)
+			}
+			got := lossCount(t, selected.Losses, "reasoning_text")
+			want := lossCount(t, unflagged.Losses, "reasoning_text")
+			if got.Count != want.Count || got.Disposition != want.Disposition {
+				t.Errorf("reasoning_text = %+v with the summary, %+v unflagged: the boundary's trace was "+
+					"counted as a withheld trace", got, want)
 			}
 		})
 	}

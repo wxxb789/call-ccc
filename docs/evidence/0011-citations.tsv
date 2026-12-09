@@ -60,6 +60,7 @@ D4-pairing-preserved	TestSummaryKeepsThePairingTheReadCouldNotCloseUnpaired	./in
 D4-withheld-routes	TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute	./internal/ccc	multi-target lowering
 D4-target-inexpressible	TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute	./internal/ccc	multi-target lowering
 D4-codex-reasoning-only	TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream	./internal/ccc	multi-target lowering
+D4-boundary-trace	TestSummaryKeepsACompactionBoundaryThatCarriesATrace	./internal/ccc	multi-target lowering
 D4-reasoning-item	TestPiSelectedConversionCarriesATraceOnlyRecord	./internal/ccc	multi-target lowering
 D4-reasoning-standalone	TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow	./internal/ccc	summarize --select
 D4-handoff-boundary	TestSummaryHandoffFollowsTheLastCompactionBoundary	./internal/ccc	multi-target lowering

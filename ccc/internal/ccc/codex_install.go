@@ -341,10 +341,8 @@ type roundTripReader struct {
 	// carries `completed`/`errored` from the part's state), so the selected comparison reads it. The
 	// unflagged writers' items carry no status and leave this false; their keys are unchanged.
 	resultStatus bool
-	// reasoning says this route's reader projects a message's plaintext trace as its own thinking text
-	// (Pi's and OMP's `thinking` block), so the comparison reads the trace back from the installed
-	// message. Every other route records reasoning as a provider artifact or joins it into the message's
-	// dialogue, and leaves this false.
+	// reasoning makes the comparison read a message's plaintext trace back from the installed message
+	// (Pi's and OMP's `thinking` block); every other route leaves this false.
 	reasoning bool
 }
 

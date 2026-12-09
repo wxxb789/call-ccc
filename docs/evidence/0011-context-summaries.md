@@ -152,23 +152,35 @@ set, so requesting a summary never understates `conversion.losses[]`
 `TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute`).
 
 The delivery rule also withholds the records no target writer answers with a record of its own, which
-review round 3 found planned as required: a sidechain turn (every writer's first branch omits it) and,
-on a target that records reasoning only as its provider's own signed artifact (Claude Code and Codex),
-a reasoning-only row. Planning either one made `closeSummaryStream` require an emitted record the writer
-produces no item for, so the whole conversion refused with `ErrUnrepresentableSelection` — including the
-Codex → Claude pair the unflagged run converts cleanly. Withheld, the same writer count states the
-omission the unflagged run states (`sidechain_messages`, `reasoning_text`), and
+review round 3 found planned as required: a sidechain turn (every writer's first branch omits it) and a
+reasoning-only row. A plaintext trace crosses only on the assistant message that produced it, and only
+where the format persists one (Pi, OMP and OpenCode); Claude Code and Codex keep no trace row at all, so
+they withhold an assistant row too, and a trace on any other role (`user`, `tool`, `system` or an
+unclassified role) has no shape in any of the five and is withheld on every route. Planning one in made
+`closeSummaryStream` require an emitted record the writer produces no item for, so the whole conversion
+refused with `ErrUnrepresentableSelection` — including the Codex → Claude pair the unflagged run
+converts cleanly. Withheld, the same writer count states the omission the unflagged run states for the
+record: `sidechain_messages`; `reasoning_text` plus the role's own
+`tool_role_messages`/`system_records`/`unclassified_role_messages` and the record's own
+`empty_user_messages` or `whitespace_only_dialogue` on Claude Code and Codex; and
+`non_assistant_reasoning` plus that role omission on Pi, OMP and OpenCode. The rule asks the boundary
+shape before the trace shape, so a compaction boundary that carries a trace and an empty dialogue
+projection is still the boundary record every writer emits, never a withheld trace.
 `TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream` (prepend and `--summary-file` over a
-Codex rollout grown by the committed `codex-reasoning-only.jsonl` fragment) and
-`TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute` (all four Claude Code source targets)
-pin the lowered documents, the loss parity and the structural read-back.
+Codex rollout grown by the committed `codex-reasoning-only.jsonl` fragment),
+`TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute` (all four Claude Code source targets),
+`TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute` (the non-assistant roles, every
+route, every omission category) and `TestSummaryKeepsACompactionBoundaryThatCarriesATrace` (the boundary
+precedence on the two routes that hold no trace row) pin the lowered documents, the loss parity and the
+structural read-back.
 
-The three targets that persist a plaintext trace carry it instead: Pi and OMP write it as a `thinking`
-block of the assistant message, OpenCode as a reasoning part. Pi's and OMP's selected lowering names that
-block as the record's own plan evidence (`ItemReasoning`, whose text the round-trip comparison reads back
-from the installed message), OpenCode's assistant item already carries the rendered reasoning part, and
-`TestPiSelectedConversionCarriesATraceOnlyRecord` pins the Pi ledger. `ccc summarize` has no target, so
-its coverage stays target-independent and includes the row
+The three targets that persist a plaintext trace carry an assistant row's instead: Pi and OMP write it as
+a `thinking` block of the assistant message, OpenCode as a reasoning part. Pi's and OMP's selected
+lowering names that block as the record's own plan evidence (`ItemReasoning`, whose text the round-trip
+comparison reads back from the installed message), OpenCode's assistant item already carries the
+rendered reasoning part, and `TestPiSelectedConversionCarriesATraceOnlyRecord` pins the Pi ledger and the
+installed session's read-back of that block. `ccc summarize` has no target, so its coverage stays
+target-independent and includes the record
 (`TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow`).
 
 Two selected-lowering refusals remain deliberate and are not delivery-rule omissions: Q-0009d-01 settles

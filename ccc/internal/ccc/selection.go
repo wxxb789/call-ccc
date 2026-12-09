@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 // ErrBadSelection reports a selection specification this build refuses: one that is not a list of
@@ -225,18 +227,24 @@ func recordCarriesNothing(message Message, linkedResult bool) bool {
 }
 
 // reasoningOnlyRecord answers whether a record's whole content is one plaintext reasoning trace: no
-// recorded call, no recorded result, a trace, and an empty dialogue the read answered (or established
-// from empty content). Codex records such a row for every readable reasoning item, and the carried
-// Claude reader answers the same shape for a thinking-only assistant entry. Claude Code and Codex record
-// reasoning only as their provider's own signed artifact, so their writers hold no record for the row and
-// count it under reasoning_text; Pi, OMP and OpenCode persist the trace as a block of the assistant
-// message. The summary's delivery rule asks the route before it carries the row, and the writers' own
-// withheld accounting asks the same question, so the rule is answered once.
+// recorded call or result, a trace, and an empty dialogue the read answered. A compaction boundary is
+// never one, whatever its fields carry: every writer handles the boundary first, so treating it as a
+// trace-only row would withhold a record the writer does emit.
 func reasoningOnlyRecord(message Message) bool {
+	if message.IsCompactBoundary {
+		return false
+	}
 	dialogue := dialogueOf(message)
 	return len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 &&
 		strings.TrimSpace(message.Thinking) != "" && strings.TrimSpace(dialogue.Text) == "" &&
 		dialogue.State != dialogueUnestablished
+}
+
+// assistantReasoningOnlyRecord narrows reasoningOnlyRecord to the role whose trace a target can hold as a
+// block of the message that produced it (Pi, OMP and OpenCode): Codex and Claude keep no trace row at
+// all, and no target has a shape for another role's trace.
+func assistantReasoningOnlyRecord(message Message) bool {
+	return reasoningOnlyRecord(message) && parser.RoleType(message.Role) == parser.RoleAssistant
 }
 
 // invocationUnit answers the call occurrence one recorded call row stands for: the row itself, or the

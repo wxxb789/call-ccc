@@ -191,9 +191,8 @@ type targetRoute struct {
 	// Claude Code), and every other pair is refused by name.
 	SelectionSource string
 	// WithholdsReasoningOnly says this target records reasoning only as its provider's own signed
-	// artifact: its writer holds no record for a reasoning-only row (reasoningOnlyRecord), so a summary's
-	// delivery rule withholds the row and the writer's own count states the same reasoning_text omission
-	// the unflagged conversion states for it.
+	// artifact, so its writer holds no record even for an assistant reasoning-only row: a summary's
+	// delivery rule withholds the row and the writer counts the reasoning_text omission.
 	WithholdsReasoningOnly bool
 
 	ResolveHome func(explicit string) (string, bool, error)

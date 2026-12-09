@@ -266,7 +266,7 @@ func runSummary(
 		return nil, err
 	}
 	positions, withheld, err := summaryDeliverablePositions(binding, handles, positions,
-		summaryDelivery{withholdsReasoningOnly: route.WithholdsReasoningOnly})
+		summaryDelivery{targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly})
 	if err != nil {
 		return nil, err
 	}
@@ -441,18 +441,33 @@ func summaryDispositionRows(
 // writer's own withheld accounting states the omission under the category its unflagged walk states for
 // the same record.
 type summaryDelivery struct {
+	// targeted says the stream is lowered into a target, so a record no writer holds is withheld; a
+	// standalone summary lowers into no target and applies none of the target's half.
+	targeted bool
+	// withholdsReasoningOnly says the target's format records reasoning only as its provider's own
+	// artifact: even an assistant reasoning-only row has no record there.
 	withholdsReasoningOnly bool
+}
+
+// withholdsReasoning answers the delivery rule for a reasoning-only row: no target holds another role's
+// trace, and only the routes that persist a plaintext trace hold an assistant row's.
+func (d summaryDelivery) withholdsReasoning(message Message) bool {
+	if !d.targeted || !reasoningOnlyRecord(message) {
+		return false
+	}
+	return d.withholdsReasoningOnly || !assistantReasoningOnlyRecord(message)
 }
 
 // The seam's own delivery rule bounds what the carried set is: a record with nothing to hold is omitted
 // (recordCarriesNothing, or a bookkeeping row's text no target holds) rather than lowered as an empty
 // container or planned in for a refusal, so a summary never refuses a conversion the unsummarized run
 // performs cleanly. A record every writer answers by writing nothing -- a sidechain turn, whose whole
-// content is a subagent's, and a reasoning-only row on a target that records reasoning only as its
-// provider's artifact -- is withheld the same way, because planning it in asks the writer for target
-// history it deliberately never writes. A bookkeeping row's text is an omission every writer states under
-// its own category with no target record to write; those rows are answered beside the delivered set so
-// the writer counts them rather than lose the count with the record.
+// content is a subagent's, a reasoning-only row on a role no target holds a trace for, and an assistant
+// one on a target that records reasoning only as its provider's artifact -- is withheld the same way,
+// because planning it in asks the writer for target history it deliberately never writes. A bookkeeping
+// row's text is an omission every writer states under its own category with no target record to write;
+// those rows are answered beside the delivered set so the writer counts them rather than lose the count
+// with the record.
 func summaryDeliverablePositions(
 	binding boundSource, handles []recordHandle, positions []int, delivery summaryDelivery,
 ) ([]int, []Message, error) {
@@ -463,8 +478,7 @@ func summaryDeliverablePositions(
 		if !held {
 			return nil, nil, errBindingGap
 		}
-		if bound.message.IsSidechain ||
-			(delivery.withholdsReasoningOnly && reasoningOnlyRecord(bound.message)) {
+		if bound.message.IsSidechain || delivery.withholdsReasoning(bound.message) {
 			withheld = append(withheld, bound.message)
 			continue
 		}

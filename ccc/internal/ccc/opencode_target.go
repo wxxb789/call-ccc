@@ -326,9 +326,9 @@ func (c *openCodeConverter) writeConversation(inactive []bool) error {
 	return nil
 }
 
-// countWithheldRecords states the omission writeMessage would have counted for a bookkeeping record the
-// summary's delivery rule kept out of the writer's stream: the record's own text has no record in this
-// target, and the conversion's loss report names it exactly as the unflagged run names the same record.
+// countWithheldRecords states the omission writeMessage would have counted for a record the summary's
+// delivery rule kept out of the writer's stream: the record's own text has no record in this target, and
+// the conversion's loss report names it exactly as the unflagged run names the same record.
 func (c *openCodeConverter) countWithheldRecords(messages []Message) {
 	for _, message := range messages {
 		if message.IsSidechain {
@@ -339,13 +339,24 @@ func (c *openCodeConverter) countWithheldRecords(messages []Message) {
 			c.lossSystemRecords++
 			continue
 		}
-		switch role := parser.RoleType(message.Role); {
+		role := parser.RoleType(message.Role)
+		switch {
 		case role == parser.RoleTool:
 			c.lossToolRoles++
 		case role == parser.RoleSystem:
 			c.lossSystemRecords++
 		case role != parser.RoleUser && role != parser.RoleAssistant:
 			c.lossUnclassified++
+		}
+		if strings.TrimSpace(message.Thinking) == "" {
+			continue
+		}
+		// The delivery rule keeps no assistant trace out of this stream: this format writes it as a
+		// reasoning part, so a withheld trace is another role's.
+		c.lossNonAssistantReasoning++
+		if text := dialogueOf(message).Text; role == parser.RoleUser && text != "" &&
+			strings.TrimSpace(text) == "" {
+			c.lossWhitespace++
 		}
 	}
 }
