@@ -55,6 +55,10 @@ func ConvertSelectedToCodexRollout(selection closedSelection, opts CodexTargetOp
 // the input is the selection's own closed records and units, the output is the target's records, and the
 // only state read is the binding the selection carries.
 func (b *codexRolloutBuilder) writeClosedSelection(selection closedSelection, conv Conversation) error {
+	b.countWithheldRecords(selection.withheld)
+	b.lossInactiveBranch += selection.inactiveBranch
+	b.lossUnresolvedParents += selection.unresolvedParents
+	b.lossUnpairedResults += selection.unpaired
 	delivered := make(map[recordHandle]closedRecord, len(selection.records))
 	for _, record := range selection.records {
 		delivered[record.id] = record

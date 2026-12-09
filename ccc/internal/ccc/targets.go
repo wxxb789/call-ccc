@@ -190,6 +190,10 @@ type targetRoute struct {
 	// characterized Claude Code transcript; goal 0021 carries it to the source direction (Codex →
 	// Claude Code), and every other pair is refused by name.
 	SelectionSource string
+	// WithholdsReasoningOnly says this target records reasoning only as its provider's own signed
+	// artifact, so its writer holds no record even for an assistant reasoning-only row: a summary's
+	// delivery rule withholds the row and the writer counts the reasoning_text omission.
+	WithholdsReasoningOnly bool
 
 	ResolveHome func(explicit string) (string, bool, error)
 	Probe       func(ctx context.Context, binary string) harnessProbe
@@ -262,16 +266,17 @@ func targetRouteFor(target string) (targetRoute, error) {
 // sessions tree, verified through Codex's own app-server loader and a real resume turn.
 func codexRoute() targetRoute {
 	return targetRoute{
-		Name:            TargetCodex,
-		Format:          CodexTargetFormat,
-		HomeEnv:         codexHomeEnv,
-		BinaryDefault:   CodexBinaryDefault,
-		PinVersion:      CodexFormatVersion,
-		FormatLimits:    codexFormatLimits(),
-		SelectionSource: claudeCodeProvider,
-		ResolveHome:     ResolveCodexHome,
-		Probe:           probeCodexBinary,
-		Facts:           codexFacts,
+		Name:                   TargetCodex,
+		Format:                 CodexTargetFormat,
+		HomeEnv:                codexHomeEnv,
+		BinaryDefault:          CodexBinaryDefault,
+		PinVersion:             CodexFormatVersion,
+		FormatLimits:           codexFormatLimits(),
+		SelectionSource:        claudeCodeProvider,
+		WithholdsReasoningOnly: true,
+		ResolveHome:            ResolveCodexHome,
+		Probe:                  probeCodexBinary,
+		Facts:                  codexFacts,
 		DryRunWarnings: func(facts targetFacts, probe harnessProbe) []string {
 			if !probe.Found {
 				return nil
@@ -376,7 +381,8 @@ func claudeRoute() targetRoute {
 		Facts:         claudeFacts,
 		// Goal 0021 carries the seam to the source-direction route: the read is the Codex rollout and
 		// the target is this transcript, the pair goal 0003 established.
-		SelectionSource: codexProvider,
+		SelectionSource:        codexProvider,
+		WithholdsReasoningOnly: true,
 		// The Claude transcript records no provider, so there is nothing a dry run left unfilled: a
 		// resumed turn uses whatever configuration the caller runs it with.
 		DryRunWarnings:  func(targetFacts, harnessProbe) []string { return nil },

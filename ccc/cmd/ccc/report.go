@@ -109,6 +109,7 @@ func writeContinuation(out io.Writer, result ccc.ContinueResult) {
 	}
 	writeSelection(out, result.Conversion)
 	writeCompaction(out, result.Conversion)
+	writeSummary(out, result.Conversion)
 	// Whether this report claims a session the target harness holds, asked once: the identity lines
 	// below are the resume information of an installed session, and a run that published nothing — a
 	// dry run, or a run that stopped before publication — still generated an identity. Printing that
@@ -272,6 +273,44 @@ func writeCompaction(out io.Writer, report ccc.ConversionReport) {
 	if compaction.Detail != "" {
 		fmt.Fprintf(out, "                %s\n", oneLine(compaction.Detail))
 	}
+}
+
+func writeSummary(out io.Writer, report ccc.ConversionReport) {
+	summary := report.Summary
+	if summary == nil {
+		return
+	}
+	fmt.Fprintf(out, "  summary:      origin %s, style %s, mode %s, max bytes %d",
+		summary.Origin, summary.Style, summary.Mode, summary.MaxBytes)
+	if summary.Mode == ccc.SummaryModeReplace {
+		fmt.Fprintf(out, ", keep recent %d", summary.KeepRecent)
+	}
+	fmt.Fprintf(out, "\n  summary src:  envelope %d byte(s); source sha256 %s; body sha256 %s\n",
+		summary.SummaryBytes, digestPrefix(summary.SourceRecordsSHA256),
+		digestPrefix(summary.SummarySHA256))
+	fmt.Fprintf(out, "  summary set:  summarized %v; replaced %v; retained %v; closure %v\n",
+		summary.SummarizedRegions, summary.ReplacedRegions, summary.RetainedRegions,
+		summary.RetainedClosureRegions)
+	if summary.NotApplicable != nil && summary.NotApplicable.Count > 0 {
+		fmt.Fprintf(out, "  not-applicable: %d record(s) %v\n",
+			summary.NotApplicable.Count, summary.NotApplicable.Regions)
+	}
+	if summary.InputFile != "" {
+		fmt.Fprintf(out, "                external summary: %s\n", summary.InputFile)
+	}
+	if summary.Truncated {
+		fmt.Fprintf(out, "                truncated at --summary-max-bytes %d\n", summary.MaxBytes)
+	}
+	if summary.Detail != "" {
+		fmt.Fprintf(out, "                %s\n", oneLine(summary.Detail))
+	}
+}
+
+func digestPrefix(digest string) string {
+	if len(digest) < 8 {
+		return digest
+	}
+	return digest[:8]
 }
 
 func ordinalSpaceText(space ccc.OrdinalSpace) string {

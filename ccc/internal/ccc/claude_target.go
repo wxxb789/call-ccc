@@ -228,6 +228,68 @@ func (b *claudeTranscriptBuilder) writeConversation(conv Conversation) {
 	}
 }
 
+// countWithheldRecords states the omission writeMessage would have counted for a record the summary's
+// delivery rule kept out of the writer's stream: the record's own text has no record in this target, and
+// the conversion's loss report names it exactly as the unflagged run names the same record.
+func (b *claudeTranscriptBuilder) countWithheldRecords(messages []Message) {
+	for _, message := range messages {
+		if message.IsSidechain {
+			b.lossSidechain++
+			continue
+		}
+		if message.IsSystem {
+			b.lossSystemRecords++
+			b.lossUnpairedResults += len(message.ToolResults)
+			continue
+		}
+		if assistantReasoningOnlyRecord(message) {
+			b.lossReasoning++
+			continue
+		}
+		if strings.TrimSpace(message.Thinking) != "" {
+			b.lossReasoning++
+		}
+		if strings.TrimSpace(message.Model) != "" {
+			b.lossModels++
+		}
+		role := parser.RoleType(message.Role)
+		if role != parser.RoleUser && role != parser.RoleAssistant {
+			switch role {
+			case parser.RoleTool:
+				b.lossToolRoleMessages++
+			case parser.RoleSystem:
+				b.lossSystemRecords++
+			default:
+				b.lossUnclassifiedRoles++
+			}
+			b.lossUnpairedResults += len(message.ToolResults)
+			continue
+		}
+		dialogue := dialogueOf(message)
+		if dialogueLossOf(dialogue) == dialogueLossUnresolved {
+			b.lossUnresolvedDialogue++
+			b.lossUnpairedResults += len(message.ToolResults)
+			continue
+		}
+		if dialogueLossOf(dialogue) == dialogueLossUnprojected {
+			b.lossUnprojectedDialogue++
+		}
+		switch text := dialogue.Text; {
+		case text != "" && strings.TrimSpace(text) == "":
+			b.lossWhitespaceDialogue++
+		case text == "" && role == parser.RoleAssistant && len(message.ToolResults) == 0 && len(message.ToolCalls) == 0:
+			b.lossEmptyAssistantMessages++
+		case text == "" && role == parser.RoleUser && len(message.ToolResults) == 0 && len(message.ToolCalls) == 0:
+			if strings.TrimSpace(message.Content) == "" {
+				b.lossEmptyUserMessages++
+			} else {
+				b.lossNonDialogueText++
+			}
+		}
+		b.lossUnpairedResults += len(message.ToolResults)
+	}
+}
+
 func (b *claudeTranscriptBuilder) writeMessage(message Message, plan *selectionRecordPlan) {
 	b.tree.startRecord(message.SourceUUID, message.SourceParentUUID)
 	defer b.tree.endRecord()
@@ -275,8 +337,7 @@ func (b *claudeTranscriptBuilder) writeMessage(message Message, plan *selectionR
 		return
 	}
 	dialogue := dialogueOf(message)
-	if len(message.ToolResults) == 0 && len(message.ToolCalls) == 0 && strings.TrimSpace(message.Thinking) != "" &&
-		strings.TrimSpace(dialogue.Text) == "" && dialogue.State != dialogueUnestablished {
+	if assistantReasoningOnlyRecord(message) {
 		b.lossReasoning++
 		return
 	}

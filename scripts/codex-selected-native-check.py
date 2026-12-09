@@ -108,6 +108,36 @@ COMPACTION_SELECTION = "0-"
 COMPACTION_PROTECT = "0-1"
 COMPACTION_LOSSES = ("compacted_dialogue", "compacted_tool_results", "compacted_tool_inputs")
 
+#: Goal 0011's summary arm: the styles the flag accepts, the placement modes, and the per-record
+#: dispositions the report extends the 0009d/0010 table with.
+SUMMARY_STYLES = ("brief", "evidence", "decisions")
+SUMMARY_MODES = ("prepend", "replace")
+SUMMARY_DISPOSITIONS = ("summarized_kept", "summarized_replaced", "retained", "omitted")
+SUMMARY_MAX_BYTES = 65536
+
+
+def region_count(regions: object) -> int | None:
+    """The ordinals one region list spells, or ``None`` when a member is not a closed run.
+
+    Every region the report writes comes from the summary core's run spelling, so an open or reversed
+    run here is a report the check cannot reconcile rather than a shape to guess at.
+    """
+    if not isinstance(regions, list):
+        return None
+    total = 0
+    for region in regions:
+        first, separator, last = str(region).strip().partition("-")
+        if not first.isdigit() or (separator and not last.isdigit()):
+            return None
+        if last:
+            low, high = int(first), int(last)
+            if high < low:
+                return None
+            total += high - low + 1
+        else:
+            total += 1
+    return total
+
 
 def last_meaningful_line(text: str) -> str:
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
@@ -243,6 +273,133 @@ def compaction_checks(document: dict, policy: str) -> bool:
     return ok and protected_ok
 
 
+def summary_checks(
+    document: dict, *, origin: str, style: str, mode: str, keep_recent: int
+) -> bool:
+    """Record the summary audit's own report checks, and answer whether they passed."""
+    conversion = document.get("conversion") or {}
+    summary = conversion.get("summary") or {}
+    rows = conversion.get("record_dispositions") or []
+    ok = (summary.get("schema") == "ccc-summary/v1"
+          and summary.get("origin") == origin
+          and summary.get("style") == style
+          and summary.get("mode") == mode)
+    record("the conversion reports the summary it performed", ok,
+           f"schema={summary.get('schema')!r}, origin={summary.get('origin')!r}, "
+           f"style={summary.get('style')!r}, mode={summary.get('mode')!r}")
+    lists = all(isinstance(summary.get(field), list) for field in (
+        "summarized_regions", "replaced_regions", "retained_regions", "retained_closure_regions"))
+    record("every summary region field is a JSON array", lists,
+           f"summarized={summary.get('summarized_regions')}, replaced={summary.get('replaced_regions')}, "
+           f"retained={summary.get('retained_regions')}, closure={summary.get('retained_closure_regions')}")
+    ok = ok and lists
+    expected_keep = keep_recent if mode == "replace" else 0
+    keep_ok = int(summary.get("keep_recent") or 0) == expected_keep
+    record("the report names the effective keep-recent count", keep_ok,
+           f"keep_recent={summary.get('keep_recent')}, expected={expected_keep}")
+    ok = ok and keep_ok
+    digests_ok = all(isinstance(summary.get(field), str) and len(summary[field]) == 64
+                     for field in ("source_records_sha256", "summary_sha256"))
+    record("the summary names both full digests", digests_ok,
+           f"source={summary.get('source_records_sha256')}, body={summary.get('summary_sha256')}")
+    ok = ok and digests_ok
+    rows_ok = bool(rows) and all(row.get("summary") in SUMMARY_DISPOSITIONS for row in rows)
+    record("every source record carries its summary disposition", rows_ok,
+           f"{len(rows)} row(s), values={sorted({str(row.get('summary')) for row in rows})}")
+    ok = ok and rows_ok
+    counts = {name: sum(1 for row in rows if row.get("summary") == name) for name in SUMMARY_DISPOSITIONS}
+    totals = summary.get("totals") or {}
+    reconciled = (
+        int(totals.get("records_summarized") or 0) ==
+        counts["summarized_kept"] + counts["summarized_replaced"]
+        and int(totals.get("records_replaced") or 0) == counts["summarized_replaced"]
+        and int(totals.get("records_retained") or 0) == counts["retained"]
+        and int(totals.get("summary_bytes") or 0) == int(summary.get("summary_bytes") or 0)
+        and int(summary.get("summary_bytes") or 0) > 0
+    )
+    record("the summary totals reconcile with the disposition table", reconciled,
+           f"totals={totals}, rows={counts}, summary_bytes={summary.get('summary_bytes')}")
+    ok = ok and reconciled
+    spelled = {name: region_count(summary.get(field)) for name, field in (
+        ("summarized", "summarized_regions"), ("replaced", "replaced_regions"),
+        ("retained", "retained_regions"))}
+    spelled_ok = (
+        spelled["summarized"] is not None and spelled["replaced"] is not None
+        and spelled["retained"] is not None
+        and spelled["summarized"] == int(totals.get("records_summarized") or 0)
+        and spelled["replaced"] == int(totals.get("records_replaced") or 0)
+        and spelled["retained"] == int(totals.get("records_retained") or 0)
+    )
+    record("the region lists spell the totals' own record counts", spelled_ok,
+           f"regions={spelled}, totals={totals}")
+    ok = ok and spelled_ok
+    plan = ((document.get("verification") or {}).get("structure") or {}).get("selection") or {}
+    planned = int(plan.get("records") or 0)
+    expected_planned = 1 + counts["retained"] + counts["summarized_kept"]
+    plan_ok = planned == expected_planned and int(plan.get("planned_emit") or 0) == expected_planned
+    record("the plan holds the summary record plus every carried record", plan_ok,
+           f"planned={plan}, expected={expected_planned}")
+    ok = ok and plan_ok
+    losses = {loss.get("category"): loss for loss in conversion.get("losses") or []}
+    added = losses.get("summary_context_added") or {}
+    added_ok = added.get("count") == 1 and added.get("disposition") == "carried-with-caveat"
+    record("summary_context_added is reported once, carried with a caveat", added_ok,
+           f"summary_context_added={added}")
+    ok = ok and added_ok
+    if mode == "replace":
+        replaced = losses.get("summarized_records_replaced") or {}
+        replaced_ok = (counts["summarized_replaced"] == 0
+                       or (replaced.get("count") == counts["summarized_replaced"]
+                           and replaced.get("disposition") == "narrowed"))
+        record("every replaced record is reported as narrowed", replaced_ok,
+               f"rows={counts['summarized_replaced']}, loss={replaced}")
+        ok = ok and replaced_ok
+    else:
+        prepend_ok = not summary.get("replaced_regions") and int(totals.get("records_replaced") or 0) == 0
+        record("prepend replaces no record", prepend_ok,
+               f"replaced_regions={summary.get('replaced_regions')}, totals={totals}")
+        ok = ok and prepend_ok
+    if origin == "external-file":
+        external_ok = bool(summary.get("input_file")) and "external" in (summary.get("detail") or "")
+        record("an external file is named and labelled as external", external_ok,
+               f"input_file={summary.get('input_file')!r}, detail={summary.get('detail')!r}")
+        ok = ok and external_ok
+    return ok
+
+
+def summary_file_style(path: Path) -> str:
+    """The style a supplied JSON artifact declares, or ``external`` for plain text."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return "external"
+    if isinstance(document, dict) and document.get("schema") == "ccc-summary/v1":
+        style = document.get("style")
+        if style in SUMMARY_STYLES:
+            return style
+    return "external"
+
+
+def load_codex_view(codex: str, home: Path, thread_id: str, installed: Path
+                    ) -> tuple[bool, list[str], list[str], str]:
+    """Ask the harness's own app server to load one session and answer its view of it."""
+    server = CODEX_NATIVE.AppServer(codex, home)
+    try:
+        server.handshake()
+        loaded = server.call("thread/resume", {"threadId": thread_id})
+        loaded_thread = loaded.get("thread") or {}
+        opened = (loaded_thread.get("id") == thread_id
+                  and same_session_path(str(loaded_thread.get("path") or ""), installed))
+        detail = (f"thread/resume -> {loaded_thread.get('id')} "
+                  f"[{loaded_thread.get('historyMode')}] path={loaded_thread.get('path')}")
+        view, kinds = CODEX_NATIVE.thread_view(server, thread_id)
+        return opened, view, kinds, detail
+    except RuntimeError as failure:
+        return False, [], [], str(failure)
+    finally:
+        server.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", type=Path, default=HERE.parent)
@@ -259,6 +416,18 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"the ordinals the compaction arm protects (default: {COMPACTION_PROTECT})")
     parser.add_argument("--compaction-protect-recent", type=int, default=0,
                         help="the recent-tail count the compaction arm protects (default: 0)")
+    parser.add_argument("--summary", choices=SUMMARY_STYLES,
+                        help="also carry a deterministic handoff summary (goal 0011)")
+    parser.add_argument("--summary-mode", choices=SUMMARY_MODES, default=None,
+                        help="summary placement (default: prepend)")
+    parser.add_argument("--summary-file", type=Path, default=None,
+                        help="carry this ccc-summary/v1 artifact or plain text summary instead")
+    parser.add_argument("--summary-regions", default=None,
+                        help="ordinal regions the summary covers")
+    parser.add_argument("--summary-keep-recent", type=int, default=2,
+                        help="trailing carried records kept verbatim under replace (default: 2)")
+    parser.add_argument("--summary-max-bytes", type=int, default=None,
+                        help=f"summary body byte budget (default: {SUMMARY_MAX_BYTES} for a file)")
     parser.add_argument("--expect", action="append", default=None,
                         help="a text the target's own view must show (repeatable; defaults to the fixture's "
                              "selected prompt and first answer)")
@@ -272,9 +441,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="also print a machine-readable summary")
     args = parser.parse_args(argv)
 
-    session = args.session or (COMPACTION_SESSION if args.compaction else SOURCE_SESSION)
-    selection = args.selection or (COMPACTION_SELECTION if args.compaction else DEFAULT_SELECTION)
-    if args.compaction:
+    summary_enabled = bool(args.summary or args.summary_file)
+    if args.summary and args.summary_file:
+        parser.error("--summary and --summary-file name two different summaries; supply one")
+    if (args.summary_mode or args.summary_regions or args.summary_max_bytes is not None) and not summary_enabled:
+        parser.error("--summary-mode, --summary-regions and --summary-max-bytes need --summary or --summary-file")
+    if args.summary_keep_recent < 0:
+        parser.error("--summary-keep-recent is a count of carried records at or above 0")
+    summary_mode = args.summary_mode or "prepend"
+    session = args.session or (
+        COMPACTION_SESSION if (args.compaction or summary_enabled) else SOURCE_SESSION)
+    selection = args.selection or (
+        COMPACTION_SELECTION if (args.compaction or summary_enabled) else DEFAULT_SELECTION)
+    if summary_enabled:
+        expected = tuple(args.expect or (COMPACTION_PROMPT,))
+        excluded = tuple(args.exclude or ())
+        if summary_mode == "replace" and (args.summary == "brief" or args.summary_file):
+            excluded = tuple(args.exclude or ("I will read the policy and the budget first.",))
+    elif args.compaction:
         expected = tuple(args.expect or (COMPACTION_PROMPT,))
         excluded = tuple(args.exclude or ())
     else:
@@ -338,6 +522,23 @@ def main(argv: list[str] | None = None) -> int:
             convert_args += ["--compact", args.compaction,
                              "--protect", args.compaction_protect,
                              "--protect-recent", str(args.compaction_protect_recent)]
+        if args.summary:
+            convert_args += ["--summary", args.summary, "--summary-mode", summary_mode]
+            if summary_mode == "replace":
+                convert_args += ["--summary-keep-recent", str(args.summary_keep_recent)]
+            if args.summary_regions:
+                convert_args += ["--summary-regions", args.summary_regions]
+            if args.summary_max_bytes is not None:
+                convert_args += ["--summary-max-bytes", str(args.summary_max_bytes)]
+        elif args.summary_file:
+            budget = args.summary_max_bytes if args.summary_max_bytes is not None else SUMMARY_MAX_BYTES
+            convert_args += ["--summary-file", str(args.summary_file),
+                             "--summary-mode", summary_mode,
+                             "--summary-max-bytes", str(budget)]
+            if summary_mode == "replace":
+                convert_args += ["--summary-keep-recent", str(args.summary_keep_recent)]
+            if args.summary_regions:
+                convert_args += ["--summary-regions", args.summary_regions]
         convert = run(convert_args, cwd=repo, env={
             "CLAUDE_PROJECTS_DIR": str(source_root),
             "AGENTSVIEW_DATA_DIR": str(scratch / "data"),
@@ -365,8 +566,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.compaction:
             compaction_ok = compaction_checks(document, args.compaction)
             selection_ok = selection_ok and compaction_ok
-        structure_ok = structure.get("state") == "verified" and (structure.get("selection") or {}).get(
-            "records") == len(conversion.get("record_dispositions") or [])
+        if args.summary:
+            summary_ok = summary_checks(
+                document, origin="generated", style=args.summary, mode=summary_mode,
+                keep_recent=args.summary_keep_recent)
+            selection_ok = selection_ok and summary_ok
+        elif args.summary_file:
+            summary_ok = summary_checks(
+                document, origin="external-file", style=summary_file_style(args.summary_file),
+                mode=summary_mode, keep_recent=args.summary_keep_recent)
+            selection_ok = selection_ok and summary_ok
+        structure_ok = structure.get("state") == "verified" and (
+            summary_enabled or (structure.get("selection") or {}).get("records")
+            == len(conversion.get("record_dispositions") or []))
         record("the offline read-back verified the selected artifact against its plan", structure_ok,
                f"state={structure.get('state')}, plan={json.dumps(structure.get('selection'))}")
         selection_ok = selection_ok and structure_ok
@@ -395,23 +607,8 @@ def main(argv: list[str] | None = None) -> int:
         record("the reported resume invocation names the installed data directory and the session",
                invocation_ok, f"resume: {target.get('resume_command', '')}")
 
-        view: list[str] = []
-        kinds: list[str] = []
-        server = CODEX_NATIVE.AppServer(codex, home)
-        try:
-            server.handshake()
-            loaded = server.call("thread/resume", {"threadId": thread_id})
-            loaded_thread = loaded.get("thread") or {}
-            record("the target harness's own loader opens the selected session",
-                   loaded_thread.get("id") == thread_id and
-                   same_session_path(str(loaded_thread.get("path") or ""), installed),
-                   f"thread/resume -> {loaded_thread.get('id')} [{loaded_thread.get('historyMode')}] "
-                   f"path={loaded_thread.get('path')}")
-            view, kinds = CODEX_NATIVE.thread_view(server, thread_id)
-        except RuntimeError as failure:
-            record("the target harness's own loader opens the selected session", False, str(failure))
-        finally:
-            server.close()
+        opened, view, kinds, load_detail = load_codex_view(codex, home, thread_id, installed)
+        record("the target harness's own loader opens the selected session", opened, load_detail)
 
         history = "\n".join(view)
         if view:
@@ -428,6 +625,10 @@ def main(argv: list[str] | None = None) -> int:
         for marker in excluded:
             record(f"the target's own view omits the excluded marker: {marker!r}", marker not in history,
                    f"{len(history)} characters of view")
+        if summary_enabled:
+            marker = "[ccc:summary schema=ccc-summary/v1"
+            record("the target's own view carries the summary provenance marker",
+                   marker in history, f"{len(history)} characters of view")
         if args.compaction:
             provenance = f"[ccc:compacted policy={args.compaction}"
             record("the target's own view carries the compaction provenance marker",
@@ -435,6 +636,86 @@ def main(argv: list[str] | None = None) -> int:
             for text in expected:
                 record(f"the target's own view shows the protected text verbatim: {text[:48]!r}",
                        text in history, f"{len(history)} characters of view")
+
+        if args.summary:
+            artifact_path = scratch / "summary-artifact.json"
+            summarize_args = [
+                str(repo / BINARY), "summarize", f"{SOURCE_PROVIDER}:{session}",
+                "--style", args.summary, "--json", "--select", selection,
+                "--summary-max-bytes", str(SUMMARY_MAX_BYTES),
+            ]
+            summarize = run(summarize_args, cwd=repo, env={
+                "CLAUDE_PROJECTS_DIR": str(source_root),
+                "AGENTSVIEW_DATA_DIR": str(scratch / "data"),
+            })
+            try:
+                artifact = json.loads(summarize.stdout)
+            except json.JSONDecodeError:
+                artifact = {}
+            artifact_ok = summarize.returncode == 0 and artifact.get("schema") == "ccc-summary/v1"
+            record("ccc summarize produces a ccc-summary/v1 artifact", artifact_ok,
+                   f"rc={summarize.returncode}, schema={artifact.get('schema')!r}")
+            if not artifact_ok:
+                return 1
+            artifact_path.write_text(summarize.stdout, encoding="utf-8", newline="")
+
+            second_home = scratch / "codex-home-artifact"
+            second_home.mkdir(parents=True, exist_ok=True)
+            seed_home(second_home, host_config, args.model_provider, args.model)
+            second_args = [
+                str(repo / BINARY), "continue", f"{SOURCE_PROVIDER}:{session}", "--to", "codex",
+                "--select", selection, "--target-home", str(second_home), "--target-binary", codex,
+                "--verify", "none", "--json", "--summary-file", str(artifact_path),
+                "--summary-mode", summary_mode, "--summary-max-bytes", str(SUMMARY_MAX_BYTES),
+            ]
+            if summary_mode == "replace":
+                second_args += ["--summary-keep-recent", str(args.summary_keep_recent)]
+            if args.summary_regions:
+                second_args += ["--summary-regions", args.summary_regions]
+            second = run(second_args, cwd=repo, env={
+                "CLAUDE_PROJECTS_DIR": str(source_root),
+                "AGENTSVIEW_DATA_DIR": str(scratch / "data"),
+            })
+            try:
+                second_document = json.loads(second.stdout)
+            except json.JSONDecodeError:
+                second_document = {}
+            record("ccc continue carries the artifact as an external summary",
+                   second.returncode == 0 and bool(second_document),
+                   last_meaningful_line(second.stderr) if second.returncode != 0 else "reported")
+            if second.returncode != 0 or not second_document:
+                return 1
+            second_ok = summary_checks(
+                second_document, origin="external-file", style=args.summary, mode=summary_mode,
+                keep_recent=args.summary_keep_recent)
+            second_structure = ((second_document.get("verification") or {}).get("structure") or {})
+            record("the artifact round trip verifies its own structural read-back",
+                   second_structure.get("state") == "verified",
+                   f"state={second_structure.get('state')}")
+            second_target = second_document.get("target_session") or {}
+            second_installed = Path(second_target.get("path", ""))
+            record("the artifact round trip is installed under the sessions tree",
+                   second_installed.is_file(), str(second_installed))
+            if second_installed.is_file():
+                second_thread = second_target.get("session_id", "")
+                opened, artifact_view, artifact_kinds, load_detail = load_codex_view(
+                    codex, second_home, second_thread, second_installed)
+                record("the target harness's own loader opens the artifact round trip", opened, load_detail)
+                artifact_history = "\n".join(artifact_view)
+                record("the artifact round trip's own view lists its turns",
+                       "userMessage" in artifact_kinds and "agentMessage" in artifact_kinds,
+                       f"{len(artifact_kinds)} item(s)")
+                record("the artifact round trip's view carries the summary marker",
+                       "[ccc:summary schema=ccc-summary/v1" in artifact_history,
+                       f"{len(artifact_history)} characters of view")
+                for marker in expected:
+                    record(f"the artifact round trip's view shows the handoff: {marker!r}",
+                           marker in artifact_history, f"{len(artifact_history)} characters of view")
+                for marker in excluded:
+                    record(f"the artifact round trip's view omits the replaced marker: {marker!r}",
+                           marker not in artifact_history, f"{len(artifact_history)} characters of view")
+            second_ok = second_ok and second_structure.get("state") == "verified"
+            selection_ok = selection_ok and second_ok
 
         fixture_after = tree_digest(fixture_root)
         moved = sorted([name for name, digest in fixture_before.items()
@@ -458,6 +739,9 @@ def main(argv: list[str] | None = None) -> int:
                 "installed": str(installed),
                 "selection": selection,
                 "compaction": args.compaction,
+                "summary": args.summary,
+                "summary_mode": summary_mode if summary_enabled else None,
+                "summary_file": str(args.summary_file) if args.summary_file else None,
                 "codex": codex,
                 "codex_home": str(home),
             }, indent=2))

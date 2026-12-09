@@ -767,6 +767,8 @@ func TestRecordCarriesNothingPinsTheEmptyContainerShapes(t *testing.T) {
 		{name: "dialogue text", message: Message{Dialogue: "said", DialogueProjected: true}, want: false},
 		{name: "no dialogue of its own beside a result the read links to a call",
 			message: Message{}, linkedResult: true, want: false},
+		{name: "an empty compaction boundary stays an empty container for plain --select D2",
+			message: Message{Role: "assistant", IsSystem: true, IsCompactBoundary: true}, want: true},
 	}
 	for _, testCase := range cases {
 		if got := recordCarriesNothing(testCase.message, testCase.linkedResult); got != testCase.want {

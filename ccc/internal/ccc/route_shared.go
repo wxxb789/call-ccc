@@ -143,6 +143,14 @@ func plainRoundTripReader() roundTripReader {
 	}
 }
 
+// piRoundTripReader is plainRoundTripReader plus the `thinking` block the family's reader projects as a
+// message's plaintext trace.
+func piRoundTripReader() roundTripReader {
+	reader := plainRoundTripReader()
+	reader.reasoning = true
+	return reader
+}
+
 func probeBinary(
 	ctx context.Context, binary, defaultBinary string,
 	versionOf func(output string) string,

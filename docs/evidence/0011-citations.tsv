@@ -1,0 +1,82 @@
+# Obligation citations — goal 0011 context summaries.
+# Columns: rule_id, test, package, artifact (the matrix section the pair comes from).
+# This manifest discharges D1–D4 with gate-runnable Go tests.
+#
+# Deliberately left out of this manifest:
+# D5-*  the native Codex load/resume arm is not a Go test: its re-derivation is
+#       scripts/codex-selected-native-check.py driven by cases in
+#       scripts/tests/test_codex_selected_native_check.py, run by the selftest step.
+# D6-race, D6-gate  command transcripts, not test functions: docs/evidence/0011-context-summaries.md
+#       records the real `go test -race` and `scripts/gate.py` output.
+# D6-comments, D6-eol  review/`git ls-files --eol` statements, not test functions.
+rule_id	test	package	artifact
+D1-styles	TestSummaryStylesAreDeterministicAndDistinct	./internal/ccc	styles and determinism
+D1-slices	TestSummaryArtifactSerializesEmptySlicesAsArrays	./internal/ccc	artifact contract
+D1-utf8	TestSummaryBoundedUTF8NeverSplitsRunes	./internal/ccc	byte bounding
+D1-digest	TestSummaryInvalidUTF8IsSanitizedWhileTheDigestHashesSourceBytes	./internal/ccc	provenance digest
+D1-digest-content	TestSummaryRecordsDigestHashesRawContent	./internal/ccc	provenance digest
+D1-dialogue	TestSummaryRespectsDialogueProvenance	./internal/ccc	dialogueOf
+D1-dialogue-disclosure	TestSummaryDisclosesDialogueItCouldNotEstablish	./internal/ccc	dialogueOf
+D1-single-turn	TestSummarySingleTurnUsesTheWholeSessionAndReplaceKeepsTheDefaultTail	./internal/ccc	edge cases
+D1-external	TestSummaryExternalFileIsValidatedAndStamped	./internal/ccc	external input
+D1-external-refusals	TestSummaryExternalFileRefusals	./internal/ccc	external input
+D1-artifact-fields	TestSummaryExternalArtifactRefusesATamperedOrUnknownRecord	./internal/ccc	external input
+D1-artifact-plain-text	TestSummaryExternalPlainTextMayStartWithABrace	./internal/ccc	external input
+D1-artifact-size	TestSummaryOversizedFileNamesItsOwnSize	./internal/ccc	external input
+D1-artifact-container	TestSummaryArtifactContainerOutgrowsTheBodyBudget	./internal/ccc	external input
+D1-markdown-envelope-roundtrip	TestSummaryMarkdownEnvelopeRoundTripsAtMaxBudgetWithoutDoubleWrapping	./internal/ccc	external input
+D1-markdown-envelope-source-token	TestSummaryMarkdownEnvelopeSourceTokenIsLosslessAndReversible	./internal/ccc	external input
+D1-markdown-envelope-allspace	TestSummaryMarkdownEnvelopeAllSpaceHeaderFailsWithoutLargeAllocation	./internal/ccc	external input
+D1-summary-file-bounded-errors	TestSummaryFileErrorsBoundUntrustedFields	./internal/ccc	external input
+D2-markdown-envelope-cli	TestSummarizeMarkdownAtMaxBudgetRoundTripsThroughContinueSummaryFile	./cmd/ccc	external input
+D1-span-counts	TestSummarySpanCountsOnlyItsOwnUnpairedFacts	./internal/ccc	artifact contract
+D1-delivery	TestSummaryLeavesOutBookkeepingRowsWithNoEvidence	./internal/ccc	artifact contract
+D1-active-line	TestSummaryLeavesOutRecordsTheReadEstablishesOffItsLine	./internal/ccc	artifact contract
+D1-source-identity	TestSummaryKeepsRawSourceIdentityAndSpellsItInTheEnvelope	./internal/ccc	artifact contract
+D1-summary-uuid	TestSummarySyntheticRecordAvoidsASourceUUIDCollision	./internal/ccc	artifact contract
+D1-branch	TestSummaryBranchedClaudeTranscriptContinuesWithASummary	./internal/ccc	edge cases
+D1-regions	TestSummaryRegionsRefuseAnOrdinalTheReadDoesNotHold	./internal/ccc	regions
+D1-replace-prefix	TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix	./internal/ccc	replace mode
+D1-selection	TestSummarizeSourceSelectsAClosedSubset	./internal/ccc	summarize --select
+D1-source-parity	TestSummarizeSourceAgreesWithTheContinueSummary	./internal/ccc	summarize --select
+D1-source-reject	TestSummarySourceRejectsArchivesAndUncharacterizedProviders	./internal/ccc	source gating
+D2-gate-pair	TestSummaryGateRefusesThePairBeforeDependentFlags	./internal/ccc	pre-read gating
+D2-gate-flags	TestSummaryGateRefusesMalformedRequests	./internal/ccc	pre-read gating
+D2-class	TestSummaryRefusalClassification	./internal/ccc	exit classes
+D2-zero-reader-pair	TestSummaryFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpened	./cmd/ccc	zero-reader gating
+D2-zero-reader-flags	TestTheSeamPairsRefuseABadSummaryRequestBeforeTheSourceIsOpened	./cmd/ccc	zero-reader gating
+D2-invalid-file	TestSummaryContinueRefusesAnInvalidFileWithNothingWritten	./cmd/ccc	external input
+D2-summarize-gate	TestSummarizeRefusesBadRequestsBeforeTheSourceIsOpened	./cmd/ccc	summarize gating
+D2-summarize-order	TestSummarizeRequestChecksTheProviderFirst	./internal/ccc	summarize gating
+D2-output	TestSummarizeWritesMarkdownJSONAndAnExclusiveFile	./cmd/ccc	summarize output
+D2-output-fallback	TestSummarizeOutputFallsBackWhenHardLinksAreUnavailable	./cmd/ccc	summarize output
+D2-empty-session	TestSummaryEmptySessionConvertsWithZeroRecords	./internal/ccc	edge cases
+D2-archive	TestSummaryRefusesAnArchiveReadAfterReadingIt	./internal/ccc	post-read refusal
+D3-report	TestSummaryContinueReportsTheHandoffAndItsDispositions	./cmd/ccc	audit report
+D3-compose	TestSummaryComposesWithSelectionAndCompaction	./internal/ccc	composition
+D3-not-applicable	TestSummaryNamesNotApplicableRegionsWithoutRevivingThem	./internal/ccc	composition
+D3-not-applicable-scope	TestSummaryNamesNoNotApplicableRegionWithoutASelect	./internal/ccc	composition
+D3-replace-closure	TestSummaryReplaceWithoutRegionsCoversOnlyThePrefix	./internal/ccc	closure
+D3-closure-order	TestSummaryClosurePullsAreCanonical	./internal/ccc	closure
+D3-omission-audit	TestSummaryKeepsTheSystemRecordOmissionInTheConversionLosses	./internal/ccc	audit report
+D4-routes	TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact	./internal/ccc	multi-target lowering
+D4-closure-routes	TestSummaryReplacePullsAClosureCounterpartOnEverySeamRoute	./internal/ccc	multi-target closure
+D4-pairing-preserved	TestSummaryKeepsThePairingTheReadCouldNotCloseUnpaired	./internal/ccc	multi-target closure
+D4-withheld-routes	TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute	./internal/ccc	multi-target lowering
+D4-target-inexpressible	TestSummaryCarriesReasoningOnlyAndSidechainRowsOnEverySeamRoute	./internal/ccc	multi-target lowering
+D4-codex-reasoning-only	TestSummaryKeepsAReasoningOnlyCodexRowOutOfClaudesRequiredStream	./internal/ccc	multi-target lowering
+D4-boundary-trace	TestSummaryKeepsACompactionBoundaryThatCarriesATrace	./internal/ccc	multi-target lowering
+D4-reasoning-item	TestPiSelectedConversionCarriesATraceOnlyRecord	./internal/ccc	multi-target lowering
+D4-reasoning-standalone	TestSummarizeSourceStaysTargetIndependentForATargetInexpressibleRow	./internal/ccc	summarize --select
+D4-handoff-boundary	TestSummaryHandoffFollowsTheLastCompactionBoundary	./internal/ccc	multi-target lowering
+D4-handoff-offline	TestSummaryHandoffSkipsAnOffLineRecordAfterTheBoundary	./internal/ccc	multi-target lowering
+D4-empty-boundary	TestSummaryPreservesEmptyCompactionBoundaryAndLossParity	./internal/ccc	multi-target lowering
+D4-inactive-branch	TestSummaryReportsInactiveBranchRecordsParity	./internal/ccc	multi-target lowering
+D4-withheld-parity	TestSummaryWithheldEmptyWhitespaceAndUnresolvedRecordsParity	./internal/ccc	multi-target lowering
+D4-offline-orphan-result	TestSummaryLinearActiveLineFilterWithholdsOrphanedToolResultRow	./internal/ccc	multi-target lowering
+D4-select-prepend-required	TestSummaryPrependRespectsExplicitSelectWhitespaceOrphanRow	./internal/ccc	composition
+D4-compact-branch-filter	TestSummaryWithImplicitCompactionFiltersInactiveBranches	./internal/ccc	composition
+D4-withheld-disposition	TestSummaryWithheldUnresolvedRowDispositionIsOmittedNotSummarizedKept	./internal/ccc	audit report
+D4-sidechain-orphan-result	TestSummarySidechainCallWithholdsLinkedPureToolResultRow	./internal/ccc	multi-target lowering
+D4-linear-unresolved-parents	TestSummaryLinearLegacyBranchWalkPreservesUnresolvedSourceParents	./internal/ccc	multi-target lowering
+D4-strict	TestSummaryContinueStrictRefusesASplitBoundary	./cmd/ccc	strict boundary

@@ -78,7 +78,7 @@ func VerifyPiSessionStructure(
 // (there is none in this format), so those are the reader's own normalisations and not differences in
 // what the file holds.
 func comparePiRoundTrip(session PiSession, readBack Conversation, installed []byte) roundTripComparison {
-	return compareRoundTrip(session.Items, readBack, plainRoundTripReader(), piInstalledDialogue(installed))
+	return compareRoundTrip(session.Items, readBack, piRoundTripReader(), piInstalledDialogue(installed))
 }
 
 // piInstalledMessage is one installed message payload as the dialogue walk reads it: its role and its

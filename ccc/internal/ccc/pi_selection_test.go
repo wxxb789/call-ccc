@@ -203,9 +203,10 @@ func TestPiSelectedConversionCarriesTheCounterpartOfASplitPair(t *testing.T) {
 }
 
 // TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence pins the D1 refusal: a delivered record
-// whose lowering places no evidence the plan can account for -- a subagent's turn this format omits, a
-// trace-only record whose block the item ledger does not carry -- refuses the whole selection by name
-// instead of installing a record the disposition table would misdescribe.
+// whose lowering places no evidence the plan can account for -- a subagent's turn this format omits --
+// refuses the whole selection by name instead of installing a record the disposition table would
+// misdescribe. A trace-only record is not that shape: its `thinking` block is the message the writer
+// places, and the item ledger names it (ItemReasoning), so the selected lowering carries it.
 func TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence(t *testing.T) {
 	tooling := readFixtureConversation(t, claudeToolingFixtureRef)
 	for _, arm := range []struct {
@@ -217,14 +218,6 @@ func TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence(t *testing.
 			name:     "sidechain",
 			match:    func(message Message) bool { return message.IsSidechain },
 			category: "sidechain_messages",
-		},
-		{
-			name: "reasoning-only",
-			match: func(message Message) bool {
-				return len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 &&
-					strings.TrimSpace(message.Thinking) != "" && dialogueOf(message).Text == ""
-			},
-			category: "reasoning_text",
 		},
 	} {
 		t.Run(arm.name, func(t *testing.T) {
@@ -267,6 +260,64 @@ func TestPiSelectedConversionRefusesARecordWithNoPlanCheckedEvidence(t *testing.
 			t.Fatalf("error = %v, want the empty-session refusal", err)
 		}
 	})
+}
+
+// TestPiSelectedConversionCarriesATraceOnlyRecord pins the item ledger's trace evidence: a record whose
+// whole content is one plaintext reasoning trace is written as the assistant message's `thinking` block,
+// and that block is what the plan accounts for (ItemReasoning). The selected lowering therefore carries
+// the record -- the target has a truthful message for it -- rather than refusing it as a record with no
+// plan-checked evidence, and the installed session's read-back finds the trace as the block it was
+// written as.
+func TestPiSelectedConversionCarriesATraceOnlyRecord(t *testing.T) {
+	tooling := readFixtureConversation(t, claudeToolingFixtureRef)
+	trace, ordinal := "", -1
+	for _, message := range tooling.Messages {
+		if !message.IsSidechain && len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 &&
+			strings.TrimSpace(message.Thinking) != "" && dialogueOf(message).Text == "" {
+			trace, ordinal = message.Thinking, message.Ordinal
+			break
+		}
+	}
+	if ordinal < 0 {
+		t.Fatal("the fixture holds no trace-only record")
+	}
+	selection, _, err := selectFrom(tooling, fmt.Sprintf("%d", ordinal), false)
+	if err != nil {
+		t.Fatalf("selecting the record: %v", err)
+	}
+	session, err := ConvertSelectedToPiSession(selection, PiTargetOptions{CLIVersion: "9.9.9"})
+	if err != nil {
+		t.Fatalf("carrying the trace-only record: %v", err)
+	}
+	named := false
+	for _, item := range session.Items {
+		if item.Kind == ItemReasoning && item.Text == trace {
+			named = true
+		}
+	}
+	if !named {
+		t.Errorf("no reasoning item names the record's own trace: %+v", session.Items)
+	}
+	for _, row := range session.Dispositions {
+		if row.Ordinal != ordinal {
+			continue
+		}
+		if row.Planned != "emit" || row.Disposition != "emitted" || row.Items == 0 {
+			t.Errorf("the trace-only record's row = %+v, want an emitted row with its item counted", row)
+		}
+	}
+	home := t.TempDir()
+	if _, _, err := InstallPiSession(session, home); err != nil {
+		t.Fatalf("installing the trace-only session: %v", err)
+	}
+	verify, err := VerifyPiSessionStructure(context.Background(),
+		filepath.Join(home, piSessionsSubdir), session, fixtureConfig(t))
+	if err != nil {
+		t.Fatalf("reading the trace-only session back: %v", err)
+	}
+	if verify.State != VerificationStateVerified {
+		t.Fatalf("the installed trace-only session did not verify: %+v", verify)
+	}
 }
 
 // TestPiSelectedConversionDoesNotPublishAnOmittedProgressEventAsTheCallsOutcome is D6's first negative

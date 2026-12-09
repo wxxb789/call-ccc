@@ -56,6 +56,7 @@ func growthFiles() map[string]string {
 	return map[string]string{
 		"claude-complete-turn.jsonl":     canonicalJSONL(claudeGrowthTurn()),
 		"codex-complete-turn.jsonl":      canonicalJSONL(codexGrowthTurn()),
+		"codex-reasoning-only.jsonl":     canonicalJSONL(codexGrowthReasoning()),
 		"pi-complete-turn.jsonl":         canonicalJSONL(piGrowthTurn()),
 		"omp-complete-turn.jsonl":        canonicalJSONL(ompGrowthTurn()),
 		"claude-unfinished-record.jsonl": claudeGrowthTail,

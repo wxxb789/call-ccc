@@ -285,6 +285,9 @@ func compareRoundTrip(
 		compareSequences(categoryToolResult, compareAsMultiset, intended.results, read.results,
 			reader.resultStatus)...)
 	roundTrip.differences = append(roundTrip.differences,
+		compareSequences(categoryReasoningTrace, compareAsMultiset, intended.reasoning, read.reasoning,
+			false)...)
+	roundTrip.differences = append(roundTrip.differences,
 		compareSequences(categoryCompactionBoundary, compareInOrder, intended.boundaries, read.boundaries,
 			false)...)
 	return roundTrip
@@ -297,6 +300,7 @@ type roundTripEvidence struct {
 	dialogue   []string
 	calls      []string
 	results    []string
+	reasoning  []string
 	boundaries []string
 }
 
@@ -312,6 +316,8 @@ func intendedRoundTripEvidence(items []TargetItem, reader roundTripReader) round
 		case ItemToolResult:
 			evidence.results = append(evidence.results,
 				roundTripResultKey(item.CallID, item.Text, item.Status, reader.resultStatus))
+		case ItemReasoning:
+			evidence.reasoning = append(evidence.reasoning, item.Text)
 		case ItemCompactionBoundary:
 			evidence.boundaries = append(evidence.boundaries, roundTripBoundaryKey(item.Text))
 		}
@@ -335,6 +341,9 @@ type roundTripReader struct {
 	// carries `completed`/`errored` from the part's state), so the selected comparison reads it. The
 	// unflagged writers' items carry no status and leave this false; their keys are unchanged.
 	resultStatus bool
+	// reasoning makes the comparison read a message's plaintext trace back from the installed message
+	// (Pi's and OMP's `thinking` block); every other route leaves this false.
+	reasoning bool
 }
 
 // readDialogue is one read-back message's dialogue as this route's reader shows it.
@@ -354,6 +363,10 @@ func readRoundTripEvidence(readBack Conversation, reader roundTripReader) roundT
 		if message.IsCompactBoundary {
 			evidence.boundaries = append(evidence.boundaries, roundTripBoundaryKey(message.Content))
 			continue
+		}
+		if reader.reasoning && !reader.classifiesAway(message) &&
+			strings.TrimSpace(message.Thinking) != "" {
+			evidence.reasoning = append(evidence.reasoning, message.Thinking)
 		}
 		for _, call := range message.ToolCalls {
 			evidence.calls = append(evidence.calls, roundTripCallKey(call.ToolUseID, call.Name, call.InputJSON))
@@ -851,6 +864,7 @@ const (
 	categoryDialogue           = "dialogue"
 	categoryToolCall           = "tool call"
 	categoryToolResult         = "tool result"
+	categoryReasoningTrace     = "reasoning trace"
 	categoryCompactionBoundary = "compaction boundary"
 )
 
@@ -904,6 +918,8 @@ func describeItem(category, item string) string {
 	case categoryToolCall:
 		tool, arguments, _ := strings.Cut(rest, "\x00")
 		return fmt.Sprintf("call %s to %s (%s)", identity, tool, describeText(arguments))
+	case categoryReasoningTrace:
+		return fmt.Sprintf("trace (%s)", describeText(item))
 	default:
 		return fmt.Sprintf("summary (%s)", describeText(item))
 	}

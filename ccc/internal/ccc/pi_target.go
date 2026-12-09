@@ -233,6 +233,7 @@ type piSessionBuilder struct {
 	selected              bool
 	lossCompactionCalls   int
 	lossCompactionResults int
+	lossInactiveBranch    int
 	dispositions          []SelectionDisposition
 	entryIDs              []piWrittenEntry
 }
@@ -329,6 +330,67 @@ func (b *piSessionBuilder) newEntryID() string {
 		return "00000000"
 	}
 	return strings.ReplaceAll(generated.String(), "-", "")[:8]
+}
+
+// countWithheldRecords states the omission writeMessage would have counted for a record the summary's
+// delivery rule kept out of the writer's stream: the record's own text has no record in this target, and
+// the conversion's loss report names it exactly as the unflagged run names the same record.
+func (b *piSessionBuilder) countWithheldRecords(messages []Message) {
+	for _, message := range messages {
+		if message.IsSidechain {
+			b.lossSidechain++
+			continue
+		}
+		if message.IsSystem {
+			b.lossSystemRecords++
+			b.lossUnpaired += len(message.ToolResults)
+			continue
+		}
+		role := parser.RoleType(message.Role)
+		if role != parser.RoleUser && role != parser.RoleAssistant {
+			switch role {
+			case parser.RoleTool:
+				b.lossToolRoles++
+			case parser.RoleSystem:
+				b.lossSystemRecords++
+			default:
+				b.lossUnclassified++
+			}
+			if strings.TrimSpace(message.Thinking) != "" {
+				b.lossNonAssistantReasoning++
+			}
+			b.lossUnpaired += len(message.ToolResults)
+			continue
+		}
+		dialogue := dialogueOf(message)
+		text := dialogue.Text
+		if dialogueLossOf(dialogue) == dialogueLossUnresolved {
+			b.lossUnresolvedDialogue++
+		} else if dialogueLossOf(dialogue) == dialogueLossUnprojected {
+			b.lossUnprojectedDialogue++
+		}
+		hasThinking := strings.TrimSpace(message.Thinking) != ""
+		if hasThinking {
+			if role == parser.RoleAssistant {
+				b.lossReasoning++
+			} else {
+				b.lossNonAssistantReasoning++
+			}
+		}
+		switch {
+		case strings.TrimSpace(text) == "" && !hasThinking && len(message.ToolResults) == 0 && len(message.ToolCalls) == 0:
+			if role == parser.RoleAssistant {
+				b.lossEmptyAssistant++
+			} else if strings.TrimSpace(message.Content) == "" {
+				b.lossEmptyUser++
+			} else {
+				b.lossNonDialogue++
+			}
+		case text != "" && strings.TrimSpace(text) == "":
+			b.lossWhitespace++
+		}
+		b.lossUnpaired += len(message.ToolResults)
+	}
 }
 
 func (b *piSessionBuilder) writeMessage(message Message, plan *selectionRecordPlan) {
@@ -462,6 +524,11 @@ func (b *piSessionBuilder) writeAssistantMessage(text string, message Message, c
 	b.carried.AssistantMessages++
 	if text != "" {
 		b.items = append(b.items, TargetItem{Kind: ItemAssistant, Text: text, SourcePosition: b.itemPosition})
+	}
+	if strings.TrimSpace(message.Thinking) != "" {
+		b.items = append(b.items, TargetItem{
+			Kind: ItemReasoning, Text: message.Thinking, SourcePosition: b.itemPosition,
+		})
 	}
 }
 

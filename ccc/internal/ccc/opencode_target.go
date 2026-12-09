@@ -326,6 +326,84 @@ func (c *openCodeConverter) writeConversation(inactive []bool) error {
 	return nil
 }
 
+// countWithheldRecords states the omission writeMessage would have counted for a record the summary's
+// delivery rule kept out of the writer's stream: the record's own text has no record in this target, and
+// the conversion's loss report names it exactly as the unflagged run names the same record.
+func (c *openCodeConverter) countWithheldRecords(messages []Message) {
+	for _, message := range messages {
+		if message.IsSidechain {
+			c.lossSidechain++
+			continue
+		}
+		if message.IsSystem {
+			c.lossSystemRecords++
+			c.countWithheldResults(message.ToolResults)
+			continue
+		}
+		role := parser.RoleType(message.Role)
+		reasoning := strings.TrimSpace(message.Thinking) != ""
+		if role != parser.RoleUser && role != parser.RoleAssistant {
+			switch role {
+			case parser.RoleTool:
+				c.lossToolRoles++
+			case parser.RoleSystem:
+				c.lossSystemRecords++
+			default:
+				c.lossUnclassified++
+			}
+			if reasoning {
+				c.lossNonAssistantReasoning++
+			}
+			c.countWithheldResults(message.ToolResults)
+			continue
+		}
+		if reasoning {
+			if role == parser.RoleAssistant {
+				c.lossReasoning++
+			} else {
+				c.lossNonAssistantReasoning++
+			}
+		}
+		dialogue := dialogueOf(message)
+		text := dialogue.Text
+		if dialogueLossOf(dialogue) == dialogueLossUnresolved {
+			c.lossUnresolvedDialogue++
+		} else if dialogueLossOf(dialogue) == dialogueLossUnprojected {
+			c.lossUnprojectedDialogue++
+		}
+		if role == parser.RoleUser {
+			switch {
+			case text != "" && strings.TrimSpace(text) == "":
+				c.lossWhitespace++
+			case text == "" && !reasoning:
+				if strings.TrimSpace(message.Content) == "" {
+					c.lossEmptyUser++
+				} else {
+					c.lossNonDialogue++
+				}
+			}
+			c.countWithheldResults(message.ToolResults)
+			continue
+		}
+		if text != "" && strings.TrimSpace(text) == "" {
+			c.lossWhitespace++
+		} else if !reasoning && text == "" {
+			c.lossEmptyAssistant++
+		}
+		c.countWithheldResults(message.ToolResults)
+	}
+}
+
+func (c *openCodeConverter) countWithheldResults(results []ToolResult) {
+	for _, result := range results {
+		if !openCodeResultStatesAnOutcome(result.Status) {
+			c.lossNonterminal++
+		} else {
+			c.lossUnpairedResults++
+		}
+	}
+}
+
 func (c *openCodeConverter) writeMessage(message Message, calls []*openCodeCall) error {
 	if message.IsSidechain {
 		c.lossSidechain++

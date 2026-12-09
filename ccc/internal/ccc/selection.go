@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 // ErrBadSelection reports a selection specification this build refuses: one that is not a list of
@@ -193,6 +195,20 @@ type closedSelection struct {
 	records   []closedRecord
 	units     []closedUnit
 	decisions []selectionDecision
+	// withheld names the records the summary's delivery rule kept out of its stream because their whole
+	// content has no target record. They are not records of this selection -- nothing is written for them
+	// -- but the writer's own loss report is the conversion's account of every omission, so it states
+	// these under the categories it states for the unflagged run's same records.
+	withheld []Message
+	// inactiveBranch and unresolvedParents carry active-line filter counts from the summary's branch
+	// walk into writers so linear/tree loss accounting matches unflagged conversion.
+	inactiveBranch    int
+	unresolvedParents int
+	// unpaired counts the result occurrences this selection carries with no link the read established:
+	// a result whose call the read could not name, or whose call's record the summary replaced. The
+	// writer counts them under its unpaired-result category rather than dropping them in silence. Both
+	// fields are the zero value on every selection that is not a summary's.
+	unpaired int
 }
 
 // recordCarriesNothing answers whether a required record's plan leaves a writer nothing to hold: no
@@ -212,6 +228,27 @@ func recordCarriesNothing(message Message, linkedResult bool) bool {
 		return false
 	}
 	return dialogueOf(message).Text == ""
+}
+
+// reasoningOnlyRecord answers whether a record's whole content is one plaintext reasoning trace: no
+// recorded call or result, a trace, and an empty dialogue the read answered. A compaction boundary is
+// never one, whatever its fields carry: every writer handles the boundary first, so treating it as a
+// trace-only row would withhold a record the writer does emit.
+func reasoningOnlyRecord(message Message) bool {
+	if message.IsCompactBoundary {
+		return false
+	}
+	dialogue := dialogueOf(message)
+	return len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 &&
+		strings.TrimSpace(message.Thinking) != "" && strings.TrimSpace(dialogue.Text) == "" &&
+		dialogue.State != dialogueUnestablished
+}
+
+// assistantReasoningOnlyRecord narrows reasoningOnlyRecord to the role whose trace a target can hold as a
+// block of the message that produced it (Pi, OMP and OpenCode): Codex and Claude keep no trace row at
+// all, and no target has a shape for another role's trace.
+func assistantReasoningOnlyRecord(message Message) bool {
+	return reasoningOnlyRecord(message) && parser.RoleType(message.Role) == parser.RoleAssistant
 }
 
 // invocationUnit answers the call occurrence one recorded call row stands for: the row itself, or the

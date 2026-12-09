@@ -46,6 +46,8 @@ internal/ccc/       continuation core: conversation document, readers, archive a
                     omp_selection.go, opencode_selection.go, claude_selection.go),
                     selective compaction (compaction.go, compaction_transform.go,
                     compaction_selection.go, compaction_rebind.go),
+                    explicit summaries (summary.go, summary_artifact.go, summary_render.go,
+                    summary_file.go, summarize.go),
                     and the shared writer, tree-lowering, and install/verify/probe machinery
                     (writer_shared.go, source_tree.go, route_shared.go)
 internal/ccc/parity the canonical dump and the oracle a pristine checkout runs too

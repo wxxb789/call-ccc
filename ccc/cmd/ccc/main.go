@@ -30,6 +30,7 @@ const usage = `ccc — continue one agent session in another, through AgentsView
 usage:
   ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode|dsh [options]
   ccc inspect <provider>:<session-id-or-path> [--json] [--data-dir DIR]
+  ccc summarize <provider>:<session-id-or-path> [--style brief|evidence|decisions] [--format markdown|json]
   ccc help
 
   <provider> is the provider identifier AgentsView uses for the agent that wrote the session
@@ -184,6 +185,14 @@ inspection options:
   --json             write the inspection as one JSON object on stdout (diagnostics stay on stderr)
   --data-dir DIR     read the archive in DIR (%s/sessions.db) instead of the configured data directory
 
+summary options:
+  --style STYLE      summarize style: brief (default), evidence or decisions; case-sensitive
+  --format FMT       markdown (default) or json; --json is the json alias
+  --output PATH      write the artifact to PATH exclusively (0600); refuses an existing file
+  --select SPEC      summarize only the records an ordinal specification names (same five pairs)
+  --strict-selection the strict arm of --select
+  --summary-max-bytes N  summary body budget (256..65536; default 4096)
+
 exit codes:
   0  the session was found and reported, the conversion was written and the verification that was
      asked for either passed or could not run: the target harness is not installed, or a dry run
@@ -221,6 +230,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runInspect(args[1:], stdout, stderr)
 	case "continue":
 		return runContinue(args[1:], stdout, stderr)
+	case "summarize":
+		return runSummarize(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "ccc: unknown command %q\n\n", args[0])
 		fmt.Fprintf(stderr, usage, defaultDataDirLabel(), defaultDataDirLabel())
@@ -400,7 +411,9 @@ func splitFlags(args []string) (optionArgs, operands []string, err error) {
 func takesValue(name string) bool {
 	switch name {
 	case "data-dir", "to", "select", "compact", "compact-regions", "protect", "protect-recent",
-		"compact-max-bytes", "target-home", "target-binary", "verify", "resume-prompt":
+		"compact-max-bytes", "target-home", "target-binary", "verify", "resume-prompt",
+		"summary", "summary-file", "summary-mode", "summary-regions", "summary-keep-recent",
+		"summary-max-bytes", "style", "format", "output":
 		return true
 	default:
 		return false
@@ -431,6 +444,9 @@ const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to 
 	"                         [--select SPEC] [--strict-selection]\n" +
 	"                         [--compact light|dense] [--compact-regions SPEC] [--protect SPEC]\n" +
 	"                         [--protect-recent N] [--compact-max-bytes N]\n" +
+	"                         [--summary brief|evidence|decisions | --summary-file PATH]\n" +
+	"                         [--summary-mode prepend|replace] [--summary-regions SPEC]\n" +
+	"                         [--summary-keep-recent N] [--summary-max-bytes N]\n" +
 	"                         [--target-home DIR] [--target-binary PATH] [--data-dir DIR]\n" +
 	"                         [--verify none|load|resume] [--resume-prompt TEXT]\n" +
 	"                         (--select and --strict-selection are performed on the pairs with a lowering,\n" +
@@ -442,6 +458,8 @@ const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to 
 	"                         --select;\n" +
 	"                         --compact, --compact-regions, --protect, --protect-recent and\n" +
 	"                         --compact-max-bytes are performed on the same five pairs and are refused\n" +
+	"                         by name on every other pair;\n" +
+	"                         the summary flags are performed on the same five pairs and are refused\n" +
 	"                         by name on every other pair)\n"
 
 func runContinue(args []string, stdout, stderr io.Writer) int {
@@ -456,6 +474,12 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	protect := flags.String("protect", "", "ordinal regions preserved verbatim")
 	protectRecent := flags.Int("protect-recent", 0, "protect the last N carried records (default 2)")
 	compactMaxBytes := flags.Int("compact-max-bytes", 0, "byte threshold for deterministic truncation (>= 64)")
+	summaryStyle := flags.String("summary", "", "deterministic handoff summary: brief, evidence or decisions")
+	summaryFile := flags.String("summary-file", "", "a ccc-summary/v1 JSON artifact or a plain text summary")
+	summaryMode := flags.String("summary-mode", "", "summary placement: prepend (default) or replace")
+	summaryRegions := flags.String("summary-regions", "", "ordinal regions the summary covers")
+	summaryKeepRecent := flags.Int("summary-keep-recent", 0, "trailing carried records kept verbatim under replace")
+	summaryMaxBytes := flags.Int("summary-max-bytes", 0, "summary body byte budget (256..65536)")
 	targetHome := flags.String("target-home", "", "the target harness's data directory")
 	targetBinary := flags.String("target-binary", "", "the target harness's executable")
 	dataDir := flags.String("data-dir", "", "data directory whose sessions.db is consulted")
@@ -474,6 +498,8 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	selectionSupplied, strictSupplied := false, false
 	compactSupplied, compactRegionsSupplied, protectSupplied := false, false, false
 	protectRecentSupplied, compactMaxBytesSupplied := false, false
+	summarySupplied, summaryFileSupplied, summaryModeSupplied := false, false, false
+	summaryRegionsSupplied, summaryKeepRecentSupplied, summaryMaxBytesSupplied := false, false, false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "select":
@@ -490,6 +516,18 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			protectRecentSupplied = true
 		case "compact-max-bytes":
 			compactMaxBytesSupplied = true
+		case "summary":
+			summarySupplied = true
+		case "summary-file":
+			summaryFileSupplied = true
+		case "summary-mode":
+			summaryModeSupplied = true
+		case "summary-regions":
+			summaryRegionsSupplied = true
+		case "summary-keep-recent":
+			summaryKeepRecentSupplied = true
+		case "summary-max-bytes":
+			summaryMaxBytesSupplied = true
 		}
 	})
 	if strings.TrimSpace(*target) == "" {
@@ -539,6 +577,24 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	if compactMaxBytesSupplied {
 		options.CompactMaxBytes = compactMaxBytes
 	}
+	if summarySupplied {
+		options.Summary = summaryStyle
+	}
+	if summaryFileSupplied {
+		options.SummaryFile = summaryFile
+	}
+	if summaryModeSupplied {
+		options.SummaryMode = summaryMode
+	}
+	if summaryRegionsSupplied {
+		options.SummaryRegions = summaryRegions
+	}
+	if summaryKeepRecentSupplied {
+		options.SummaryKeepRecent = summaryKeepRecent
+	}
+	if summaryMaxBytesSupplied {
+		options.SummaryMaxBytes = summaryMaxBytes
+	}
 	// The selection request is answered before the configuration is loaded and before the verification
 	// options: a configuration that cannot be read, or a missing resume prompt, must not mask a selection
 	// this build will not run (Q-0009b-06). The core asks the same question again, identically, before it
@@ -553,6 +609,13 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	if err := ccc.CheckCompactionRequest(options); err != nil {
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
 		if ccc.IsCompactionRefusal(err) {
+			return exitUsage
+		}
+		return exitFailure
+	}
+	if err := ccc.CheckSummaryRequest(options); err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		if ccc.IsSummaryRefusal(err) {
 			return exitUsage
 		}
 		return exitFailure
@@ -598,7 +661,7 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
-		if ccc.IsSelectionRefusal(err) || ccc.IsCompactionRefusal(err) {
+		if ccc.IsSelectionRefusal(err) || ccc.IsCompactionRefusal(err) || ccc.IsSummaryRefusal(err) {
 			return exitUsage
 		}
 		return exitFailure

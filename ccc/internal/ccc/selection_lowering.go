@@ -69,9 +69,10 @@ func countPlannedResults(plan map[int]bool) int {
 // verifyItemsBelongToSelection checks every written item against the closure's own records and units,
 // not against the writer's labels alone: the item's attributed position must name a carried record, and
 // its value must be an occurrence that record actually holds (dialogue text, a recorded call, a closed
-// result, or the record's compaction summary). An item the selection did not plan -- an unpaired result,
-// an item attributed to an omitted record, a value the source never recorded -- refuses the selection.
-// Both writing routes share it, so neither can pass an item the other would refuse.
+// result, the record's reasoning trace, or the record's compaction summary). An item the selection did not
+// plan -- an unpaired result, an item attributed to an omitted record, a value the source never recorded
+// -- refuses the selection. Both writing routes share it, so neither can pass an item the other would
+// refuse.
 func verifyItemsBelongToSelection(selection closedSelection, items []TargetItem) error {
 	return verifyItemsBelongToSelectionWithDialogue(selection, items,
 		func(message Message) string { return dialogueOf(message).Text })
@@ -96,6 +97,7 @@ func verifyItemsBelongToSelectionWithDialogue(
 	callCounts := make(map[int]map[string]int, len(selection.records))
 	resultCounts := make(map[int]map[string]int, len(selection.records))
 	dialogueSeen := make(map[int]bool, len(selection.records))
+	reasoningSeen := make(map[int]bool, len(selection.records))
 	boundarySeen := make(map[int]bool, len(selection.records))
 	for _, record := range selection.records {
 		position, placed := positionOf[record.id]
@@ -169,6 +171,18 @@ func verifyItemsBelongToSelectionWithDialogue(
 			anonymous := callEvidenceKey(item.ToolName, canonicalCallInput(item.InputJSON), "")
 			if err := consume(callCounts, item.SourcePosition, anonymous, "tool call"); err != nil {
 				return err
+			}
+		case ItemReasoning:
+			if reasoningSeen[item.SourcePosition] {
+				return fmt.Errorf("%w: the target document holds more than one reasoning trace at record "+
+					"position %d", ErrUnrepresentableSelection, item.SourcePosition)
+			}
+			reasoningSeen[item.SourcePosition] = true
+			if parser.RoleType(record.message.Role) != parser.RoleAssistant ||
+				record.message.Thinking != item.Text {
+				return fmt.Errorf("%w: the target document holds a reasoning trace at position %d that is "+
+					"not the trace the record's assistant message carries", ErrUnrepresentableSelection,
+					item.SourcePosition)
 			}
 		case ItemToolResult:
 			if err := consume(resultCounts, item.SourcePosition,

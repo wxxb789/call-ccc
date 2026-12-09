@@ -71,8 +71,16 @@ type ContinueOptions struct {
 	Protect         *string
 	ProtectRecent   *int
 	CompactMaxBytes *int
-	TargetHome      string
-	TargetBinary    string
+	// Summary enables an explicit, deterministic handoff summary; SummaryFile supplies one instead.
+	// A nil Summary and SummaryFile leave every conversion byte-identical to its accepted baseline.
+	Summary           *string
+	SummaryFile       *string
+	SummaryMode       *string
+	SummaryRegions    *string
+	SummaryKeepRecent *int
+	SummaryMaxBytes   *int
+	TargetHome        string
+	TargetBinary      string
 	// WorkingDir is the directory this run executes from. A target whose format records a session
 	// working directory the source never recorded writes this one and reports it (session_cwd); the
 	// CLI fills it from the process directory.
@@ -103,6 +111,9 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 		return ContinueResult{}, err
 	}
 	if err := CheckCompactionRequest(opts); err != nil {
+		return ContinueResult{}, err
+	}
+	if err := CheckSummaryRequest(opts); err != nil {
 		return ContinueResult{}, err
 	}
 	if err := CheckVerifyOptions(opts.Verify, opts.ResumePrompt); err != nil {
@@ -184,6 +195,22 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	if err != nil {
 		return ContinueResult{}, err
 	}
+	summaryStream := conversation
+	summarySelection := selection
+	if compaction != nil {
+		summaryStream = compaction.outcome.conversation
+		if compaction.selection != nil {
+			summarySelection = compaction.selection
+		}
+	}
+	boundarySHA := ""
+	if boundary.State == SourceBoundaryTaken {
+		boundarySHA = boundary.SHA256
+	}
+	summary, err := runSummary(conversation, summaryStream, summarySelection, boundarySHA, opts)
+	if err != nil {
+		return ContinueResult{}, err
+	}
 
 	facts := route.Facts(ctx, targetFactsInput{
 		Home:        home,
@@ -214,6 +241,8 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	}
 	var session convertedTarget
 	switch {
+	case summary != nil:
+		session, err = route.ConvertSelected(*summary.selection, convertInput)
 	case compaction != nil && compaction.selection != nil:
 		// The writer lowers the closed selection re-bound over the compacted document: its pairing answers
 		// are what make the compacted text accountable.
@@ -240,6 +269,14 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 			result.Warnings = append(result.Warnings, "compaction: "+report.Detail)
 		}
 	}
+	var summaryReport *SummaryReport
+	if summary != nil {
+		report := summary.report
+		summaryReport = &report
+		losses = append(losses, summary.losses...)
+		dispositions = summaryDispositionRows(session.Dispositions, summary, conversation, compaction,
+			opts.Selection != nil)
+	}
 	result.Conversion = ConversionReport{
 		State:          ConversionStateConverted,
 		Format:         route.Format,
@@ -251,6 +288,7 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		Selection:      selectionReport,
 		Dispositions:   dispositions,
 		Compaction:     compactionReport,
+		Summary:        summaryReport,
 	}
 
 	resumeName := strings.TrimSpace(opts.TargetBinary)
