@@ -1,7 +1,7 @@
 # Evidence — 0010 — Compact selected conversation regions at different densities
 
 Branch `wxxb789/call-ccc-0010` at base `be0ff14` (the goal's `Ready` refinement). Contract:
-[`docs/goals/0010-selective-compaction.md`](../goals/0010-selective-compaction.md); plan:
+[`docs/goals/archive/0010-selective-compaction.md`](../goals/archive/0010-selective-compaction.md); plan:
 [`docs/plans/0010-selective-compaction.md`](../plans/0010-selective-compaction.md) (its "where the
 implementation departed" section names the choices the implement stage took); citations:
 [`0010-citations.tsv`](0010-citations.tsv).

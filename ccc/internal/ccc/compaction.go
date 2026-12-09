@@ -72,7 +72,7 @@ const (
 	compactionDispositionKept = "kept"
 )
 
-// The conversion-loss categories a compacted run adds (docs/goals/0010-selective-compaction.md).
+// The conversion-loss categories a compacted run adds (docs/goals/archive/0010-selective-compaction.md).
 const (
 	compactionLossDialogue   = "compacted_dialogue"
 	compactionLossResults    = "compacted_tool_results"

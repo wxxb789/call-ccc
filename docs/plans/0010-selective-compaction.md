@@ -1,7 +1,7 @@
 # Plan — 0010 — Compact selected conversation regions at different densities
 
 Status: implemented by the 0010 implement stage (2026-12-09). Contract:
-[`docs/goals/0010-selective-compaction.md`](../goals/0010-selective-compaction.md). Evidence:
+[`docs/goals/archive/0010-selective-compaction.md`](../goals/archive/0010-selective-compaction.md). Evidence:
 [`docs/evidence/0010-selective-compaction.md`](../evidence/0010-selective-compaction.md).
 
 ## Shape

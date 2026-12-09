@@ -20,7 +20,7 @@ The normal feedback window is approximately 12 hours of agent work. If a goal pr
 | [0009c](archive/0009c-selection-closure.md) | Selection and closure by construction, pure and offline | 0009b | Accepted: merged onto `main` as `5dad1c9`; archived |
 | [0009d](archive/0009d-codex-lowering.md) | Lower closed units to Codex; prove native acceptance | 0009c | Accepted: merged onto `main` as `df20848`; archived |
 | [0009f](archive/0009f-oracle-lock.md) | Make the frozen oracle mechanically enforced, and give it one reproducing generator | 0009a | Accepted: merged onto `main` as `0075078`; archived |
-| [0010](0010-selective-compaction.md) | Compress selected regions while protecting others | 0009d and 0018–0021 (all accepted) | Ready (refined 2026-12-09) |
+| [0010](archive/0010-selective-compaction.md) | Compress selected regions while protecting others | 0009d and 0018–0021 (all accepted) | Accepted: archived 2026-12-09 in its squash-merge PR onto `main`; [evidence](../evidence/0010-selective-compaction.md) |
 | [0011](0011-context-summaries.md) | Produce explicit reusable summaries | 0009d, then the four route increments | Provisional; independent of 0010 |
 | [0012](0012-minimal-content-redaction.md) | Minimal opt-in redaction with visible changes | 0009d, then the four route increments | Provisional; independent of 0010/0011 |
 | [0013](0013-persisted-reasoning-traces.md) | Safe editing of exposed, persisted reasoning traces | 0009d, then the four route increments | Provisional; independent of 0010–0012 |
