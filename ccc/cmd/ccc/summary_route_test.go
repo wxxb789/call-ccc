@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -421,5 +422,146 @@ func TestSummarizeRefusesBadRequestsBeforeTheSourceIsOpened(t *testing.T) {
 				t.Errorf("the refused run read the source %d time(s)", reads.calls)
 			}
 		})
+	}
+}
+
+func TestSummarizeMarkdownAtMaxBudgetRoundTripsThroughContinueSummaryFile(t *testing.T) {
+	continueEnvironment(t)
+	directory := t.TempDir()
+	projectDir := filepath.Join(directory, "claude", "-work-large")
+	if err := os.MkdirAll(projectDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sessionID := "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+	sessionPath := filepath.Join(projectDir, sessionID+".jsonl")
+	var lines strings.Builder
+	previous := ""
+	for index := range 450 {
+		entryType := "user"
+		role := "user"
+		if index%2 == 1 {
+			entryType = "assistant"
+			role = "assistant"
+		}
+		msgUUID := fmt.Sprintf("rec-%04d", index)
+		line, err := json.Marshal(map[string]any{
+			"type":       entryType,
+			"uuid":       msgUUID,
+			"parentUuid": previous,
+			"sessionId":  sessionID,
+			"cwd":        "/work/large",
+			"timestamp":  "2026-12-10T00:00:00Z",
+			"message": map[string]any{
+				"role":    role,
+				"content": strings.Repeat("evidence turn payload with detail ", 8),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous = msgUUID
+		lines.Write(line)
+		lines.WriteByte('\n')
+	}
+	if err := os.WriteFile(sessionPath, []byte(lines.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_PROJECTS_DIR", filepath.Join(directory, "claude"))
+
+	exportedPath := filepath.Join(directory, "exported.md")
+	code, _, stderr := runCLI(t, "summarize", "claude:"+sessionID,
+		"--style", "evidence", "--format", "markdown",
+		"--summary-max-bytes", "65536", "--output", exportedPath)
+	if code != exitOK {
+		t.Fatalf("summarize exit %d (stderr %q)", code, stderr)
+	}
+	exportedBytes, err := os.ReadFile(exportedPath)
+	if err != nil {
+		t.Fatalf("reading exported markdown: %v", err)
+	}
+	if len(exportedBytes) <= 65536 {
+		t.Fatalf("exported markdown is %d bytes, expected > 65536", len(exportedBytes))
+	}
+
+	targetHome := filepath.Join(directory, "codex-home")
+	code, stdout, stderr := runCLI(t, "continue", "claude:"+sessionID, "--to", "codex",
+		"--summary-file", exportedPath, "--summary-max-bytes", "65536",
+		"--target-home", targetHome, "--target-binary", missingTargetBinary,
+		"--verify", "none", "--json")
+	if code != exitOK {
+		t.Fatalf("continue --summary-file exit %d (stdout %q, stderr %q)", code, stdout, stderr)
+	}
+	var report struct {
+		Conversion struct {
+			Summary *reportedSummary `json:"summary"`
+		} `json:"conversion"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+		t.Fatalf("decoding continue report: %v\n%s", err, stdout)
+	}
+	if report.Conversion.Summary == nil ||
+		report.Conversion.Summary.Origin != ccc.SummaryOriginExternalFile ||
+		report.Conversion.Summary.Style != ccc.SummaryStyleEvidence {
+		t.Fatalf("summary report = %+v, want external-file/evidence", report.Conversion.Summary)
+	}
+
+	files := targetTreeFiles(t, targetHome)
+	if len(files) != 1 {
+		t.Fatalf("installed target files = %v, want 1", files)
+	}
+	installed, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatalf("reading installed target: %v", err)
+	}
+	// Codex persists each user turn once in response_item and once in event_msg; parse the first
+	// response_item message text directly to assert single-envelope wrapping.
+	var summaryText string
+	for _, rawLine := range strings.Split(strings.TrimSpace(string(installed)), "\n") {
+		var record struct {
+			Type    string `json:"type"`
+			Payload struct {
+				Type    string `json:"type"`
+				Role    string `json:"role"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"payload"`
+		}
+		if err := json.Unmarshal([]byte(rawLine), &record); err != nil {
+			continue
+		}
+		if record.Type == "response_item" && record.Payload.Type == "message" &&
+			record.Payload.Role == "user" && len(record.Payload.Content) > 0 {
+			summaryText = record.Payload.Content[0].Text
+			break
+		}
+	}
+	if !strings.HasPrefix(summaryText, "[ccc:summary schema=ccc-summary/v1 origin=external-file style=evidence ") {
+		t.Fatalf("installed summary text did not open with external-file/evidence envelope: %q",
+			summaryText[:min(len(summaryText), 160)])
+	}
+	if count := strings.Count(summaryText, "[ccc:summary schema="); count != 1 {
+		t.Errorf("installed summary text opened [ccc:summary schema= %d time(s), want 1", count)
+	}
+	if count := strings.Count(summaryText, "[/ccc:summary]"); count != 1 {
+		t.Errorf("installed summary text closed [/ccc:summary] %d time(s), want 1", count)
+	}
+
+	plainOver := filepath.Join(directory, "plain-over.md")
+	if err := os.WriteFile(plainOver, []byte(strings.Repeat("p", 65537)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	overHome := filepath.Join(directory, "codex-over")
+	code, _, stderr = runCLI(t, "continue", "claude:"+sessionID, "--to", "codex",
+		"--summary-file", plainOver, "--summary-max-bytes", "65536",
+		"--target-home", overHome, "--target-binary", missingTargetBinary, "--verify", "none")
+	if code != exitFailure {
+		t.Fatalf("oversized plain-text exit %d, want %d (stderr %q)", code, exitFailure, stderr)
+	}
+	if !strings.Contains(stderr, "--summary-max-bytes") {
+		t.Errorf("oversized plain-text stderr = %q, want --summary-max-bytes refusal", stderr)
+	}
+	if leftover := targetTreeFiles(t, overHome); len(leftover) != 0 {
+		t.Errorf("refused plain-text run wrote %v", leftover)
 	}
 }

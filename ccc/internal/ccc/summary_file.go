@@ -60,6 +60,13 @@ func loadSummaryFile(path string, maxBytes int, read Conversation) (summaryExter
 	}
 	external := summaryExternal{body: string(data), style: SummaryStyleExternal, inputFile: filepath.Base(trimmed)}
 	if !summaryFileClaimsArtifact(trimmed, data) {
+		if unwrapped, claimed, err := parseSummaryMarkdownEnvelope(trimmed, string(data), maxBytes, read); claimed {
+			if err != nil {
+				return summaryExternal{}, err
+			}
+			unwrapped.inputFile = external.inputFile
+			return unwrapped, nil
+		}
 		if len(data) > maxBytes {
 			if info.Mode().IsRegular() {
 				return summaryExternal{}, fmt.Errorf(
@@ -165,6 +172,112 @@ func summaryArtifactSourceMatches(artifact SummaryArtifact, read Conversation) e
 		session != strings.TrimSpace(read.Source.SessionID) {
 		return fmt.Errorf(
 			"%w: the summary artifact describes %s:%s, and this run converts %s:%s",
+			ErrSummaryInputInvalid, provider, session,
+			read.Source.Provider, read.Source.SessionID)
+	}
+	return nil
+}
+
+// parseSummaryMarkdownEnvelope unwraps `ccc summarize --format markdown` output so `--summary-max-bytes`
+// bounds only the inner body and re-import does not nest a second `[ccc:summary ...]` block.
+func parseSummaryMarkdownEnvelope(
+	path, text string, maxBytes int, read Conversation,
+) (summaryExternal, bool, error) {
+	trimmed := strings.TrimRight(text, "\r\n")
+	if !strings.HasPrefix(trimmed, "[ccc:summary ") {
+		return summaryExternal{}, false, nil
+	}
+	firstNewline := strings.IndexByte(trimmed, '\n')
+	if firstNewline < 0 {
+		return summaryExternal{}, false, nil
+	}
+	header := strings.TrimSuffix(trimmed[:firstNewline], "\r")
+	if !strings.HasSuffix(header, "]") {
+		return summaryExternal{}, false, nil
+	}
+	rest := trimmed[firstNewline+1:]
+	const closing = "\n[/ccc:summary]"
+	if !strings.HasSuffix(rest, closing) {
+		return summaryExternal{}, false, nil
+	}
+	body := rest[:len(rest)-len(closing)]
+	if strings.HasSuffix(trimmed[:firstNewline], "\r") {
+		body = strings.TrimSuffix(body, "\r")
+	}
+	fields := map[string]string{}
+	for _, token := range strings.Fields(header[len("[ccc:summary ") : len(header)-1]) {
+		key, value, ok := strings.Cut(token, "=")
+		if !ok || key == "" || value == "" {
+			return summaryExternal{}, false, nil
+		}
+		if _, duplicate := fields[key]; duplicate {
+			return summaryExternal{}, true, fmt.Errorf(
+				"%w: %s holds a summary envelope with duplicate %q field",
+				ErrSummaryInputInvalid, path, key)
+		}
+		fields[key] = value
+	}
+	if fields["schema"] != SummarySchema {
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s holds a summary envelope whose schema %q is not %q",
+			ErrSummaryInputInvalid, path, fields["schema"], SummarySchema)
+	}
+	switch fields["origin"] {
+	case SummaryOriginGenerated, SummaryOriginExternalFile:
+	default:
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s holds a %s envelope whose origin %q is neither %q nor %q",
+			ErrSummaryInputInvalid, path, SummarySchema, fields["origin"],
+			SummaryOriginGenerated, SummaryOriginExternalFile)
+	}
+	style := fields["style"]
+	switch style {
+	case SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions, SummaryStyleExternal:
+	default:
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s holds a %s envelope whose style %q is not one of %s, %s, %s or %s",
+			ErrSummaryInputInvalid, path, SummarySchema, style,
+			SummaryStyleBrief, SummaryStyleEvidence, SummaryStyleDecisions, SummaryStyleExternal)
+	}
+	if err := summaryEnvelopeSourceMatches(path, fields["source"], read); err != nil {
+		return summaryExternal{}, true, err
+	}
+	if body == "" || strings.TrimSpace(body) == "" {
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s holds a %s envelope whose body is empty",
+			ErrSummaryInputInvalid, path, SummarySchema)
+	}
+	if len(body) > maxBytes {
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s holds a %d-byte summary body, above --summary-max-bytes %d",
+			ErrSummaryInputInvalid, path, len(body), maxBytes)
+	}
+	wantSHA := fields["summary_sha256"]
+	if wantSHA == "" {
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s holds a %s envelope with no summary_sha256",
+			ErrSummaryInputInvalid, path, SummarySchema)
+	}
+	if got := prefix8(fullSHA256(body)); !strings.EqualFold(wantSHA, got) {
+		return summaryExternal{}, true, fmt.Errorf(
+			"%w: %s holds a %s envelope whose summary_sha256 %q does not match its body (%q)",
+			ErrSummaryInputInvalid, path, SummarySchema, wantSHA, got)
+	}
+	return summaryExternal{body: body, style: style}, true, nil
+}
+
+func summaryEnvelopeSourceMatches(path, source string, read Conversation) error {
+	provider, session, ok := strings.Cut(source, ":")
+	if !ok || provider == "" || session == "" {
+		return fmt.Errorf(
+			"%w: %s holds a %s envelope that names no source provider or session",
+			ErrSummaryInputInvalid, path, SummarySchema)
+	}
+	wantProvider := summaryToken(strings.TrimSpace(read.Source.Provider))
+	wantSession := summaryToken(strings.TrimSpace(read.Source.SessionID))
+	if !strings.EqualFold(provider, wantProvider) || session != wantSession {
+		return fmt.Errorf(
+			"%w: the summary envelope describes %s:%s, and this run converts %s:%s",
 			ErrSummaryInputInvalid, provider, session,
 			read.Source.Provider, read.Source.SessionID)
 	}

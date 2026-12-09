@@ -265,3 +265,113 @@ func TestSummaryArtifactContainerOutgrowsTheBodyBudget(t *testing.T) {
 		t.Errorf("a container above the safety cap error = %v, want the container refusal", err)
 	}
 }
+
+func TestSummaryMarkdownEnvelopeRoundTripsAtMaxBudgetWithoutDoubleWrapping(t *testing.T) {
+	read := summaryLongSession(1200)
+	ceiling := summaryMaxMaxBytes
+	artifact, err := SummarizeSource(context.Background(), SummarizeOptions{
+		Ref:    Ref{Provider: read.Source.Provider, ID: read.Source.SessionID},
+		Reader: &summaryFakeReader{conversation: read},
+		Style:  SummaryStyleEvidence, MaxBytes: &ceiling,
+	})
+	if err != nil {
+		t.Fatalf("summarizing the long session: %v", err)
+	}
+	if !artifact.Truncated || artifact.BodyBytes > ceiling {
+		t.Fatalf("artifact truncated=%v body=%d, want a body right at the %d-byte budget",
+			artifact.Truncated, artifact.BodyBytes, ceiling)
+	}
+	exported := artifact.Envelope() + "\n"
+	if len(exported) <= ceiling {
+		t.Fatalf("exported markdown is %d bytes, not above %d: the case proves nothing",
+			len(exported), ceiling)
+	}
+	directory := t.TempDir()
+	exportedPath := filepath.Join(directory, "summary.md")
+	if err := os.WriteFile(exportedPath, []byte(exported), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run, err := runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: read.Source.Provider, ID: read.Source.SessionID}, Target: TargetCodex,
+		SummaryFile: &exportedPath, SummaryMaxBytes: &ceiling,
+	})
+	if err != nil {
+		t.Fatalf("re-importing a %d-byte markdown export whose %d-byte body fits the budget: %v",
+			len(exported), artifact.BodyBytes, err)
+	}
+	if run.artifact.Origin != SummaryOriginExternalFile || run.artifact.Style != SummaryStyleEvidence {
+		t.Errorf("round-tripped provenance = origin %q style %q", run.artifact.Origin, run.artifact.Style)
+	}
+	if run.artifact.BodyMarkdown != artifact.BodyMarkdown {
+		t.Errorf("round-tripped body length = %d, want exact %d-byte exported body",
+			len(run.artifact.BodyMarkdown), len(artifact.BodyMarkdown))
+	}
+	emitted := run.artifact.Envelope()
+	if count := strings.Count(emitted, "[ccc:summary schema="); count != 1 {
+		t.Errorf("emitted envelope opened [ccc:summary schema= %d time(s), want 1 (no double wrapping)", count)
+	}
+	if count := strings.Count(emitted, "[/ccc:summary]"); count != 1 {
+		t.Errorf("emitted envelope closed [/ccc:summary] %d time(s), want 1", count)
+	}
+
+	plainOver := filepath.Join(directory, "plain-over.md")
+	if err := os.WriteFile(plainOver, []byte(strings.Repeat("x", ceiling+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = runSummary(read, read, nil, "", ContinueOptions{
+		Ref: Ref{Provider: read.Source.Provider, ID: read.Source.SessionID}, Target: TargetCodex,
+		SummaryFile: &plainOver, SummaryMaxBytes: &ceiling,
+	})
+	if !errors.Is(err, ErrSummaryInputInvalid) ||
+		!strings.Contains(err.Error(), "--summary-max-bytes") {
+		t.Errorf("plain text above max budget error = %v, want ErrSummaryInputInvalid naming --summary-max-bytes", err)
+	}
+
+	cases := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "tampered-sha",
+			content: strings.Replace(exported, "summary_sha256="+prefix8(artifact.BodySHA256), "summary_sha256=00000000", 1),
+			want:    "summary_sha256",
+		},
+		{
+			name:    "mismatched-source",
+			content: strings.Replace(exported, "source=claude:long-session", "source=claude:other-session", 1),
+			want:    "describes claude:other-session",
+		},
+		{
+			name: "body-over-budget",
+			content: func() string {
+				over := artifact
+				over.BodyMarkdown = strings.Repeat("b", ceiling+1)
+				over.BodyBytes = len(over.BodyMarkdown)
+				over.BodySHA256 = fullSHA256(over.BodyMarkdown)
+				return over.Envelope() + "\n"
+			}(),
+			want: "--summary-max-bytes",
+		},
+		{
+			name:    "unknown-style",
+			content: strings.Replace(exported, "style=evidence", "style=verbose", 1),
+			want:    "style",
+		},
+	}
+	for _, item := range cases {
+		t.Run(item.name, func(t *testing.T) {
+			badPath := filepath.Join(directory, item.name+".md")
+			if err := os.WriteFile(badPath, []byte(item.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := runSummary(read, read, nil, "", ContinueOptions{
+				Ref: Ref{Provider: read.Source.Provider, ID: read.Source.SessionID}, Target: TargetCodex,
+				SummaryFile: &badPath, SummaryMaxBytes: &ceiling,
+			})
+			if !errors.Is(err, ErrSummaryInputInvalid) || !strings.Contains(err.Error(), item.want) {
+				t.Errorf("%s error = %v, want ErrSummaryInputInvalid naming %q", item.name, err, item.want)
+			}
+		})
+	}
+}
