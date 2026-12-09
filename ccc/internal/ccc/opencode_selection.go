@@ -80,6 +80,8 @@ type openCodeSelectionCarrier struct {
 // convertSelected is the selected walk: the read's whole record stream is walked so every surfaced
 // record keeps a disposition row, while only the closure's records write messages.
 func (c *openCodeConverter) convertSelected(selection closedSelection) error {
+	c.countWithheldRecords(selection.withheld)
+	c.lossUnpairedResults += selection.unpaired
 	handles := selection.binding.recordHandles()
 	if len(handles) != len(c.conv.Messages) || len(handles) != len(c.plan) {
 		return errBindingGap

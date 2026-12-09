@@ -133,6 +133,63 @@ func TestSummaryLowersEverySeamRouteAndKeepsTheSourceIntact(t *testing.T) {
 	}
 }
 
+// TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute pins the fidelity audit on the
+// records the summary's delivery rule filters: no writer lowers their text, so only the writer's own
+// count over the withheld set can keep its omission categories level with the unflagged conversion.
+func TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "hello", DialogueProjected: true},
+		Message{Ordinal: 1, Role: "system", Content: "bookkeeping text", Model: "claude-test-1"},
+		Message{Ordinal: 2, Role: "tool", Content: "tool-role text"},
+		Message{Ordinal: 3, Role: "narrator", Content: "vendor note"},
+		Message{Ordinal: 4, Role: "system", IsSidechain: true, Content: "subagent note"},
+		Message{Ordinal: 5, Role: "assistant", Dialogue: "hi", DialogueProjected: true},
+	)
+	categories := []string{
+		"system_records", "tool_role_messages", "unclassified_role_messages", "sidechain_messages",
+	}
+	in := targetConvertInput{CLIVersion: "probe", Now: keepAllProbeAt(0)}
+	for _, target := range []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode} {
+		t.Run(target, func(t *testing.T) {
+			route, err := targetRouteFor(target)
+			if err != nil {
+				t.Fatalf("resolving %q: %v", target, err)
+			}
+			unflagged, err := convertWithBinding(route, conversation, in)
+			if err != nil {
+				t.Fatalf("converting without a summary: %v", err)
+			}
+			style := SummaryStyleBrief
+			run, err := runSummary(conversation, conversation, nil, "", ContinueOptions{
+				Ref: Ref{Provider: "claude", ID: "source-session"}, Target: target, Summary: &style,
+			})
+			if err != nil {
+				t.Fatalf("summarizing: %v", err)
+			}
+			selected, err := route.ConvertSelected(*run.selection, in)
+			if err != nil {
+				t.Fatalf("lowering the summary's selection: %v", err)
+			}
+			compared := append([]string(nil), categories...)
+			if target == TargetClaude {
+				compared = append(compared, "message_model_attribution")
+			}
+			for _, category := range compared {
+				got := lossCount(t, selected.Losses, category)
+				want := lossCount(t, unflagged.Losses, category)
+				if want.Count == 0 {
+					t.Errorf("the unflagged run states no %s omission, so the case proves nothing",
+						category)
+				}
+				if got.Count != want.Count {
+					t.Errorf("%s = %d with the summary, %d unflagged; the summary erased the omission",
+						category, got.Count, want.Count)
+				}
+			}
+		})
+	}
+}
+
 func TestSummaryReplacePullsAClosureCounterpartOnEverySeamRoute(t *testing.T) {
 	stubOpenCodeImporter(t)
 	replaceMode := SummaryModeReplace

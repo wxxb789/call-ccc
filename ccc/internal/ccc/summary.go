@@ -261,7 +261,7 @@ func runSummary(
 		}
 	}
 	strict := opts.StrictSelection != nil && *opts.StrictSelection
-	positions, err = summaryDeliverablePositions(binding, handles, positions)
+	positions, withheld, err := summaryDeliverablePositions(binding, handles, positions)
 	if err != nil {
 		return nil, err
 	}
@@ -300,10 +300,11 @@ func runSummary(
 	envelope := artifact.Envelope()
 
 	combined, originPositions := buildSummaryStream(stream, retained, artifact)
-	product, err := closeWholeStream(combined)
+	product, err := closeSummaryStream(combined, originPositions, binding)
 	if err != nil {
 		return nil, err
 	}
+	product.withheld = withheld
 	report := summaryReport(artifact, settings, summarized, retained, closurePulled,
 		ordinals, external)
 	if settings.regionsSet && selection != nil {
@@ -433,34 +434,40 @@ func summaryDispositionRows(
 // The seam's own delivery rule bounds what the carried set is: a record with nothing to hold is omitted
 // (recordCarriesNothing, or a bookkeeping row's text no target holds) rather than lowered as an empty
 // container or planned in for a refusal, so a summary never refuses a conversion the unsummarized run
-// performs cleanly.
+// performs cleanly. A bookkeeping row's text is an omission every writer states under its own category
+// with no target record to write; those rows are answered beside the delivered set so the writer counts
+// them rather than lose the count with the record.
 func summaryDeliverablePositions(
 	binding boundSource, handles []recordHandle, positions []int,
-) ([]int, error) {
+) ([]int, []Message, error) {
 	delivered := make([]int, 0, len(positions))
+	var withheld []Message
 	for _, position := range positions {
 		bound, held := binding.record(handles[position])
 		if !held {
-			return nil, errBindingGap
+			return nil, nil, errBindingGap
+		}
+		if summaryCarriesOnlySuppressedText(bound.message) {
+			withheld = append(withheld, bound.message)
+			continue
 		}
 		linkedResult := false
 		for _, result := range bound.results {
 			facts, held := binding.result(result)
 			if !held {
-				return nil, errBindingGap
+				return nil, nil, errBindingGap
 			}
 			if facts.Linked {
 				linkedResult = true
 				break
 			}
 		}
-		if recordCarriesNothing(bound.message, linkedResult) ||
-			summaryCarriesOnlySuppressedText(bound.message) {
+		if recordCarriesNothing(bound.message, linkedResult) {
 			continue
 		}
 		delivered = append(delivered, position)
 	}
-	return delivered, nil
+	return delivered, withheld, nil
 }
 
 // summaryCarriesOnlySuppressedText answers whether a record's whole content is bookkeeping text no target
@@ -713,9 +720,23 @@ func buildSummaryStream(
 	return combined, origin
 }
 
-func closeWholeStream(conversation Conversation) (closedSelection, error) {
-	binding := keepAll(conversation)
+// closeSummaryStream closes the summary's own document from the source binding's own answers. The pass
+// over the reduced stream is a fresh pass -- it mints this document's handles and reads its own records
+// -- but every fact it answers about a kept record is the source's, copied by carrySourceFacts: a result
+// answers the link the read established, or none. Re-deriving those answers from the reduced stream would
+// let a call the summary replaced stop competing for a result's id and turn a pairing the read could not
+// establish into an established link, which no writer may then publish.
+func closeSummaryStream(
+	combined Conversation, origin []int, source boundSource,
+) (closedSelection, error) {
+	binding := keepAll(combined)
 	handles := binding.recordHandles()
+	if len(origin) != len(handles) {
+		return closedSelection{}, errBindingGap
+	}
+	if err := carrySourceFacts(&binding, handles, origin, source); err != nil {
+		return closedSelection{}, err
+	}
 	bounds := make([]boundRecord, len(handles))
 	positionOf := make(map[recordHandle]int, len(handles))
 	ordinalOf := make(map[recordHandle]int, len(handles))
@@ -779,10 +800,72 @@ func closeWholeStream(conversation Conversation) (closedSelection, error) {
 			}
 			if facts.Linked {
 				product.units = append(product.units, closedUnit{call: facts.Call, result: result})
+				continue
 			}
+			product.unpaired++
 		}
 	}
 	return product, nil
+}
+
+// carrySourceFacts overwrites one pass's answers over the summary stream with the source binding's own.
+// A kept record answers the identity and the membership the read established for it, never more; a result
+// answers its own lifecycle word and the call the read linked it to, where that call's record is kept
+// too, and no link otherwise; the synthetic summary record answers no source fact at all. A fact the read
+// never established stays unestablished here rather than being re-derived from the records that survived.
+func carrySourceFacts(
+	binding *sourceBinding, handles []recordHandle, origin []int, source boundSource,
+) error {
+	sourceHandles := source.recordHandles()
+	sourcePosition := make(map[recordHandle]int, len(sourceHandles))
+	for index, handle := range sourceHandles {
+		sourcePosition[handle] = index
+	}
+	kept := make(map[int]int, len(origin))
+	for index, position := range origin {
+		if position >= 0 {
+			kept[position] = index
+		}
+	}
+	for index, handle := range handles {
+		bound, held := binding.record(handle)
+		if !held {
+			return errBindingGap
+		}
+		position := origin[index]
+		if position < 0 {
+			binding.records[index].facts = recordFacts{}
+			continue
+		}
+		if position >= len(sourceHandles) {
+			return errBindingGap
+		}
+		keptSource, held := source.record(sourceHandles[position])
+		if !held || len(keptSource.message.ToolCalls) != len(bound.message.ToolCalls) ||
+			len(keptSource.message.ToolResults) != len(bound.message.ToolResults) ||
+			len(keptSource.results) != len(bound.results) {
+			return errBindingGap
+		}
+		binding.records[index].facts = keptSource.facts
+		for resultIndex, result := range bound.results {
+			facts, held := source.result(keptSource.results[resultIndex])
+			if !held {
+				return errBindingGap
+			}
+			answer := resultFacts{Status: facts.Status, Stated: facts.Stated}
+			if facts.Linked {
+				if callPosition, placed := sourcePosition[facts.Call.Record]; placed {
+					if carried, retained := kept[callPosition]; retained &&
+						facts.Call.Call < len(binding.records[carried].message.ToolCalls) {
+						answer.Call = callOccurrence{Record: handles[carried], Call: facts.Call.Call}
+						answer.Linked = true
+					}
+				}
+			}
+			binding.results[result.index].facts = answer
+		}
+	}
+	return nil
 }
 
 func summaryReport(

@@ -193,6 +193,16 @@ type closedSelection struct {
 	records   []closedRecord
 	units     []closedUnit
 	decisions []selectionDecision
+	// withheld names the records the summary's delivery rule kept out of its stream because their whole
+	// content is bookkeeping text no target lowers. They are not records of this selection -- nothing is
+	// written for them -- but the writer's own loss report is the conversion's account of every omission,
+	// so it states these under the categories it states for the unflagged run's same records.
+	withheld []Message
+	// unpaired counts the result occurrences this selection carries with no link the read established:
+	// a result whose call the read could not name, or whose call's record the summary replaced. The
+	// writer counts them under its unpaired-result category rather than dropping them in silence. Both
+	// fields are the zero value on every selection that is not a summary's.
+	unpaired int
 }
 
 // recordCarriesNothing answers whether a required record's plan leaves a writer nothing to hold: no

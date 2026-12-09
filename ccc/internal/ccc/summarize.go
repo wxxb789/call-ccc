@@ -107,7 +107,7 @@ func SummarizeSource(ctx context.Context, opts SummarizeOptions) (SummaryArtifac
 	} else if positions, err = summaryLinePositions(binding, positions); err != nil {
 		return SummaryArtifact{}, err
 	}
-	positions, err = summaryDeliverablePositions(binding, binding.recordHandles(), positions)
+	positions, _, err = summaryDeliverablePositions(binding, binding.recordHandles(), positions)
 	if err != nil {
 		return SummaryArtifact{}, err
 	}

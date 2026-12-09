@@ -139,8 +139,18 @@ position  planned  disposition  summary
 ```
 
 Losses include `summary_context_added` (carried-with-caveat, 1) and
-`summarized_records_replaced` (narrowed, 6). A split call/result pair is pulled into the retained tail
-when no strict arm is requested:
+`summarized_records_replaced` (narrowed, 6). Two invariants keep that audit honest across the
+reduction. The summary's closed selection is built from the source binding's own answers, never
+re-derived over the reduced stream: a result the read could not pair (two recorded calls sharing its
+tool-use id) stays unpaired after a summary replaces one of those calls, and the writer states it as
+`unpaired_tool_results` instead of publishing an invented link
+(`TestSummaryKeepsThePairingTheReadCouldNotCloseUnpaired`). And a bookkeeping record whose whole content
+is text no target holds is filtered out before lowering, but the writer still counts its normal
+`system_records` (or `tool_role_messages` / `unclassified_role_messages` / `sidechain_messages`)
+omission from the withheld set, so requesting a summary never understates `conversion.losses[]`
+(`TestSummaryKeepsTheSystemRecordOmissionInTheConversionLosses`,
+`TestSummaryWithheldRecordsAreCountedLikeTheUnflaggedRunOnEverySeamRoute`). A split call/result pair is
+pulled into the retained tail when no strict arm is requested:
 
 ```text
 $ ccc continue ... --summary evidence --summary-mode replace --summary-keep-recent 5 --json
@@ -246,26 +256,29 @@ PASS: the converted source copy is unchanged — sha256 04aef7141f65cfc7…
 The prepend arm (`--summary evidence --summary-mode prepend`) passed 47 checks, 0 failed, and the
 explicit `--summary-file` arm passed 30 checks, 0 failed. The script's own report reading and file-style
 reading are covered in the gate by `scripts/tests/test_codex_selected_native_check.py`
-(`selftest`), which is why D5 has no Go citation row.
+(`selftest`), which is why D5 has no Go citation row. A region list member with a trailing hyphen
+(`1-`) is an open run the summary core never writes; `region_count` answers it as unreadable instead of
+counting one ordinal, so a malformed report fails the region/totals reconciliation for its own reason
+(`RegionCount` in that selftest module).
 
 ## 6. Verification transcript
 
 ```text
 $ (cd ccc && env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...)
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	90.075s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	50.725s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	103.401s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	52.382s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.754s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.667s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.720s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.574s
 
 $ env -u GOROOT python scripts/gate.py
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
-The gate's required steps were `parity PASS`, `oraclelock PASS`, `citations PASS` (341 rows across 17
-manifests, 45 of them this goal's) and `selftest PASS` (628 tests); `gofmt` (3694 files), `build`, `vet`,
+The gate's required steps were `parity PASS`, `oraclelock PASS`, `citations PASS` (344 rows across 17
+manifests, 48 of them this goal's) and `selftest PASS` (632 tests); `gofmt` (3695 files), `build`, `vet`,
 `test` and `secrets` passed, and `portability` was disclosed as its own optional step (the host cache is
 not a clean checkout of the pin). `git ls-files --eol` reports no `i/crlf` entry.

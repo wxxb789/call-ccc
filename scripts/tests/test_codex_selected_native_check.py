@@ -108,6 +108,20 @@ class LastMeaningfulLine(unittest.TestCase):
         self.assertEqual(NATIVE_CHECK.last_meaningful_line(""), "")
 
 
+class RegionCount(unittest.TestCase):
+    def test_closed_runs_and_lone_values_are_counted(self) -> None:
+        self.assertEqual(NATIVE_CHECK.region_count(["0-2", "5"]), 4)
+
+    def test_a_lone_trailing_hyphen_is_not_a_closed_run(self) -> None:
+        self.assertIsNone(NATIVE_CHECK.region_count(["1-"]))
+
+    def test_a_reversed_run_is_refused(self) -> None:
+        self.assertIsNone(NATIVE_CHECK.region_count(["3-1"]))
+
+    def test_a_non_list_is_unreadable(self) -> None:
+        self.assertIsNone(NATIVE_CHECK.region_count("0-2"))
+
+
 def compaction_document() -> dict:
     """One compacted conversion report in the shape goal 0010's CLI writes."""
     spans = [

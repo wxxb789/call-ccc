@@ -331,6 +331,30 @@ func (b *piSessionBuilder) newEntryID() string {
 	return strings.ReplaceAll(generated.String(), "-", "")[:8]
 }
 
+// countWithheldRecords states the omission writeMessage would have counted for a bookkeeping record the
+// summary's delivery rule kept out of the writer's stream: the record's own text has no record in this
+// target, and the conversion's loss report names it exactly as the unflagged run names the same record.
+func (b *piSessionBuilder) countWithheldRecords(messages []Message) {
+	for _, message := range messages {
+		if message.IsSidechain {
+			b.lossSidechain++
+			continue
+		}
+		if message.IsSystem {
+			b.lossSystemRecords++
+			continue
+		}
+		switch role := parser.RoleType(message.Role); {
+		case role == parser.RoleTool:
+			b.lossToolRoles++
+		case role == parser.RoleSystem:
+			b.lossSystemRecords++
+		case role != parser.RoleUser && role != parser.RoleAssistant:
+			b.lossUnclassified++
+		}
+	}
+}
+
 func (b *piSessionBuilder) writeMessage(message Message, plan *selectionRecordPlan) {
 	// Register before any early return so descendants of omitted records re-chain to the nearest
 	// written ancestor rather than breaking the tree.

@@ -126,8 +126,8 @@ def region_count(regions: object) -> int | None:
         return None
     total = 0
     for region in regions:
-        first, _, last = str(region).strip().partition("-")
-        if not first.isdigit() or (last and not last.isdigit()):
+        first, separator, last = str(region).strip().partition("-")
+        if not first.isdigit() or (separator and not last.isdigit()):
             return None
         if last:
             low, high = int(first), int(last)

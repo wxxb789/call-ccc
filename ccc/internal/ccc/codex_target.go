@@ -267,6 +267,26 @@ func (b *codexRolloutBuilder) writeConversation(conv Conversation) {
 	}
 }
 
+// countWithheldRecords states the omission writeMessage would have counted for a bookkeeping record the
+// summary's delivery rule kept out of the writer's stream: the record's own text has no record in this
+// target, and the conversion's loss report names it exactly as the unflagged run names the same record.
+func (b *codexRolloutBuilder) countWithheldRecords(messages []Message) {
+	for _, message := range messages {
+		if message.IsSidechain {
+			b.lossSidechain++
+			continue
+		}
+		switch role := parser.RoleType(message.Role); {
+		case message.IsSystem, role == parser.RoleSystem:
+			b.lossSystemRecords++
+		case role == parser.RoleTool:
+			b.lossToolRoleMessages++
+		case role != parser.RoleUser && role != parser.RoleAssistant:
+			b.lossUnclassifiedRoles++
+		}
+	}
+}
+
 func (b *codexRolloutBuilder) writeMessage(message Message, plan *selectionRecordPlan) {
 	if message.IsSidechain {
 		// Exclude sidechains before IsCompactBoundary: a subagent's compact marker must not

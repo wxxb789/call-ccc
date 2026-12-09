@@ -1,6 +1,7 @@
 package ccc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -448,6 +449,174 @@ func TestSummaryOmitsARecordTheTargetCannotCarry(t *testing.T) {
 	}
 }
 
+// TestSummaryKeepsThePairingTheReadCouldNotCloseUnpaired is the binding invariant on the reduced stream:
+// two recorded calls share one tool-use id, so the read establishes no link for the result that names it,
+// and replacing one call with the summary must not let the surviving call become that result's pair. The
+// writer's own loss row names the result it cannot pair rather than publishing an invented link.
+func TestSummaryKeepsThePairingTheReadCouldNotCloseUnpaired(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ambiguous-tool-id.jsonl")
+	if err := os.WriteFile(path, []byte("probe\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "read both files", DialogueProjected: true},
+		Message{Ordinal: 1, Role: "assistant", ToolCalls: []ToolCall{{
+			ToolUseID: "call-duplicated", Name: "Read",
+			InputJSON: `{"file_path":"/work/project/a.go"}`}}},
+		Message{Ordinal: 2, Role: "assistant", ToolCalls: []ToolCall{{
+			ToolUseID: "call-duplicated", Name: "Read",
+			InputJSON: `{"file_path":"/work/project/b.go"}`}}},
+		Message{Ordinal: 3, Role: "user", Dialogue: "both reads finished", DialogueProjected: true,
+			ToolResults: []ToolResult{{ToolUseID: "call-duplicated", Status: "completed",
+				ContentRaw: "package a\n"}}},
+	)
+	read.Source.SourcePath = path
+	style, replaceMode, keepRecent2 := SummaryStyleBrief, SummaryModeReplace, 2
+	binding := keepAll(read)
+	results := 0
+	for _, handle := range binding.recordHandles() {
+		bound, held := binding.record(handle)
+		if !held {
+			t.Fatalf("the read's own binding did not answer a record it minted")
+		}
+		for _, result := range bound.results {
+			facts, held := binding.result(result)
+			if !held {
+				t.Fatalf("the read's own binding did not answer a result it minted")
+			}
+			if facts.Linked {
+				t.Fatalf("the read linked a result two calls share the id of, so the case proves nothing")
+			}
+			results++
+		}
+	}
+	if results != 1 {
+		t.Fatalf("the read surfaced %d result(s), want the ambiguous one", results)
+	}
+	options := summaryOptions(SummaryStyleBrief)
+	options.SummaryMode = &replaceMode
+	options.SummaryKeepRecent = &keepRecent2
+	run, err := runSummary(read, read, nil, "", options)
+	if err != nil {
+		t.Fatalf("summarizing: %v", err)
+	}
+	if len(run.selection.units) != 0 {
+		t.Errorf("the summary's selection closed %d unit(s) over a read that established none",
+			len(run.selection.units))
+	}
+	if run.selection.unpaired != 1 {
+		t.Errorf("the selection names %d unpaired result(s), want the ambiguous one",
+			run.selection.unpaired)
+	}
+	for _, handle := range run.selection.binding.recordHandles() {
+		bound, held := run.selection.binding.record(handle)
+		if !held {
+			t.Fatalf("the summary's own binding did not answer a record it minted")
+		}
+		for _, result := range bound.results {
+			facts, held := run.selection.binding.result(result)
+			if !held {
+				t.Fatalf("the summary's own binding did not answer a result it minted")
+			}
+			if facts.Linked {
+				t.Errorf("the result at ordinal %d answers a call the read never established it for",
+					bound.message.Ordinal)
+			}
+		}
+	}
+	rollout, err := ConvertSelectedToCodexRollout(*run.selection, testOptions())
+	if err != nil {
+		t.Fatalf("lowering the summary's selection: %v", err)
+	}
+	if bytes.Contains(rollout.Data, []byte("function_call_output")) {
+		t.Errorf("the rollout answers the ambiguous result with a call the read never paired it to:\n%s",
+			rollout.Data)
+	}
+	if bytes.Contains(rollout.Data, []byte("package a")) {
+		t.Errorf("the rollout writes the ambiguous result's output:\n%s", rollout.Data)
+	}
+	if loss := lossCount(t, rollout.Losses, "unpaired_tool_results"); loss.Count != 1 {
+		t.Errorf("unpaired_tool_results = %+v, want the result the target cannot pair counted", loss)
+	}
+
+	// The whole conversion, not only its writer: the installed session verifies against the plan the
+	// selection built from the source's own facts.
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "source-session"}, Target: TargetCodex,
+		Config: fixtureConfig(t), Reader: &summaryFakeReader{conversation: read},
+		TargetHome: t.TempDir(), TargetBinary: missingTargetBinary, Verify: VerifyNone,
+		Summary: &style, SummaryMode: &replaceMode, SummaryKeepRecent: &keepRecent2,
+	})
+	if err != nil {
+		t.Fatalf("continuing with a summary over an ambiguous pairing: %v", err)
+	}
+	if result.Verification.Structure.State != VerificationStateVerified {
+		t.Errorf("structure = %+v", result.Verification.Structure)
+	}
+	installed, err := os.ReadFile(result.TargetSession.Path)
+	if err != nil {
+		t.Fatalf("reading the installed session: %v", err)
+	}
+	if bytes.Contains(installed, []byte("function_call_output")) {
+		t.Errorf("the installed session answers the ambiguous result with a call the read never "+
+			"paired it to:\n%s", installed)
+	}
+	if loss := lossCount(t, result.Conversion.Losses, "unpaired_tool_results"); loss.Count != 1 {
+		t.Errorf("conversion unpaired_tool_results = %+v", loss)
+	}
+}
+
+// TestSummaryKeepsTheSystemRecordOmissionInTheConversionLosses pins the fidelity audit on the records the
+// summary's delivery rule filters: no writer lowers their text, and their normal system_records omission
+// must still travel in conversion.losses[] rather than disappearing because a summary was requested.
+func TestSummaryKeepsTheSystemRecordOmissionInTheConversionLosses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "withheld-system-record.jsonl")
+	if err := os.WriteFile(path, []byte("probe\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const bookkeeping = "provider bookkeeping text no target record holds"
+	read := Conversation{
+		Source: SourceIdentity{Provider: "claude", SessionID: "withheld-system", Cwd: "/work/example",
+			SourcePath: path},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Content: "hello"},
+			{Ordinal: 1, Role: "system", Content: bookkeeping},
+			{Ordinal: 2, Role: "assistant", Content: "hi"},
+		},
+	}
+	style := SummaryStyleBrief
+	result, err := Continue(context.Background(), ContinueOptions{
+		Ref: Ref{Provider: "claude", ID: "withheld-system"}, Target: TargetCodex,
+		Config: fixtureConfig(t), Reader: &summaryFakeReader{conversation: read},
+		TargetHome: t.TempDir(), TargetBinary: missingTargetBinary, Verify: VerifyNone,
+		Summary: &style,
+	})
+	if err != nil {
+		t.Fatalf("converting a session that holds a bookkeeping record: %v", err)
+	}
+	if loss := lossCount(t, result.Conversion.Losses, "system_records"); loss.Count != 1 ||
+		loss.Disposition != DispositionOmitted {
+		t.Errorf("system_records = %+v, want the record the delivery rule withheld counted", loss)
+	}
+	data, err := os.ReadFile(result.TargetSession.Path)
+	if err != nil {
+		t.Fatalf("reading the installed session: %v", err)
+	}
+	if bytes.Contains(data, []byte(bookkeeping)) {
+		t.Errorf("the installed session holds the bookkeeping record's text:\n%s", data)
+	}
+	marked := ""
+	for _, row := range result.Conversion.Dispositions {
+		if row.Position == 1 {
+			marked = row.Summary
+		}
+	}
+	if marked != SummaryDispositionOmitted {
+		t.Errorf("the bookkeeping record is marked %q, want %q", marked, SummaryDispositionOmitted)
+	}
+}
+
 func TestSummarizeSourceSelectsAClosedSubset(t *testing.T) {
 	read := summaryTestConversation()
 	reader := &summaryFakeReader{conversation: read}
@@ -757,7 +926,8 @@ func TestSummaryLeavesOutBookkeepingRowsWithNoEvidence(t *testing.T) {
 		Message{Ordinal: 3, Role: "assistant", Dialogue: "hi", DialogueProjected: true, SourceUUID: "a3"},
 	)
 	binding := keepAll(read)
-	positions, err := summaryDeliverablePositions(binding, binding.recordHandles(), allPositions(binding))
+	positions, withheld, err := summaryDeliverablePositions(
+		binding, binding.recordHandles(), allPositions(binding))
 	if err != nil {
 		t.Fatalf("planning the delivery: %v", err)
 	}
@@ -770,6 +940,10 @@ func TestSummaryLeavesOutBookkeepingRowsWithNoEvidence(t *testing.T) {
 			t.Errorf("delivered positions = %v, want %v", positions, want)
 			break
 		}
+	}
+	if len(withheld) != 1 || withheld[0].SourceUUID != "s1" {
+		t.Errorf("withheld records = %+v, want the bookkeeping row whose text no target holds",
+			withheld)
 	}
 }
 

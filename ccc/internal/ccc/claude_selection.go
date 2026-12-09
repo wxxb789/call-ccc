@@ -56,6 +56,8 @@ func ConvertSelectedToClaudeTranscript(
 func (b *claudeTranscriptBuilder) writeClosedSelection(
 	selection closedSelection,
 ) ([]SelectionDisposition, error) {
+	b.countWithheldRecords(selection.withheld)
+	b.lossUnpairedResults += selection.unpaired
 	delivered := make(map[recordHandle]closedRecord, len(selection.records))
 	for _, record := range selection.records {
 		delivered[record.id] = record

@@ -228,6 +228,33 @@ func (b *claudeTranscriptBuilder) writeConversation(conv Conversation) {
 	}
 }
 
+// countWithheldRecords states the omission writeMessage would have counted for a bookkeeping record the
+// summary's delivery rule kept out of the writer's stream: the record's own text has no record in this
+// target, and the conversion's loss report names it exactly as the unflagged run names the same record.
+func (b *claudeTranscriptBuilder) countWithheldRecords(messages []Message) {
+	for _, message := range messages {
+		if message.IsSidechain {
+			b.lossSidechain++
+			continue
+		}
+		if message.IsSystem {
+			b.lossSystemRecords++
+			continue
+		}
+		if strings.TrimSpace(message.Model) != "" {
+			b.lossModels++
+		}
+		switch role := parser.RoleType(message.Role); {
+		case role == parser.RoleTool:
+			b.lossToolRoleMessages++
+		case role == parser.RoleSystem:
+			b.lossSystemRecords++
+		case role != parser.RoleUser && role != parser.RoleAssistant:
+			b.lossUnclassifiedRoles++
+		}
+	}
+}
+
 func (b *claudeTranscriptBuilder) writeMessage(message Message, plan *selectionRecordPlan) {
 	b.tree.startRecord(message.SourceUUID, message.SourceParentUUID)
 	defer b.tree.endRecord()

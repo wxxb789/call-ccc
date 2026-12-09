@@ -326,6 +326,30 @@ func (c *openCodeConverter) writeConversation(inactive []bool) error {
 	return nil
 }
 
+// countWithheldRecords states the omission writeMessage would have counted for a bookkeeping record the
+// summary's delivery rule kept out of the writer's stream: the record's own text has no record in this
+// target, and the conversion's loss report names it exactly as the unflagged run names the same record.
+func (c *openCodeConverter) countWithheldRecords(messages []Message) {
+	for _, message := range messages {
+		if message.IsSidechain {
+			c.lossSidechain++
+			continue
+		}
+		if message.IsSystem {
+			c.lossSystemRecords++
+			continue
+		}
+		switch role := parser.RoleType(message.Role); {
+		case role == parser.RoleTool:
+			c.lossToolRoles++
+		case role == parser.RoleSystem:
+			c.lossSystemRecords++
+		case role != parser.RoleUser && role != parser.RoleAssistant:
+			c.lossUnclassified++
+		}
+	}
+}
+
 func (c *openCodeConverter) writeMessage(message Message, calls []*openCodeCall) error {
 	if message.IsSidechain {
 		c.lossSidechain++
