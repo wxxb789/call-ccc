@@ -294,7 +294,6 @@ type compactionPlan struct {
 	carried       []int
 	protected     map[int]compactionProtection
 	eligible      map[int]bool
-	ordinals      []int
 	notApplicable []int
 }
 
@@ -333,7 +332,6 @@ func newCompactionPlan(
 		carried:   positions,
 		protected: make(map[int]compactionProtection, len(positions)),
 		eligible:  make(map[int]bool, len(positions)),
-		ordinals:  ordinals,
 	}
 	tail := make(map[int]bool, settings.protectRecent)
 	if settings.protectRecent > 0 {

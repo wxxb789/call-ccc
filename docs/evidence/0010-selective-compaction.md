@@ -242,21 +242,50 @@ prompt are read from `thread/read`, not from the file alone.
 
 ~~~text
 $ cd ccc && env -u GOROOT CGO_ENABLED=1 go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	123.198s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	67.470s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	136.456s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	77.289s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.281s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.925s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.945s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	2.107s
 ~~~
 
-The gate transcript is recorded below after the first run over this tree. `scripts/oracle-lock.py` and
-its manifest are untouched by this increment: the frozen 0009a oracle's digests are unchanged, and the
-`oraclelock` step is among the gate's required steps.
+The gate over this tree (its one optional network step disclosed, not passed):
 
-GATE_TRANSCRIPT_PLACEHOLDER
+~~~text
+$ env -u GOROOT python scripts/gate.py
+gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0010
+gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
+  PASS     gofmt       3683 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        4 package(s) ok (in ccc)
+  SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin…[this record's elision]
+  PASS     selftest    Ran 611 tests in 125.667s (rc=0)
+  PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5898 …[this record's elision]
+  PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
+  PASS     citations   docs/evidence/0002-citations.tsv: 36 row(s) verified | … | docs/evidence/0010-citations.tsv: 27 row(s) verified | …[this record's elision]
+  PASS     secrets     no leaks found in 326 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+GATE: PASS (partial: portability did not run — see reasons above)
+~~~
+
+All four required steps (`parity`, `oraclelock`, `citations`, `selftest`) are `PASS`, and the 0010
+manifest's 27 rows are the 27 tests this record cites. `portability` is the gate's one optional,
+networked step; it refused to delete a cached checkout it did not create (that cache is at
+`f5020ef6…`, not the pin), so the verdict names it rather than passing or failing it. `gofmt` covers
+the whole tracked tree (3 683 files), `test` runs the four packages the knob covers, and `secrets`
+scans this repository's own 326 files. `scripts/oracle-lock.py` and its manifest are untouched by
+this increment: the frozen 0009a oracle's digests are unchanged, and `oraclelock` is a required step.
+
+A fresh `portability` attempt with an empty cache (`CCC_UPSTREAM_CACHE=Q:/.scratch/call-ccc/upstream-cache
+python3 scripts/portability.py`) answered `INCOMPLETE` (exit `2`) before any build: the pin's corpus holds
+one directory name longer than this host's fresh-clone limit
+(`internal/parser/testdata/data-version-corpus/cowork/ws/local_50000000-…/…/subagents`: `Filename too
+long`), so no clean checkout of the pin can be materialised here. That is the Windows platform boundary
+`docs/harness.md` already declares for the optional step, and the gate names it rather than passing it;
+the required steps above do not depend on it.
 
 ## 8. Disclosures and defaults taken
 

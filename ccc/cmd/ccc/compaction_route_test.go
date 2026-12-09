@@ -95,12 +95,15 @@ func TestTheSeamPairsRefuseABadCompactionRequestBeforeTheSourceIsOpened(t *testi
 		args []string
 		want []string
 	}{
+		{name: "empty-policy", args: []string{"--compact", ""}, want: []string{"--compact", "light", "dense"}},
 		{name: "unknown-policy", args: []string{"--compact", "Deep"}, want: []string{"--compact", "light", "dense"}},
 		{name: "empty-regions", args: []string{"--compact", "light", "--compact-regions", ""}, want: []string{"--compact-regions", "empty specification"}},
 		{name: "malformed-regions", args: []string{"--compact", "light", "--compact-regions", "3-1"}, want: []string{"backwards"}},
 		{name: "overlap", args: []string{"--compact", "light", "--compact-regions", "0-2", "--protect", "2-4"}, want: []string{"common ordinal"}},
 		{name: "negative-recent", args: []string{"--compact", "light", "--protect-recent", "-1"}, want: []string{"--protect-recent"}},
 		{name: "small-max-bytes", args: []string{"--compact", "dense", "--compact-max-bytes", "10"}, want: []string{"--compact-max-bytes", "64"}},
+		{name: "non-integer-recent", args: []string{"--compact", "light", "--protect-recent", "two"}, want: []string{"invalid value"}},
+		{name: "non-integer-max-bytes", args: []string{"--compact", "dense", "--compact-max-bytes", "ten"}, want: []string{"invalid value"}},
 	}
 	for _, arm := range arms {
 		for _, pair := range selectionPairCases() {
