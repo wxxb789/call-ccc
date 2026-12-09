@@ -410,7 +410,8 @@ func splitFlags(args []string) (optionArgs, operands []string, err error) {
 // misspelled option is refused by the flag set instead of swallowing the reference.
 func takesValue(name string) bool {
 	switch name {
-	case "data-dir", "to", "select", "compact", "compact-regions", "protect", "protect-recent",
+	case "data-dir", "to", "select", "redact", "redact-pattern", "redact-regions", "redact-preserve",
+		"compact", "compact-regions", "protect", "protect-recent",
 		"compact-max-bytes", "target-home", "target-binary", "verify", "resume-prompt",
 		"summary", "summary-file", "summary-mode", "summary-regions", "summary-keep-recent",
 		"summary-max-bytes", "style", "format", "output":
@@ -442,6 +443,8 @@ func parseRef(operand string) (ccc.Ref, error) {
 // operand.
 const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode|dsh [--json] [--dry-run]\n" +
 	"                         [--select SPEC] [--strict-selection]\n" +
+	"                         [--redact CATEGORIES] [--redact-pattern REGEX]...\n" +
+	"                         [--redact-regions SPEC] [--redact-preserve SPEC]\n" +
 	"                         [--compact light|dense] [--compact-regions SPEC] [--protect SPEC]\n" +
 	"                         [--protect-recent N] [--compact-max-bytes N]\n" +
 	"                         [--summary brief|evidence|decisions | --summary-file PATH]\n" +
@@ -460,7 +463,21 @@ const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to 
 	"                         --compact-max-bytes are performed on the same five pairs and are refused\n" +
 	"                         by name on every other pair;\n" +
 	"                         the summary flags are performed on the same five pairs and are refused\n" +
-	"                         by name on every other pair)\n"
+	"                         by name on every other pair;\n" +
+	"                         --redact, --redact-pattern, --redact-regions and --redact-preserve are\n" +
+	"                         performed on the same five pairs and are refused by name on every other\n" +
+	"                         pair; the categories are secrets, pii and all, case-sensitive)\n"
+
+// stringList is a repeatable string flag: --redact-pattern is supplied once per expression, and an
+// empty spelling is kept so the core answers it as the flag's presence rather than as its absence.
+type stringList []string
+
+func (values *stringList) String() string { return strings.Join(*values, ",") }
+
+func (values *stringList) Set(value string) error {
+	*values = append(*values, value)
+	return nil
+}
 
 func runContinue(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("continue", flag.ContinueOnError)
@@ -469,6 +486,11 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	target := flags.String("to", "", "target harness to write (codex, claude, pi, omp, opencode, dsh)")
 	selectFlag := flags.String("select", "", "ordinal regions a selection will name (claude → codex/pi/omp/opencode, codex → claude)")
 	strictSelection := flags.Bool("strict-selection", false, "the strict arm of a selection")
+	redactFlag := flags.String("redact", "", "redact built-in categories: secrets, pii or all")
+	var redactPatterns stringList
+	flags.Var(&redactPatterns, "redact-pattern", "RE2 pattern to redact (repeatable, at most 16)")
+	redactRegions := flags.String("redact-regions", "", "ordinal regions eligible for redaction")
+	redactPreserve := flags.String("redact-preserve", "", "ordinal regions preserved verbatim by redaction")
 	compactFlag := flags.String("compact", "", "compact eligible records deterministically: light or dense")
 	compactRegions := flags.String("compact-regions", "", "ordinal regions eligible for compaction")
 	protect := flags.String("protect", "", "ordinal regions preserved verbatim")
@@ -496,6 +518,8 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	// The flags' presence is tracked separately from their values, so an empty or false spelling is
 	// answered as the flag's presence rather than read as its absence.
 	selectionSupplied, strictSupplied := false, false
+	redactSupplied, redactPatternsSupplied, redactRegionsSupplied, redactPreserveSupplied :=
+		false, false, false, false
 	compactSupplied, compactRegionsSupplied, protectSupplied := false, false, false
 	protectRecentSupplied, compactMaxBytesSupplied := false, false
 	summarySupplied, summaryFileSupplied, summaryModeSupplied := false, false, false
@@ -506,6 +530,14 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			selectionSupplied = true
 		case "strict-selection":
 			strictSupplied = true
+		case "redact":
+			redactSupplied = true
+		case "redact-pattern":
+			redactPatternsSupplied = true
+		case "redact-regions":
+			redactRegionsSupplied = true
+		case "redact-preserve":
+			redactPreserveSupplied = true
 		case "compact":
 			compactSupplied = true
 		case "compact-regions":
@@ -562,6 +594,18 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	if strictSupplied {
 		options.StrictSelection = strictSelection
 	}
+	if redactSupplied {
+		options.Redact = redactFlag
+	}
+	if redactPatternsSupplied {
+		options.RedactPatterns = redactPatterns
+	}
+	if redactRegionsSupplied {
+		options.RedactRegions = redactRegions
+	}
+	if redactPreserveSupplied {
+		options.RedactPreserve = redactPreserve
+	}
 	if compactSupplied {
 		options.Compact = compactFlag
 	}
@@ -602,6 +646,13 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	if err := ccc.CheckSelectionRequest(options); err != nil {
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
 		if ccc.IsSelectionRefusal(err) {
+			return exitUsage
+		}
+		return exitFailure
+	}
+	if err := ccc.CheckRedactionRequest(options); err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		if ccc.IsRedactionRefusal(err) {
 			return exitUsage
 		}
 		return exitFailure
@@ -661,7 +712,8 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
-		if ccc.IsSelectionRefusal(err) || ccc.IsCompactionRefusal(err) || ccc.IsSummaryRefusal(err) {
+		if ccc.IsSelectionRefusal(err) || ccc.IsRedactionRefusal(err) ||
+			ccc.IsCompactionRefusal(err) || ccc.IsSummaryRefusal(err) {
 			return exitUsage
 		}
 		return exitFailure

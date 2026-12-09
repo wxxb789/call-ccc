@@ -1,0 +1,483 @@
+package ccc
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func testRedactionOptions(categories string, patterns ...string) ContinueOptions {
+	options := ContinueOptions{}
+	if categories != "" {
+		options.Redact = new(categories)
+	}
+	if len(patterns) > 0 {
+		options.RedactPatterns = patterns
+	}
+	return options
+}
+
+func mustRedactionMatcher(t *testing.T, options ContinueOptions) *redactionMatcher {
+	t.Helper()
+	settings, err := newRedactionSettings(options)
+	if err != nil {
+		t.Fatalf("building the redaction settings: %v", err)
+	}
+	return newRedactionMatcher(settings)
+}
+
+func mustRedactText(t *testing.T, matcher *redactionMatcher, text string) (string, []redactionSpanFact) {
+	t.Helper()
+	next, facts := matcher.redactText(text)
+	return next, facts
+}
+
+var redactionMarkerShape = regexp.MustCompile(`\[ccc:redacted category=(secrets|pii|custom) sha256=([0-9a-f]{8})\]`)
+
+func TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives(t *testing.T) {
+	githubToken := "gh" + "p_" + strings.Repeat("a", 40)
+	apiKey := "s" + "k-" + strings.Repeat("b", 24)
+	awsKey := "AK" + "IA" + strings.Repeat("C", 16)
+	pem := "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEfixture\n-----END RSA PRIVATE KEY-----"
+	cases := []struct {
+		name     string
+		options  ContinueOptions
+		text     string
+		redacted bool
+		rule     string
+	}{
+		{"github", testRedactionOptions(RedactionCategorySecrets), "token " + githubToken + " end", true, "secrets:github_token"},
+		{"github-pat", testRedactionOptions(RedactionCategorySecrets), "github_pat_" + strings.Repeat("d", 30), true, "secrets:github_pat"},
+		{"api-key", testRedactionOptions(RedactionCategorySecrets), "key " + apiKey + " end", true, "secrets:api_key"},
+		{"stripe", testRedactionOptions(RedactionCategorySecrets), "s" + "k_live_" + strings.Repeat("e", 20), true, "secrets:stripe_key"},
+		{"aws", testRedactionOptions(RedactionCategorySecrets), "id " + awsKey + " end", true, "secrets:aws_access_key"},
+		{"slack", testRedactionOptions(RedactionCategorySecrets), "xoxb-" + strings.Repeat("1", 12), true, "secrets:slack_token"},
+		{"google", testRedactionOptions(RedactionCategorySecrets), "AI" + "za" + strings.Repeat("f", 35), true, "secrets:google_api_key"},
+		{"bearer-header", testRedactionOptions(RedactionCategorySecrets),
+			"Authorization: Bearer abcdefgh12345678", true, "secrets:bearer_token"},
+		{"bearer-prefix-kept", testRedactionOptions(RedactionCategorySecrets),
+			"Authorization: Bearer abcdefgh12345678 okay", true, "secrets:bearer_token"},
+		{"basic", testRedactionOptions(RedactionCategorySecrets),
+			"Authorization: Basic " + strings.Repeat("Q", 20), true, "secrets:basic_auth"},
+		{"jwt", testRedactionOptions(RedactionCategorySecrets),
+			"eyJhbGciOiJ" + ".eyJzdWIiOiJ" + ".c2lnbmF0dXJl", true, "secrets:jwt"},
+		{"url-userinfo", testRedactionOptions(RedactionCategorySecrets),
+			"https://svc:hunter2hunter2@example.invalid/v1", true, "secrets:url_userinfo"},
+		{"assignment", testRedactionOptions(RedactionCategorySecrets),
+			`api_key = "abcabcabcabcabcabc"`, true, "secrets:assignment"},
+		{"pem", testRedactionOptions(RedactionCategorySecrets), "before\n" + pem + "\nafter", true, "secrets:pem_private_key"},
+		{"email", testRedactionOptions(RedactionCategoryPII), "mail redaction.fixture@example.invalid now", true, "pii:email"},
+		{"ssn", testRedactionOptions(RedactionCategoryPII), "ssn 123-45-6789 now", true, "pii:ssn"},
+		{"phone", testRedactionOptions(RedactionCategoryPII), "call 202-555-0147 now", true, "pii:phone"},
+		{"phone-intl", testRedactionOptions(RedactionCategoryPII), "call +44 20 7946 0958 now", true, "pii:phone_intl"},
+		{"card", testRedactionOptions(RedactionCategoryPII), "card 4111 1111 1111 1111 now", true, "pii:payment_card"},
+
+		{"uuid-sha", testRedactionOptions(RedactionCategorySecrets + "," + RedactionCategoryPII),
+			"9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10", false, ""},
+		{"timestamp", testRedactionOptions(RedactionCategorySecrets + "," + RedactionCategoryPII),
+			"2026-12-10T09:15:00Z", false, ""},
+		{"localhost-port", testRedactionOptions(RedactionCategorySecrets + "," + RedactionCategoryPII),
+			"http://localhost:8080/health", false, ""},
+		{"non-luhn-card", testRedactionOptions(RedactionCategoryPII), "card 4111 1111 1111 1112", false, ""},
+		{"bare-sixteen-digits", testRedactionOptions(RedactionCategoryPII), "id 1234567890123456", false, ""},
+		{"short-assignment", testRedactionOptions(RedactionCategorySecrets), `api_key = "short"`, false, ""},
+		{"placeholder-assignment", testRedactionOptions(RedactionCategorySecrets), `api_key = "<redacted>"`, false, ""},
+		{"placeholder-password", testRedactionOptions(RedactionCategorySecrets), `password = "password"`, false, ""},
+		{"basic-prose", testRedactionOptions(RedactionCategorySecrets), "Basic authentication guide", false, ""},
+		{"address-without-tld", testRedactionOptions(RedactionCategoryPII), "octocat@github", false, ""},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			matcher := mustRedactionMatcher(t, test.options)
+			next, facts := mustRedactText(t, matcher, test.text)
+			if !test.redacted {
+				if next != test.text || len(facts) != 0 {
+					t.Fatalf("%q was redacted to %q (%d fact(s)), want no match", test.text, next, len(facts))
+				}
+				return
+			}
+			if len(facts) == 0 {
+				t.Fatalf("%q answered no redaction", test.text)
+			}
+			if facts[0].ruleID != test.rule {
+				t.Errorf("rule = %q, want %q", facts[0].ruleID, test.rule)
+			}
+			if strings.Contains(next, test.text) {
+				t.Errorf("the redacted text still holds the source's bytes: %q", next)
+			}
+			for _, fact := range facts {
+				if !redactionMarkerShape.MatchString(fact.marker) {
+					t.Errorf("marker %q does not have the contract's shape", fact.marker)
+				}
+			}
+		})
+	}
+}
+
+func TestRedactionMarkersKeepThePrefixAndHashTheMatchedBytes(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
+	text := "Authorization: Bearer abcdefgh12345678 done"
+	next, facts := mustRedactText(t, matcher, text)
+	if !strings.HasPrefix(next, "Authorization: Bearer [ccc:redacted ") {
+		t.Errorf("redaction moved the header's legible prefix: %q", next)
+	}
+	if strings.Contains(next, "abcdefgh12345678") {
+		t.Error("the bearer credential survived")
+	}
+	sum := sha256.Sum256([]byte("abcdefgh12345678"))
+	if want := hex.EncodeToString(sum[:])[:8]; facts[0].sha256[:8] != want ||
+		!strings.Contains(facts[0].marker, "sha256="+want+"]") {
+		t.Errorf("fact = %+v, want the matched bytes' digest %s", facts[0], want)
+	}
+	if facts[0].originalBytes != len("abcdefgh12345678") {
+		t.Errorf("original_bytes = %d", facts[0].originalBytes)
+	}
+}
+
+func TestRedactionResolutionIsLeftmostLongestAndNeverDoubleRedacts(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions("", "a{3}", "a{5}"))
+	next, facts := mustRedactText(t, matcher, "xaaaaay")
+	if len(facts) != 1 || facts[0].ruleID != "custom:2" {
+		t.Fatalf("facts = %+v, want the longer overlapping custom rule", facts)
+	}
+	if want := "[ccc:redacted category=custom sha256=" + redactionShortDigest("aaaaa") + "]"; next != "x"+want+"y" {
+		t.Errorf("next = %q, want the marker of the five-byte span", next)
+	}
+	existing := "[ccc:redacted category=pii sha256=deadbeef] redaction.fixture@example.invalid"
+	mixed := mustRedactionMatcher(t, testRedactionOptions(RedactionCategoryPII))
+	mixedNext, mixedFacts := mustRedactText(t, mixed, existing)
+	if len(mixedFacts) != 1 || !strings.HasPrefix(mixedNext, "[ccc:redacted category=pii sha256=deadbeef] ") {
+		t.Errorf("next = %q, facts = %+v, want the existing marker untouched and one email redacted",
+			mixedNext, mixedFacts)
+	}
+	if strings.Contains(mixedNext, "redaction.fixture@example.invalid") {
+		t.Error("the email in the surrounding prose survived")
+	}
+}
+
+func redactionShortDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])[:8]
+}
+
+func TestRedactionIsDeterministicAcrossMatchersAndRuns(t *testing.T) {
+	options := testRedactionOptions(RedactionCategorySecrets+","+RedactionCategoryPII, "CCC-CUSTOM-[0-9a-f]{6}")
+	first := mustRedactionMatcher(t, options)
+	second := mustRedactionMatcher(t, options)
+	text := "mail redaction.fixture@example.invalid, key api_key = \"abcabcabcabcabcabc\", tag CCC-CUSTOM-7f3a9c"
+	firstText, firstFacts := mustRedactText(t, first, text)
+	secondText, secondFacts := mustRedactText(t, second, text)
+	if firstText != secondText {
+		t.Fatalf("two matchers answered different text:\n%s\n%s", firstText, secondText)
+	}
+	firstJSON, _ := json.Marshal(firstFacts)
+	secondJSON, _ := json.Marshal(secondFacts)
+	if string(firstJSON) != string(secondJSON) {
+		t.Errorf("two matchers answered different facts:\n%s\n%s", firstJSON, secondJSON)
+	}
+	again, againFacts := mustRedactText(t, first, text)
+	if again != firstText || len(againFacts) != len(firstFacts) {
+		t.Error("a repeated run over one matcher answered a different result")
+	}
+}
+
+func TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets+","+RedactionCategoryPII,
+		"CCC-CUSTOM-[0-9a-f]{6}"))
+	raw := `{"endpoint":"https:\/\/svc:hunter2hunter2@example.invalid\/v1",` +
+		`"note":"api\u005fkey = \"abcabcabcabcabcabc\"",` +
+		`"nested":["redaction.fixture@example.invalid","CCC-CUSTOM-7f3a9c"],"credentials":{"api_key":"abcabcabcabcabcabc"},"count":2}`
+	next, facts, changed := redactJSONText(raw, matcher)
+	if !changed || len(facts) == 0 {
+		t.Fatalf("the escaped payload answered changed=%v facts=%d", changed, len(facts))
+	}
+	if !json.Valid([]byte(next)) {
+		t.Fatalf("the redacted payload is not valid JSON: %s", next)
+	}
+	for _, needle := range []string{"hunter2hunter2", "abcabcabcabcabcabc", "redaction.fixture", "CCC-CUSTOM-7f3a9c"} {
+		if strings.Contains(next, needle) {
+			t.Errorf("the redacted payload still holds %q: %s", needle, next)
+		}
+	}
+	var decoded struct {
+		Endpoint    string            `json:"endpoint"`
+		Note        string            `json:"note"`
+		Nested      []string          `json:"nested"`
+		Credentials map[string]string `json:"credentials"`
+		Count       int               `json:"count"`
+	}
+	if err := json.Unmarshal([]byte(next), &decoded); err != nil {
+		t.Fatalf("decoding the redacted payload: %v", err)
+	}
+	if decoded.Count != 2 {
+		t.Errorf("redaction moved a number: %d", decoded.Count)
+	}
+	for _, value := range append([]string{decoded.Endpoint, decoded.Note, decoded.Credentials["api_key"]}, decoded.Nested...) {
+		if !strings.Contains(value, "[ccc:redacted ") {
+			t.Errorf("decoded value %q holds no marker", value)
+		}
+	}
+	if !strings.Contains(decoded.Endpoint, "https://") {
+		t.Errorf("redaction obscured the URL's own scheme: %q", decoded.Endpoint)
+	}
+}
+
+func TestRedactionJSONLeavesAPayloadWithoutMatchesByteIdentical(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
+	raw := `{"file_path":"/home/user/code/redaction/.env","limit":400}`
+	next, facts, changed := redactJSONText(raw, matcher)
+	if changed || next != raw || len(facts) != 0 {
+		t.Errorf("a payload without matches changed: %q -> %q", raw, next)
+	}
+	short := `{"password":"hunter2"}`
+	if next, facts, changed := redactJSONText(short, matcher); changed || next != short || len(facts) != 0 {
+		t.Errorf("a short assignment value was redacted: %q (%d fact(s))", next, len(facts))
+	}
+}
+
+func TestRedactionCustomPatternsAreStandaloneAndAuditedByIndex(t *testing.T) {
+	options := ContinueOptions{RedactPatterns: []string{`ONE-[0-9]{2}`, `TWO-[a-z]{3}`}}
+	settings, err := newRedactionSettings(options)
+	if err != nil {
+		t.Fatalf("building the settings: %v", err)
+	}
+	if len(settings.categories) != 0 || len(settings.patterns) != 2 {
+		t.Fatalf("settings = %+v, want two standalone custom patterns", settings)
+	}
+	matcher := newRedactionMatcher(settings)
+	next, facts := matcher.redactText("ONE-42 TWO-abc ONE-99")
+	if len(facts) != 3 {
+		t.Fatalf("facts = %+v, want three custom matches", facts)
+	}
+	want := []string{"custom:1", "custom:2", "custom:1"}
+	for index, fact := range facts {
+		if fact.ruleID != want[index] || fact.category != RedactionCategoryCustom {
+			t.Errorf("fact %d = %+v, want rule %s", index, fact, want[index])
+		}
+	}
+	if strings.Contains(next, "ONE-42") || strings.Contains(next, "TWO-abc") {
+		t.Errorf("a custom match survived: %q", next)
+	}
+	conversation := redactionTestConversation()
+	run := mustRedactionRun(t, conversation, options)
+	run.finalize(nil)
+	if run.report.CustomPatternCount != 2 ||
+		len(run.report.CustomPatternSHA256) != 2 ||
+		len(run.report.Categories) != 1 || run.report.Categories[0] != RedactionCategoryCustom {
+		t.Errorf("report = %+v, want two custom digests and the custom category", run.report)
+	}
+}
+
+func TestRedactionMultiByteContextSurvivesWithoutSplittingARune(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategoryPII))
+	text := "前🚀redaction.fixture@example.invalid🚀後"
+	next, facts := mustRedactText(t, matcher, text)
+	if len(facts) != 1 {
+		t.Fatalf("facts = %+v", facts)
+	}
+	if !utf8.ValidString(next) {
+		t.Fatalf("the redacted text is not valid UTF-8: %q", next)
+	}
+	if !strings.HasPrefix(next, "前🚀[ccc:redacted ") || !strings.HasSuffix(next, "]🚀後") {
+		t.Errorf("the multi-byte context moved: %q", next)
+	}
+}
+
+func redactionTestConversation() Conversation {
+	return Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "redaction-fixture"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", DialogueProjected: true,
+				Dialogue: "Check the redaction fixture: password = \"abcabcabcabcabcabc\" and the contact " +
+					"redaction.fixture@example.invalid; 重试预算 🚀 stays beside them."},
+			{Ordinal: 1, Role: "assistant", DialogueProjected: true,
+				Dialogue: "The fixture also records card 4111 1111 1111 1111 and phone +1 202 555 0147."},
+			{Ordinal: 2, Role: "assistant", DialogueProjected: true,
+				ToolCalls: []ToolCall{{
+					ToolUseID: "call_1", Name: "Read",
+					InputJSON: `{"endpoint":"https://svc:hunter2hunter2@example.invalid/v1",` +
+						`"marker":"CCC-CUSTOM-7f3a9c"}`,
+				}}},
+			{Ordinal: 3, Role: "user", ToolResults: []ToolResult{{
+				ToolUseID: "call_1", Status: "completed", ContentDecoded: true,
+				ContentRaw:  `{"contact":"redaction.fixture@example.invalid","marker":"CCC-CUSTOM-7f3a9c"}`,
+				ContentSize: len(`{"contact":"redaction.fixture@example.invalid","marker":"CCC-CUSTOM-7f3a9c"}`),
+			}}},
+			{Ordinal: 4, Role: "assistant", DialogueProjected: true, Dialogue: "cleanup is complete"},
+		},
+	}
+}
+
+func mustRedactionRun(t *testing.T, conversation Conversation, options ContinueOptions) *redactionRun {
+	t.Helper()
+	run, err := runRedaction(conversation, nil, options)
+	if err != nil {
+		t.Fatalf("redacting: %v", err)
+	}
+	if run == nil {
+		t.Fatal("the run answered no redaction outcome")
+	}
+	return run
+}
+
+func reportJSON(t *testing.T, report RedactionReport) string {
+	t.Helper()
+	encoded, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("encoding the redaction report: %v", err)
+	}
+	return string(encoded)
+}
+
+func TestRedactionReportReconcilesSpansTotalsAndDispositions(t *testing.T) {
+	conversation := redactionTestConversation()
+	options := testRedactionOptions(RedactionCategorySecrets+","+RedactionCategoryPII,
+		"CCC-CUSTOM-[0-9a-f]{6}")
+	run := mustRedactionRun(t, conversation, options)
+	run.finalize(nil)
+	report := run.report
+	if report.Totals.SpansRedacted != len(report.RedactedSpans) || len(report.RedactedSpans) == 0 {
+		t.Fatalf("spans total = %d, rows = %d", report.Totals.SpansRedacted, len(report.RedactedSpans))
+	}
+	var original, replacement int
+	for _, span := range report.RedactedSpans {
+		original += span.OriginalBytes
+		replacement += span.ReplacementBytes
+		if span.OriginalBytes <= 0 || span.ReplacementBytes != len(span.Marker) {
+			t.Errorf("span %+v does not reconcile", span)
+		}
+		if len(span.RedactedSHA256) != 64 || !strings.HasPrefix(span.Marker, "[ccc:redacted category=") {
+			t.Errorf("span %+v holds no full digest or marker", span)
+		}
+	}
+	if report.Totals.OriginalBytes != original || report.Totals.ReplacementBytes != replacement {
+		t.Errorf("totals = %+v, spans = %d/%d", report.Totals, original, replacement)
+	}
+	inspected := len(conversation.Messages)
+	if report.Totals.RecordsInspected != inspected ||
+		report.Totals.RecordsRedacted+report.Totals.RecordsPreserved+report.Totals.RecordsUnchanged != inspected {
+		t.Errorf("totals = %+v, want %d inspected and reconciled classes", report.Totals, inspected)
+	}
+	if len(run.outcome.dispositions) != inspected {
+		t.Fatalf("disposition rows = %d, want %d", len(run.outcome.dispositions), inspected)
+	}
+	redactedRows := 0
+	for _, row := range run.outcome.dispositions {
+		switch row.Redaction {
+		case RedactionDispositionRedacted:
+			redactedRows++
+		case RedactionDispositionUnchanged:
+		default:
+			t.Errorf("row %d = %q", row.Position, row.Redaction)
+		}
+	}
+	if redactedRows != report.Totals.RecordsRedacted {
+		t.Errorf("redacted rows = %d, total = %d", redactedRows, report.Totals.RecordsRedacted)
+	}
+	counts := map[string]int{}
+	for _, span := range report.RedactedSpans {
+		counts[span.Category]++
+	}
+	if len(report.CategoryCounts) != len(counts) {
+		t.Errorf("category counts = %v, want %v", report.CategoryCounts, counts)
+	}
+	for category, count := range counts {
+		if report.CategoryCounts[category] != count {
+			t.Errorf("category %s = %d, want %d", category, report.CategoryCounts[category], count)
+		}
+	}
+	if len(report.AffectedOrdinals) != 1 || report.AffectedOrdinals[0] != "0-3" {
+		t.Errorf("affected ordinals = %v, want the canonical run 0-3", report.AffectedOrdinals)
+	}
+	if len(report.Categories) != 3 {
+		t.Errorf("categories = %v, want two built-ins and custom", report.Categories)
+	}
+	encoded := reportJSON(t, report)
+	for _, secret := range []string{"redaction.fixture", "abcabcabcabcabcabc", "hunter2hunter2",
+		"4111 1111", "202 555 0147", "CCC-CUSTOM-7f3a9c", "CCC-CUSTOM-["} {
+		if strings.Contains(encoded, secret) {
+			t.Errorf("the redaction report leaks %q", secret)
+		}
+	}
+}
+
+func TestRedactionReportSerializesEmptyCollectionsAsArrays(t *testing.T) {
+	empty := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "empty"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+	}
+	run := mustRedactionRun(t, empty, testRedactionOptions(RedactionCategorySecrets))
+	run.finalize(nil)
+	encoded := reportJSON(t, run.report)
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(encoded), &document); err != nil {
+		t.Fatalf("decoding the report: %v", err)
+	}
+	for _, field := range []string{"custom_pattern_sha256", "eligible_regions",
+		"redacted_spans", "affected_ordinals"} {
+		if string(document[field]) != "[]" {
+			t.Errorf("%s = %s, want []", field, document[field])
+		}
+	}
+	if string(document["categories"]) != `["secrets"]` {
+		t.Errorf("categories = %s, want the active categories as an array", document["categories"])
+	}
+	if string(document["category_counts"]) != "{}" {
+		t.Errorf("category_counts = %s, want {}", document["category_counts"])
+	}
+	var preserved SelectionClass
+	if err := json.Unmarshal(document["preserved_regions"], &preserved); err != nil {
+		t.Fatalf("decoding preserved_regions: %v", err)
+	}
+	if preserved.Regions == nil || len(preserved.Regions) != 0 {
+		t.Errorf("preserved_regions.regions = %v, want []", preserved.Regions)
+	}
+	if run.report.Totals.SpansRedacted != 0 || run.report.Detail == "" {
+		t.Errorf("empty run totals = %+v, detail = %q", run.report.Totals, run.report.Detail)
+	}
+	if len(run.losses) != 0 {
+		t.Errorf("a zero-span run reported %d loss row(s)", len(run.losses))
+	}
+}
+
+func TestRedactionPreserveAndRegionClassesReconcile(t *testing.T) {
+	conversation := redactionTestConversation()
+	preserve := "0"
+	run := mustRedactionRun(t, conversation,
+		ContinueOptions{Redact: new(RedactionCategorySecrets + "," + RedactionCategoryPII),
+			RedactPreserve: &preserve})
+	run.finalize(nil)
+	if run.report.PreservedRegions.Count != 1 ||
+		run.report.PreservedRegions.Regions[0] != "0" {
+		t.Errorf("preserved = %+v", run.report.PreservedRegions)
+	}
+	if strings.Contains(run.outcome.conversation.Messages[0].Dialogue, "[ccc:redacted ") {
+		t.Error("a preserved record was redacted")
+	}
+	for _, row := range run.outcome.dispositions {
+		if row.Position == 0 && row.Redaction != RedactionDispositionPreserved {
+			t.Errorf("preserved row = %q", row.Redaction)
+		}
+		if row.Position == 1 && row.Redaction != RedactionDispositionRedacted {
+			t.Errorf("row 1 = %q", row.Redaction)
+		}
+	}
+}
+
+func TestRedactionRefusesAnUncharacterizedRead(t *testing.T) {
+	conversation := redactionTestConversation()
+	conversation.Fidelity.ReadFrom = archiveRead
+	_, err := runRedaction(conversation, nil, testRedactionOptions(RedactionCategorySecrets))
+	if !errors.Is(err, ErrRedactionSourceUnsupported) {
+		t.Fatalf("error = %v, want ErrRedactionSourceUnsupported", err)
+	}
+	if IsRedactionRefusal(err) {
+		t.Error("a read-dependent refusal was classified as a usage error")
+	}
+}

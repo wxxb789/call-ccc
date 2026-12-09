@@ -1,0 +1,212 @@
+# Evidence — 0012 Minimal Content Redaction
+
+**Goal:** [`docs/goals/0012-minimal-content-redaction.md`](../goals/0012-minimal-content-redaction.md)  
+**Plan:** [`docs/plans/0012-minimal-content-redaction.md`](../plans/0012-minimal-content-redaction.md)  
+**Citations:** [`0012-citations.tsv`](0012-citations.tsv)
+
+All Go commands ran in the repository's `ccc/` module with `-tags fts5` and `GOROOT` unset; the host's
+`GOROOT` names a different patch release and would otherwise pick the wrong standard library. The
+committed fixture is `claude:1e5a7c90-2b4d-4f61-8a3e-7c9d0b1f2a46` (synthetic assignment, URL userinfo,
+email, Luhn card, formatted phone, a custom marker and multi-byte CJK/emoji) and
+`codex:3f8b1d24-6a9c-4e07-b52d-8c1f70a9e3d6` (the source-direction shape). Source reads addressed the
+fixture trees through `CLAUDE_PROJECTS_DIR`/`CODEX_SESSIONS_DIR` with `AGENTSVIEW_DATA_DIR` at a scratch
+directory; installs went to scratch target homes, never a real harness home.
+
+## 1. Deterministic core
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestRedaction(Builtin|Markers|Resolution|IsDeterministic|JSON|MultiByte|Report|Preserve)' ./internal/ccc/
+=== RUN   TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives
+--- PASS: TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives (0.00s)
+--- PASS: TestRedactionMarkersKeepThePrefixAndHashTheMatchedBytes (0.00s)
+--- PASS: TestRedactionResolutionIsLeftmostLongestAndNeverDoubleRedacts (0.00s)
+--- PASS: TestRedactionIsDeterministicAcrossMatchersAndRuns (0.00s)
+--- PASS: TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets (0.00s)
+--- PASS: TestRedactionMultiByteContextSurvivesWithoutSplittingARune (0.00s)
+--- PASS: TestRedactionReportReconcilesSpansTotalsAndDispositions (0.00s)
+--- PASS: TestRedactionReportSerializesEmptyCollectionsAsArrays (0.00s)
+PASS
+ok  	go.kenn.io/agentsview/ccc/internal/ccc
+```
+
+The first test's 29 sub-cases include the false-positive arms the goal names: a UUID-shaped SHA, an ISO
+timestamp, `localhost:8080`, a non-Luhn 16-digit number, a bare 16-digit number, a short assignment, two
+placeholder assignments and `Basic authentication` prose all answer no match. Its positive arms answer
+the marker shape and rule ids (`secrets:github_token`, `secrets:bearer_token`, `pii:email`,
+`pii:payment_card`, …), and `TestRedactionMarkersKeepThePrefixAndHashTheMatchedBytes` pins that
+`Authorization: Bearer ` stays legible while the credential value is replaced by the digest of its own
+bytes.
+
+`TestRedactionCustomPatternsAreStandaloneAndAuditedByIndex` pins a request with no built-in category:
+two supplied expressions answer `custom:1`, `custom:2`, `custom:1`, and the report lists both pattern
+digests in the supplied order.
+
+## 2. Zero-leak audit on both surfaces
+
+```text
+$ ccc continue claude:1e5a7c90-2b4d-4f61-8a3e-7c9d0b1f2a46 --to codex \
+    --target-home "$TARGET_HOME" --target-binary ccc-no-such-target-harness --verify none \
+    --redact secrets,pii --redact-pattern 'CCC-CUSTOM-[0-9a-f]{6}'
+  narrowed:     redacted_dialogue ×4
+  narrowed:     redacted_tool_results ×2
+  narrowed:     redacted_tool_inputs ×2
+  redaction:    categories pii,secrets,custom, custom patterns 1, eligible [0-4], preserved 0 []
+  redacted:     secrets 2, pii 5, custom 1; 4 record(s), 8 span(s), 183 -> 355 bytes
+  redaction set: inspected 5, preserved 0, redacted 4, unchanged 1; affected [0-3]
+```
+
+The `--json` document's block, selected members:
+
+```json
+{
+  "categories": ["pii", "secrets", "custom"],
+  "custom_pattern_count": 1,
+  "custom_pattern_sha256": ["33917eba310db9ce5880bba42bc9b1d62d54fd6a4a4ee26a61b08a8fdc5f139e"],
+  "eligible_regions": ["0-4"],
+  "preserved_regions": {"count": 0, "regions": []},
+  "category_counts": {"custom": 1, "pii": 5, "secrets": 2},
+  "affected_ordinals": ["0-3"],
+  "totals": {"records_inspected": 5, "records_preserved": 0, "records_redacted": 4,
+             "records_unchanged": 1, "spans_redacted": 8, "original_bytes": 183,
+             "replacement_bytes": 355},
+  "redacted_spans": [{"ordinal": 0, "position": 0, "kind": "dialogue", "category": "secrets",
+                      "rule_id": "secrets:assignment", "original_bytes": 18,
+                      "replacement_bytes": 47,
+                      "redacted_sha256": "916f4626f2d02e07085873c17f8115790840519094e94114b706573c9749331f",
+                      "marker": "[ccc:redacted category=secrets sha256=916f4626]"}]
+}
+```
+
+`record_dispositions[].redaction` answered `["redacted","redacted","redacted","redacted","unchanged"]`.
+Every empty collection is `[]` and `category_counts` is `{}` (pinned by
+`TestRedactionReportSerializesEmptyCollectionsAsArrays`).
+
+Negative assertion over the four streams (JSON stdout, human stdout, stderr of the JSON run and stderr
+of the human run), each count is `grep -c`:
+
+| fixture value | JSON stdout | human stdout | JSON stderr | human stderr |
+| --- | --- | --- | --- | --- |
+| `abcabcabcabcabcabc` | 0 | 0 | 0 | 0 |
+| `hunter2hunter2` | 0 | 0 | 0 | 0 |
+| `redaction.fixture@example.invalid` | 0 | 0 | 0 | 0 |
+| `4111 1111 1111 1111` | 0 | 0 | 0 | 0 |
+| `202 555 0147` | 0 | 0 | 0 | 0 |
+| `CCC-CUSTOM-7f3a9c` | 0 | 0 | 0 | 0 |
+| the raw custom expression | 0 | 0 | 0 | 0 |
+
+## 3. Pipeline composition
+
+`TestRedactionComposesWithSelectionCompactionAndSummary` runs `--select 0-3 --redact-regions 0-4
+--redact secrets,pii --redact-pattern … --compact light --compact-max-bytes 64 --summary brief` in one
+invocation and verifies the installed Codex artifact carries the `[ccc:redacted …]`, `[ccc:compacted
+…]` and `[ccc:summary schema=ccc-summary/v1` markers, holds none of the fixture values, reports
+`not_applicable_regions = 4`, and leaves the source byte-identical.
+`TestRedactionRedactsAnExternalSummaryBody` writes a plain-text handoff holding an assignment and an
+email, supplies it through `--summary-file`, and verifies two `kind: "summary_body"` spans with
+`ordinal: -1`, `position: -1`, the `redacted_summary_body` loss count 1, the surviving `Handoff:` prose,
+and no plaintext in the installed envelope. `TestRedactionZeroMatchIdentityFallbackKeepsTheUnflaggedBytes`
+compares the installed artifact of a zero-match `--redact secrets` run with the unflagged baseline
+through `keepAllCanonicalForm` (fresh identifiers ignored) and requires ordinary identity bytes.
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestRedaction(Composes|RedactsAnExternalSummaryBody|ZeroMatch)'
+--- PASS: TestRedactionZeroMatchIdentityFallbackKeepsTheUnflaggedBytes (0.22s)
+--- PASS: TestRedactionComposesWithSelectionCompactionAndSummary (0.06s)
+--- PASS: TestRedactionRedactsAnExternalSummaryBody (0.06s)
+PASS
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.864s
+```
+
+## 4. Five-route measurements
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run TestRedactionLowersEverySeamRouteAndKeepsTheSourceIntact ./internal/ccc/
+    continue_redaction_test.go:194: claude-to-codex: spans=8 categories=map[custom:1 pii:5 secrets:2] totals={RecordsInspected:5 RecordsPreserved:0 RecordsRedacted:4 RecordsUnchanged:1 SpansRedacted:8 OriginalBytes:183 ReplacementBytes:355} artifact=2696 bytes
+    continue_redaction_test.go:194: claude-to-pi: spans=8 categories=map[custom:1 pii:5 secrets:2] totals={RecordsInspected:5 RecordsPreserved:0 RecordsRedacted:4 RecordsUnchanged:1 SpansRedacted:8 OriginalBytes:183 ReplacementBytes:355} artifact=2584 bytes
+    continue_redaction_test.go:194: claude-to-omp: spans=8 categories=map[custom:1 pii:5 secrets:2] totals={RecordsInspected:5 RecordsPreserved:0 RecordsRedacted:4 RecordsUnchanged:1 SpansRedacted:8 OriginalBytes:183 ReplacementBytes:355} artifact=2840 bytes
+    continue_redaction_test.go:194: claude-to-opencode: spans=8 categories=map[custom:1 pii:5 secrets:2] totals={RecordsInspected:5 RecordsPreserved:0 RecordsRedacted:4 RecordsUnchanged:1 SpansRedacted:8 OriginalBytes:183 ReplacementBytes:355} artifact=28672 bytes
+    continue_redaction_test.go:194: codex-to-claude: spans=6 categories=map[custom:1 pii:4 secrets:1] totals={RecordsInspected:3 RecordsPreserved:0 RecordsRedacted:2 RecordsUnchanged:1 SpansRedacted:6 OriginalBytes:132 ReplacementBytes:265} artifact=2129 bytes
+--- PASS: TestRedactionLowersEverySeamRouteAndKeepsTheSourceIntact (0.62s)
+```
+
+The four Claude-target routes answer the same span set, rule ids, ordinals and digests; the Codex route's
+three records are its own read's count (the reader folds a `function_call_output` onto the call). Each
+route's structural read-back is `state=verified`, its source check `unchanged`, and its source file hash
+is identical before and after. `TestRedactionCoalescesACodexApplyPatchUnit` covers the projected
+`apply_patch`: one `tool_call_input` span and one marker for a call the reader projects across two file
+rows.
+
+## 5. Native Codex load (not a gate step)
+
+```text
+$ env -u GOROOT python scripts/codex-selected-native-check.py --redact secrets,pii
+source:      ccc\internal\ccc\testdata\fixtures\claude\-home-user-code-redaction\1e5a7c90-2b4d-4f61-8a3e-7c9d0b1f2a46.jsonl
+selection:   0-
+redaction:   categories secrets,pii, patterns 1
+PASS: ccc builds with the flags upstream ships
+PASS: ccc continue converts and installs the selection
+PASS: the conversion reports the redaction it performed — categories=['pii', 'secrets', 'custom'], spans=8, totals={'records_inspected': 5, 'records_preserved': 0, 'records_redacted': 4, 'records_unchanged': 1, 'spans_redacted': 8, 'original_bytes': 183, 'replacement_bytes': 355}
+PASS: every redaction collection is a JSON array
+PASS: the audit's totals are the spans' own sums
+PASS: every span names its full digest and the marker it wrote
+PASS: every source record carries its redaction disposition
+PASS: every redaction loss category is reported as narrowed — redacted_dialogue=4, redacted_tool_results=2, redacted_tool_inputs=2
+PASS: the audit counts its custom patterns without echoing them — count=1, digests=1
+PASS: the report holds no redacted plaintext or raw pattern — clean
+PASS: the target harness's own loader opens the selected session — thread/resume -> 01a25d22-19cb-7360-8bb1-b91226d474cb [legacy]
+      userMessage: Check the redaction fixture: password = "[ccc:redacted category=secrets sha256=916f4626]" and the contact [ccc:redacted category=pii sha256=ceb1a046]; 重试预算 🚀 stays beside them.
+      agentMessage: The fixture also records card [ccc:redacted category=pii sha256=6a7e0e79] and phone [ccc:redacted category=pii sha256=9a3a64ea] for the redaction test.
+PASS: the target's own view omits the excluded marker: 'abcabcabcabcabcabc'
+PASS: the target's own view omits the excluded marker: 'hunter2hunter2'
+PASS: the target's own view omits the excluded marker: 'redaction.fixture@example.invalid'
+PASS: the target's own view omits the excluded marker: '4111 1111 1111 1111'
+PASS: the target's own view omits the excluded marker: '202 555 0147'
+PASS: the target's own view omits the excluded marker: 'CCC-CUSTOM-7f3a9c'
+PASS: the target's own view carries the redaction provenance marker — 522 characters of view
+PASS: the committed fixture tree is unchanged — identical
+PASS: the converted source copy is unchanged — sha256 c72c77b5c3f91451…
+33 check(s) passed, 0 failed, 0 skipped
+```
+
+The view lines are the harness's own `thread/read` answer: markers and surrounding multi-byte prose are
+present, the synthetic values are absent, and the source copy is unchanged. The pure report reading is
+re-derived in the gate by `scripts/tests/test_codex_selected_native_check.py` (48 cases, including one
+red arm per assertion).
+
+## 6. Gate and race
+
+```text
+$ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	111.864s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	63.103s
+?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
+?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
+?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.172s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.812s
+
+$ env -u GOROOT python scripts/gate.py
+gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0012
+gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
+  PASS     gofmt       3695 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        4 package(s) ok (in ccc)
+  SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: ... is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked
+  PASS     selftest    Ran 643 tests in 143.080s (rc=0)
+  PASS     parity      … | files seen by git: 5927 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8
+  PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
+  PASS     citations   ... | docs/evidence/0012-citations.tsv: 30 row(s) verified | ...
+  PASS     secrets     no leaks found in 355 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+GATE: PASS (partial: portability did not run — see reasons above)
+
+$ { git ls-files --eol; git ls-files --eol --others --exclude-standard; } | grep -c 'i/crlf'
+0
+```
+
+The portability SKIP is the host's pre-existing cached checkout at another revision, named by the
+checker itself; it is not a step this increment changed. Every required step (`parity`, `oraclelock`,
+`citations`, `selftest`) is `PASS`, the `test` step runs all four Go packages, and the secrets scan finds
+no leak in the 355 project-owned files. The EOL command covers tracked and untracked project files
+because this record was written before the increment's single commit; the tracked-only command reports
+the same zero.

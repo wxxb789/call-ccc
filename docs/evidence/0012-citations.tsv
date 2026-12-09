@@ -1,0 +1,42 @@
+# Obligation citations — goal 0012 minimal content redaction.
+# Columns: rule_id, test, package, artifact (the matrix section the pair comes from).
+# This manifest discharges D1–D4 with gate-runnable Go tests.
+#
+# Deliberately left out of this manifest:
+# D5-*  the native Codex load arm is not a Go test: its re-derivation is
+#       scripts/codex-selected-native-check.py --redact, driven by cases in
+#       scripts/tests/test_codex_selected_native_check.py, run by the selftest step.
+# D6-race, D6-gate  command transcripts, not test functions: docs/evidence/0012-minimal-content-redaction.md
+#       records the real `go test -race` and `scripts/gate.py` output.
+# D6-comments, D6-eol  review/`git ls-files --eol` statements, not test functions.
+rule_id	test	package	artifact
+D1-rules	TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives	./internal/ccc	built-in rules
+D1-marker	TestRedactionMarkersKeepThePrefixAndHashTheMatchedBytes	./internal/ccc	marker contract
+D1-overlap	TestRedactionResolutionIsLeftmostLongestAndNeverDoubleRedacts	./internal/ccc	overlap resolution
+D1-determinism	TestRedactionIsDeterministicAcrossMatchersAndRuns	./internal/ccc	determinism
+D1-json	TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets	./internal/ccc	JSON-aware rewriting
+D1-json-identity	TestRedactionJSONLeavesAPayloadWithoutMatchesByteIdentical	./internal/ccc	JSON-aware rewriting
+D1-utf8	TestRedactionMultiByteContextSurvivesWithoutSplittingARune	./internal/ccc	multi-byte UTF-8
+D1-report	TestRedactionReportReconcilesSpansTotalsAndDispositions	./internal/ccc	audit reconciliation
+D1-empty	TestRedactionReportSerializesEmptyCollectionsAsArrays	./internal/ccc	empty session and non-null arrays
+D1-preserve	TestRedactionPreserveAndRegionClassesReconcile	./internal/ccc	preserved regions
+D1-custom	TestRedactionCustomPatternsAreStandaloneAndAuditedByIndex	./internal/ccc	custom patterns
+D1-dialogue	TestRedactionKeepsDialogueProvenanceAndThinkingUntouched	./internal/ccc	dialogue provenance
+D1-archive	TestRedactionRefusesAnUncharacterizedRead	./internal/ccc	post-read refusal
+D2-categories	TestRedactionCategoriesAreRefusedCaseSensitivelyAndWithoutDuplicates	./internal/ccc	category grammar
+D2-patterns	TestRedactionPatternsAreRefusedBeforeAnyRead	./internal/ccc	pattern grammar and zero reader calls
+D2-pattern-echo	TestRedactionPatternRefusalNeverEchoesTheExpression	./internal/ccc	bounded diagnostics
+D2-dependent	TestRedactionDependentFlagsAndOverlappingRegionsAreRefused	./internal/ccc	dependent flags and regions
+D2-pair-order	TestRedactionPairIsAnsweredBeforeDependentGrammarAndPatterns	./internal/ccc	pre-read pair gate
+D2-empty-session	TestRedactionEmptySessionNamesItsEmptyOrdinalSpace	./internal/ccc	empty ordinal space
+D2-classification	TestRedactionRefusalClassificationExcludesPostReadRefusals	./internal/ccc	exit-code classes
+D2-cli-pairs	TestRedactionFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpened	./cmd/ccc	CLI pair gate
+D2-cli-request	TestTheSeamPairsRefuseABadRedactionRequestBeforeTheSourceIsOpened	./cmd/ccc	CLI request gate
+D2-cli-help	TestRedactionFlagsAreNamedByTheHelpSurface	./cmd/ccc	CLI help surface
+D3-zero-leak	TestContinueReportsARedactionWithNoPlaintext	./cmd/ccc	zero-leak audit on JSON and human output
+D3-compose	TestRedactionComposesWithSelectionCompactionAndSummary	./internal/ccc	pipeline composition
+D3-summary-body	TestRedactionRedactsAnExternalSummaryBody	./internal/ccc	summary-file bypass closed
+D3-zero-fallback	TestRedactionZeroMatchIdentityFallbackKeepsTheUnflaggedBytes	./internal/ccc	zero-match identity fallback
+D4-routes	TestRedactionLowersEverySeamRouteAndKeepsTheSourceIntact	./internal/ccc	multi-target lowering and source immutability
+D4-apply-patch	TestRedactionCoalescesACodexApplyPatchUnit	./internal/ccc	invocation-unit coalescing
+D4-archive-nothing	TestRedactionRefusesAnArchiveReadBeforeAnyLowering	./internal/ccc	refused run writes nothing

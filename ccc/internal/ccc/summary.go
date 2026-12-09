@@ -215,6 +215,7 @@ type summaryRun struct {
 	originPositions []int
 	dispositions    map[int]string
 	requirements    map[int]string
+	redactionSpans  []RedactionSpan
 }
 
 func runSummary(
@@ -243,6 +244,10 @@ func runSummaryWithBinding(
 	boundarySHA string, opts ContinueOptions,
 ) (*summaryRun, error) {
 	settings, err := newSummarySettings(opts)
+	if err != nil {
+		return nil, err
+	}
+	redactor, err := summaryRedactionMatcher(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -318,8 +323,14 @@ func runSummaryWithBinding(
 		artifact.Style = loaded.style
 	}
 	body, truncated := "", false
+	var redactionSpans []RedactionSpan
 	if external != nil {
 		body = summaryValidText(external.body)
+		if redactor != nil {
+			next, facts := redactor.redactText(body)
+			body = next
+			redactionSpans = redactionSpansFor(-1, -1, RedactionSpanSummaryBody, "", facts)
+		}
 	} else {
 		body, truncated = boundSummaryBody(renderSummaryBody(artifact, span), settings.maxBytes)
 	}
@@ -360,9 +371,24 @@ func runSummaryWithBinding(
 	return &summaryRun{
 		artifact: artifact, report: report, losses: summaryLosses(artifact, settings, summarized),
 		conversation: combined, selection: &product, originPositions: originPositions,
-		dispositions: summaryDispositions(settings.mode, len(stream.Messages), summarized, retained),
-		requirements: summaryRequirements(selection, explicitSelect),
+		dispositions:   summaryDispositions(settings.mode, len(stream.Messages), summarized, retained),
+		requirements:   summaryRequirements(selection, explicitSelect),
+		redactionSpans: redactionSpans,
 	}, nil
+}
+
+// The external summary body is the one summary input the stream transforms never saw, so it is passed
+// through the same rules the stream used. The flags were answered before the read; a recompile here is
+// the same deterministic request, and a nil matcher means no redaction asked for it.
+func summaryRedactionMatcher(opts ContinueOptions) (*redactionMatcher, error) {
+	if !redactionRequested(opts) {
+		return nil, nil
+	}
+	settings, err := newRedactionSettings(opts)
+	if err != nil {
+		return nil, err
+	}
+	return newRedactionMatcher(settings), nil
 }
 
 func summaryRequirements(selection *closedSelection, explicitSelect bool) map[int]string {

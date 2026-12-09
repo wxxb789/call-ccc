@@ -20,6 +20,12 @@ const (
 	claudeCompactionProject   = "-home-user-code-compaction"
 	claudeCompactionCwd       = "/home/user/code/compaction"
 
+	claudeRedactionSessionID = "1e5a7c90-2b4d-4f61-8a3e-7c9d0b1f2a46"
+	claudeRedactionProject   = "-home-user-code-redaction"
+	claudeRedactionCwd       = "/home/user/code/redaction"
+	claudeRedactionCallID    = "toolu_01Redaction0000000000000001"
+	claudeRedactionMarker    = "CCC-CUSTOM-7f3a9c"
+
 	claudeGrowthUserUUID      = "bbbbbbbb-0000-4000-8000-000000000011"
 	claudeGrowthAssistantUUID = "bbbbbbbb-0000-4000-8000-000000000012"
 
@@ -44,6 +50,11 @@ const (
 	codexCompactionCallID    = "call_03Compaction00000000000000"
 
 	codexGrowthTail = `{"payload":{"content":[{"text":"Which file holds the retry budget?","type":"input_text"}],"role":"user"},"timestamp":"2026-05-04T09:16:20.000Z","type":"response_item`
+
+	codexRedactionSessionID = "3f8b1d24-6a9c-4e07-b52d-8c1f70a9e3d6"
+	codexRedactionRollout   = "rollout-2026-05-09T09-00-00-" + codexRedactionSessionID
+	codexRedactionCwd       = "/home/user/code/redaction"
+	codexRedactionCallID    = "call_04Redaction00000000000000"
 )
 
 func claudeCwd() string { return "/home/user/code/example-api" }
@@ -280,6 +291,67 @@ func claudeCompactionToolResult(toolUseID, content, timestamp, uuid, parentUUID 
 	})
 }
 
+func claudeRedactionSession() string {
+	toolCall := []map[string]any{{
+		"type": "tool_use",
+		"id":   claudeRedactionCallID,
+		"name": "Read",
+		"input": map[string]any{
+			"file_path": path.Join(claudeRedactionCwd, ".env"),
+			"notes": "api_key = \"abcabcabcabcabcabc\" and " +
+				"https://fixture-user:hunter2hunter2@example.invalid/api",
+		},
+	}}
+	builder := testjsonl.NewSessionBuilder().
+		AddClaudeUserWithSessionID(
+			"2026-05-09T09:00:00.000Z",
+			"Check the redaction fixture: password = \"abcabcabcabcabcabc\" and the contact "+
+				"redaction.fixture@example.invalid; 重试预算 🚀 stays beside them.",
+			claudeRedactionSessionID,
+			claudeRedactionCwd,
+		).
+		AddClaudeAssistantWithUUID(
+			"2026-05-09T09:00:04.000Z",
+			"The fixture also records card 4111 1111 1111 1111 and phone +1 202 555 0147 for the "+
+				"redaction test.",
+			"dddddddd-0000-4000-8000-000000000001",
+			"",
+		).
+		AddRaw(claudeToolUse(toolCall, "2026-05-09T09:00:06.000Z", "dddddddd-0000-4000-8000-000000000002")).
+		AddRaw(claudeRedactionToolResult(
+			claudeRedactionCallID,
+			`{"status":"ok","contact":"redaction.fixture@example.invalid","marker":"`+
+				claudeRedactionMarker+`"}`,
+			"2026-05-09T09:00:06.500Z",
+			"dddddddd-0000-4000-8000-000000000003",
+			"dddddddd-0000-4000-8000-000000000002",
+		)).
+		AddClaudeAssistantWithUUID(
+			"2026-05-09T09:00:09.000Z",
+			"The fixture values were recorded; cleanup is complete.",
+			"dddddddd-0000-4000-8000-000000000004",
+			"dddddddd-0000-4000-8000-000000000003",
+		)
+	return builder.String()
+}
+
+func claudeRedactionToolResult(toolUseID, content, timestamp, uuid, parentUUID string) string {
+	return marshal(map[string]any{
+		"type":       "user",
+		"timestamp":  timestamp,
+		"uuid":       uuid,
+		"parentUuid": parentUUID,
+		"message": map[string]any{
+			"content": []map[string]any{{
+				"type":        "tool_result",
+				"tool_use_id": toolUseID,
+				"content":     content,
+				"is_error":    true,
+			}},
+		},
+	})
+}
+
 func claudeCompactionOutput() string {
 	lines := []string{
 		"package retry",
@@ -469,6 +541,31 @@ func codexPatchSession() string {
 			"2026-05-06T10:30:06.000Z",
 		),
 		testjsonl.CodexMsgJSON("assistant", "Both caps are patched.", "2026-05-06T10:30:07.000Z"),
+	)
+}
+
+func codexRedactionSession() string {
+	return testjsonl.JoinJSONL(
+		testjsonl.CodexSessionMetaJSON(codexRedactionSessionID, codexRedactionCwd, "codex_cli_rs",
+			"2026-05-09T09:00:00.000Z"),
+		testjsonl.CodexTurnContextJSON("gpt-5.2-codex", "2026-05-09T09:00:01.000Z"),
+		testjsonl.CodexMsgJSON("user",
+			"Check the redaction fixture: contact redaction.fixture@example.invalid, card "+
+				"4111 1111 1111 1111, phone +1 202 555 0147, endpoint "+
+				"https://fixture-user:hunter2hunter2@example.invalid/api.",
+			"2026-05-09T09:00:02.000Z"),
+		testjsonl.CodexFunctionCallWithCallIDJSON(
+			"shell", codexRedactionCallID,
+			map[string]any{"command": "cat /home/user/code/redaction/.env"},
+			"2026-05-09T09:00:05.000Z",
+		),
+		testjsonl.CodexFunctionCallOutputJSON(
+			codexRedactionCallID,
+			`{"status":"ok","api_key":"abcabcabcabcabcabc","marker":"`+claudeRedactionMarker+`"}`,
+			"2026-05-09T09:00:06.000Z",
+		),
+		testjsonl.CodexMsgJSON("assistant", "The fixture status is recorded.",
+			"2026-05-09T09:00:07.000Z"),
 	)
 }
 

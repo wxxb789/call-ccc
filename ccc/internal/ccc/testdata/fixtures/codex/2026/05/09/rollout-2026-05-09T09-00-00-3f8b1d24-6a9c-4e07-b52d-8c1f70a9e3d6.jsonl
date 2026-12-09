@@ -1,0 +1,6 @@
+{"payload":{"cwd":"/home/user/code/redaction","id":"3f8b1d24-6a9c-4e07-b52d-8c1f70a9e3d6","originator":"codex_cli_rs"},"timestamp":"2026-05-09T09:00:00.000Z","type":"session_meta"}
+{"payload":{"cwd":"/tmp","model":"gpt-5.2-codex"},"timestamp":"2026-05-09T09:00:01.000Z","type":"turn_context"}
+{"payload":{"content":[{"text":"Check the redaction fixture: contact redaction.fixture@example.invalid, card 4111 1111 1111 1111, phone +1 202 555 0147, endpoint https://fixture-user:hunter2hunter2@example.invalid/api.","type":"input_text"}],"role":"user"},"timestamp":"2026-05-09T09:00:02.000Z","type":"response_item"}
+{"payload":{"arguments":{"command":"cat /home/user/code/redaction/.env"},"call_id":"call_04Redaction00000000000000","name":"shell","type":"function_call"},"timestamp":"2026-05-09T09:00:05.000Z","type":"response_item"}
+{"payload":{"call_id":"call_04Redaction00000000000000","output":"{\"status\":\"ok\",\"api_key\":\"abcabcabcabcabcabc\",\"marker\":\"CCC-CUSTOM-7f3a9c\"}","type":"function_call_output"},"timestamp":"2026-05-09T09:00:06.000Z","type":"response_item"}
+{"payload":{"content":[{"text":"The fixture status is recorded.","type":"output_text"}],"role":"assistant"},"timestamp":"2026-05-09T09:00:07.000Z","type":"response_item"}

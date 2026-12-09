@@ -4082,3 +4082,76 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   pull there too.
 - **Settled by:** `TestSummaryReplacePullsAClosureCounterpartOnEverySeamRoute` (its
   `fixtureHasCrossRecordPair` guard).
+
+## Q-0012-01 — Redaction is scoped to the five characterized seam reads
+
+- **Status:** resolved (default taken by the 0012 implement stage, 2026-12-10)
+- **Question:** Redaction depends on established call↔result pairing, occurrence handles, `invocationUnit`
+  coalescing and the read's own ordinals. Should it accept every source the inherited reader can read?
+- **Options:** (a) every readable source; (b) only the five seam pairs and only a characterized source
+  read; (c) every source but silently skip unpaired results.
+- **Default taken:** (b). The pair is refused by name before any read (`ErrRedactionUnsupported`), and an
+  archive/uncharacterized read is refused after it (`ErrRedactionSourceUnsupported`), exactly as
+  selection, compaction and summary do. A read whose pairing facts are not established would force a
+  second inference about what is a call and what answers it.
+- **Reversal:** add a binding increment for another source provider, then extend the route table's
+  selection source rather than special-casing redaction.
+- **Settled by:** `TestRedactionPairIsAnsweredBeforeDependentGrammarAndPatterns`,
+  `TestRedactionRefusesAnUncharacterizedRead`, `TestRedactionRefusesAnArchiveReadBeforeAnyLowering`.
+
+## Q-0012-02 — A JSON rewrite is canonical, not byte-preserving
+
+- **Status:** resolved (default taken by the 0012 implement stage, 2026-12-10)
+- **Question:** A tool input that holds a match must stay valid JSON. Does the pass preserve the
+  source's key order and whitespace, or re-encode a canonical object?
+- **Options:** (a) token-stream rewrite preserving order and whitespace; (b) decode leaves, replace them
+  and canonically marshal the value; (c) refuse JSON payloads with a match.
+- **Default taken:** (b), against the goal's explicit allowance of "canonical valid JSON". Object keys,
+  numbers, booleans, arrays and nesting survive; a payload with no match is returned byte-identical
+  (`TestRedactionJSONLeavesAPayloadWithoutMatchesByteIdentical`), and each rewritten span is audited
+  with its original byte length and digest. Canonical output is deterministic because encoding/json
+  sorts map keys.
+- **Reversal:** add an ordered AST writer; the audit and wire contract need no change.
+- **Settled by:** `TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets`,
+  `TestRedactionJSONLeavesAPayloadWithoutMatchesByteIdentical`.
+
+## Q-0012-03 — An assignment key redacts its JSON value
+
+- **Status:** resolved (default taken by the 0012 implement stage, 2026-12-10)
+- **Question:** JSON walking matches decoded string leaves. In `{"api_key":"…"}` the key text is outside
+  the leaf, so the `secrets:assignment` expression cannot see `api_key:` in any leaf. Does the secret
+  survive?
+- **Options:** (a) accept the miss; (b) also match the raw JSON text; (c) redact the value of a member
+  whose key is one the assignment expression names.
+- **Default taken:** (c). The walker checks each object key against the same key list, requires a string
+  value that is not a placeholder, and records a `secrets:assignment` span for the value. This is the
+  JSON form of the same high-confidence assignment rule, not a second policy.
+- **Reversal:** remove the key check and rely on a future token-stream matcher that keeps key context.
+- **Settled by:** `TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets` (its `credentials`
+  member).
+
+## Q-0012-04 — Persisted reasoning stays outside redaction
+
+- **Status:** resolved by the goal's own non-goal (0013 owns it)
+- **Question:** A `Message.Thinking` trace can hold the same sensitive detail as dialogue. Does 0012
+  redact it?
+- **Options:** (a) redact it as text; (b) leave it untouched and disclose that in `conversion.redaction.detail`.
+- **Default taken:** (b). The trace is the source's persisted reasoning, often provider-signed; rewriting
+  it would turn 0012 into 0013's contract. The audit says the boundary is there rather than implying the
+  target carries no reasoning.
+- **Reversal:** implement [0013](../goals/0013-persisted-reasoning-traces.md) and compose its transform
+  before lowering.
+- **Settled by:** `TestRedactionKeepsDialogueProvenanceAndThinkingUntouched`.
+
+## Q-0012-05 — A redacted external summary body can grow past its budget
+
+- **Status:** resolved (default taken by the 0012 implement stage, 2026-12-10)
+- **Question:** `--summary-file` is validated at or below `--summary-max-bytes` before redaction. A short
+  secret becomes a longer `[ccc:redacted …]` marker, so the emitted body can exceed the budget.
+- **Options:** (a) truncate the redacted body to the budget; (b) emit the full redacted body and report
+  its byte count; (c) refuse the run.
+- **Default taken:** (b). Truncating after redaction would cut a marker or surrounding context the goal
+  says must survive; refusing would make an otherwise valid handoff unusable. The report and envelope
+  state the emitted bytes, and the input bound still applies before the transform.
+- **Reversal:** re-bound the body after redaction and count the truncation as a summary loss.
+- **Settled by:** `TestRedactionRedactsAnExternalSummaryBody`.

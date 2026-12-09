@@ -63,6 +63,13 @@ type ContinueOptions struct {
 	ArchivePath     string
 	Selection       *string
 	StrictSelection *bool
+	// Redact names built-in categories ("secrets", "pii", "all"); RedactPatterns supplies custom RE2
+	// expressions. RedactRegions and RedactPreserve name ordinals and require one of the two. Every
+	// field is nil or empty on an unflagged run, which stays byte-identical to its accepted baseline.
+	Redact         *string
+	RedactPatterns []string
+	RedactRegions  *string
+	RedactPreserve *string
 	// Compact enables deterministic selective compaction with the named policy ("light" or "dense");
 	// the other four fields are its settings and require it. A nil Compact is the transform's absence,
 	// and an unflagged run is byte-identical to the accepted baselines.
@@ -108,6 +115,9 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 	// Check selection gate before verify options so unsupported selection pairs are never masked by
 	// a missing resume prompt (Q-0009b-06).
 	if err := CheckSelectionRequest(opts); err != nil {
+		return ContinueResult{}, err
+	}
+	if err := CheckRedactionRequest(opts); err != nil {
 		return ContinueResult{}, err
 	}
 	if err := CheckCompactionRequest(opts); err != nil {
@@ -191,12 +201,22 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	if err != nil {
 		return ContinueResult{}, err
 	}
-	compaction, err := runCompaction(conversation, selection, opts)
+	redaction, err := runRedaction(conversation, selection, opts)
 	if err != nil {
 		return ContinueResult{}, err
 	}
-	summaryStream := conversation
-	summarySelection := selection
+	stream := conversation
+	streamSelection := selection
+	if redaction != nil && redaction.selection != nil {
+		stream = redaction.outcome.conversation
+		streamSelection = redaction.selection
+	}
+	compaction, err := runCompaction(stream, streamSelection, opts)
+	if err != nil {
+		return ContinueResult{}, err
+	}
+	summaryStream := stream
+	summarySelection := streamSelection
 	if compaction != nil {
 		summaryStream = compaction.outcome.conversation
 		if compaction.selection != nil {
@@ -210,6 +230,13 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	summary, err := runSummary(conversation, summaryStream, summarySelection, boundarySHA, opts)
 	if err != nil {
 		return ContinueResult{}, err
+	}
+	if redaction != nil {
+		var summarySpans []RedactionSpan
+		if summary != nil {
+			summarySpans = summary.redactionSpans
+		}
+		redaction.finalize(summarySpans)
 	}
 
 	facts := route.Facts(ctx, targetFactsInput{
@@ -247,12 +274,12 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		// The writer lowers the closed selection re-bound over the compacted document: its pairing answers
 		// are what make the compacted text accountable.
 		session, err = route.ConvertSelected(*compaction.selection, convertInput)
-	case selection != nil:
-		session, err = route.ConvertSelected(*selection, convertInput)
+	case streamSelection != nil:
+		session, err = route.ConvertSelected(*streamSelection, convertInput)
 	default:
 		// A requested compaction that changed nothing leaves the conversion byte-identical: the
 		// ordinary identity path runs, and only the audit and its disposition rows are added.
-		session, err = convertWithBinding(route, conversation, convertInput)
+		session, err = convertWithBinding(route, stream, convertInput)
 	}
 	if err != nil {
 		return ContinueResult{}, err
@@ -277,6 +304,13 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		dispositions = summaryDispositionRows(session.Dispositions, summary, conversation, compaction,
 			opts.Selection != nil)
 	}
+	var redactionReport *RedactionReport
+	if redaction != nil {
+		report := redaction.report
+		redactionReport = &report
+		losses = append(losses, redaction.losses...)
+		dispositions = redaction.dispositionsWithRedaction(dispositions)
+	}
 	result.Conversion = ConversionReport{
 		State:          ConversionStateConverted,
 		Format:         route.Format,
@@ -289,6 +323,7 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		Dispositions:   dispositions,
 		Compaction:     compactionReport,
 		Summary:        summaryReport,
+		Redaction:      redactionReport,
 	}
 
 	resumeName := strings.TrimSpace(opts.TargetBinary)
