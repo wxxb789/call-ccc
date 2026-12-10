@@ -69,3 +69,4 @@ R4-assignment-delimiters	TestRedactionAssignmentKeepsTheTextsDelimiters	./intern
 # PR #44 Codex review repairs (Stage 5b Round 2), one row per repaired finding.
 R5-json-numbers	TestRedactionJSONNumbersAndScalarResultsAreScanned	./internal/ccc	scalar numeric tool results and JSON number leaves
 R5-json-duplicate-keys	TestRedactionJSONDuplicateKeysAreNeverShadowed	./internal/ccc	order-preserving duplicate-key JSON redaction
+R6-json-top-level-string	TestRedactionJSONTopLevelStringEscapesAreDecodedAndRedacted	./internal/ccc	top-level JSON string literal escape decoding

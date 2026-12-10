@@ -16,12 +16,13 @@ import (
 var errRedactionJSON = errors.New("the redacted JSON payload cannot be rewritten")
 
 // A JSON payload is walked leaf by leaf, so a secret the source escaped (`\u0020`, `\"`, `\n`) matches on
-// its decoded value and the payload stays valid JSON. A scalar or non-JSON payload is redacted as text.
+// its decoded value and the payload stays valid JSON. Bare numeric/boolean/null scalars and non-JSON text
+// run through the text rules directly.
 func redactJSONText(raw string, matcher *redactionMatcher) (string, []redactionSpanFact, error) {
 	if raw == "" {
 		return raw, nil, nil
 	}
-	if !isStructuredJSON(raw) {
+	if !isWalkableJSON(raw) {
 		next, facts := matcher.redactText(raw)
 		return next, facts, nil
 	}
@@ -45,8 +46,16 @@ func redactJSONText(raw string, matcher *redactionMatcher) (string, []redactionS
 	return string(encoded), facts, nil
 }
 
-// isStructuredJSON distinguishes objects and arrays from JSON scalars such as lone numbers or quoted
-// strings, so numeric-looking text runs through the text rules directly.
+// isWalkableJSON admits JSON objects, arrays, and quoted string literals so `\uXXXX` / `\"` escapes are
+// decoded before scanning, while leaving lone numbers (e.g. a bare card number) on the raw text path.
+func isWalkableJSON(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[' && trimmed[0] != '"') {
+		return false
+	}
+	return json.Valid([]byte(raw))
+}
+
 func isStructuredJSON(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[') {

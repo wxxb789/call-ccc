@@ -970,9 +970,6 @@ func TestRedactionRedactsAnImportedSummaryFile(t *testing.T) {
 	}
 }
 
-// TestRedactionJSONNumbersAndScalarResultsAreScanned pins both halves of the numeric-payload bypass: a
-// linked tool result whose decoded text is a lone card number runs through the text rules, and a numeric
-// member inside a JSON object or array is scanned without breaking valid JSON.
 func TestRedactionJSONNumbersAndScalarResultsAreScanned(t *testing.T) {
 	const card = "4111111111111111"
 	conversation := Conversation{
@@ -1040,8 +1037,39 @@ func TestRedactionJSONNumbersAndScalarResultsAreScanned(t *testing.T) {
 	}
 }
 
-// TestRedactionJSONDuplicateKeysAreNeverShadowed pins the ordered JSON walk: an earlier member with the
-// same key is audited and redacted in place instead of being overwritten by a later benign member.
+func TestRedactionJSONTopLevelStringEscapesAreDecodedAndRedacted(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
+	secret := "s" + "k-" + strings.Repeat("A", 24)
+	raw := `"\u0073\u006b-` + strings.Repeat("A", 24) + `"`
+	next, facts, err := redactJSONText(raw, matcher)
+	if err != nil {
+		t.Fatalf("redacting %s: %v", raw, err)
+	}
+	if len(facts) != 1 || facts[0].ruleID != "secrets:api_key" {
+		t.Fatalf("facts = %+v over %q, want one secrets:api_key span", facts, next)
+	}
+	if !json.Valid([]byte(next)) {
+		t.Fatalf("the redacted JSON string is not valid JSON: %s", next)
+	}
+	var decoded string
+	if err := json.Unmarshal([]byte(next), &decoded); err != nil {
+		t.Fatalf("unmarshaling redacted JSON string %s: %v", next, err)
+	}
+	if strings.Contains(next, secret) || strings.Contains(next, `\u0073`) ||
+		strings.Contains(decoded, secret) || strings.Contains(decoded, strings.Repeat("A", 24)) {
+		t.Errorf("the redacted JSON string leaked the secret: raw=%s decoded=%q", next, decoded)
+	}
+	if !redactionCanonicalMarker(decoded) {
+		t.Errorf("decoded JSON string = %q, want a canonical redaction marker", decoded)
+	}
+	if unchanged := `"\u0068ello"`; func() bool {
+		got, noFacts, noErr := redactJSONText(unchanged, matcher)
+		return noErr != nil || got != unchanged || len(noFacts) != 0
+	}() {
+		t.Error("a benign top-level JSON string without matches did not stay byte-identical")
+	}
+}
+
 func TestRedactionJSONDuplicateKeysAreNeverShadowed(t *testing.T) {
 	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
 	secretAPIKey := "s" + "k-proj-" + "REAL_SECRET_1234567890"
@@ -1052,17 +1080,19 @@ func TestRedactionJSONDuplicateKeysAreNeverShadowed(t *testing.T) {
 		raw    string
 		secret string
 		kept   string
+		key    string
+		nested bool
 		ruleID string
 	}{
 		{"top-level-duplicate",
 			`{"api_key":"` + secretAPIKey + `","api_key":"placeholder"}`,
-			secretAPIKey, "placeholder", "secrets:api_key"},
+			secretAPIKey, "placeholder", "api_key", false, "secrets:api_key"},
 		{"nested-duplicate",
 			`{"outer":{"token":"` + nestedSecret + `","token":"changeme"}}`,
-			nestedSecret, "changeme", "secrets:assignment"},
+			nestedSecret, "changeme", "token", true, "secrets:assignment"},
 		{"top-level-assignment-duplicate",
 			`{"api_key":"` + assignedSecret + `","api_key":"placeholder"}`,
-			assignedSecret, "placeholder", "secrets:assignment"},
+			assignedSecret, "placeholder", "api_key", false, "secrets:assignment"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -1085,8 +1115,94 @@ func TestRedactionJSONDuplicateKeysAreNeverShadowed(t *testing.T) {
 			if !strings.Contains(next, test.kept) {
 				t.Errorf("the later benign member was lost: %s", next)
 			}
+			decoded, err := decodeOrderedJSON(next)
+			if err != nil {
+				t.Fatalf("decoding ordered output %s: %v", next, err)
+			}
+			obj, ok := decoded.(redactionJSONObject)
+			if !ok {
+				t.Fatalf("decoded output = %T, want redactionJSONObject", decoded)
+			}
+			if test.nested {
+				if len(obj.members) != 1 || obj.members[0].key != "outer" {
+					t.Fatalf("outer members = %+v, want one outer key", obj.members)
+				}
+				obj, ok = obj.members[0].value.(redactionJSONObject)
+				if !ok {
+					t.Fatalf("outer value = %T, want redactionJSONObject", obj.members[0].value)
+				}
+			}
+			if len(obj.members) != 2 {
+				t.Fatalf("member count = %d, want 2: %+v", len(obj.members), obj.members)
+			}
+			if obj.members[0].key != test.key || obj.members[1].key != test.key {
+				t.Fatalf("member keys = [%q, %q], want [%q, %q]",
+					obj.members[0].key, obj.members[1].key, test.key, test.key)
+			}
+			firstValue, _ := obj.members[0].value.(string)
+			secondValue, _ := obj.members[1].value.(string)
+			if !redactionCanonicalMarker(firstValue) || secondValue != test.kept {
+				t.Errorf("member values = [%q, %q], want [canonical marker, %q]",
+					firstValue, secondValue, test.kept)
+			}
 		})
 	}
+
+	t.Run("mixed-result-blocks-duplicate-text-and-result", func(t *testing.T) {
+		const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+		raw := `[{"type":"text","text":"` + secretAPIKey + `","text":"benign text",` +
+			`"result":"{\"api_key\":\"` + assignedSecret + `\"}","result":"benign result"},` +
+			`{"type":"image","source":{"media_type":"image/png","data":"` + image + `"}}]`
+		next, facts, err := redactResultBlocks(raw, matcher)
+		if err != nil {
+			t.Fatalf("redacting mixed blocks: %v", err)
+		}
+		if len(facts) != 2 {
+			t.Fatalf("facts = %+v over %q, want two spans", facts, next)
+		}
+		if !json.Valid([]byte(next)) {
+			t.Fatalf("redacted blocks are not valid JSON: %s", next)
+		}
+		for _, absent := range []string{secretAPIKey, assignedSecret} {
+			if strings.Contains(next, absent) {
+				t.Errorf("shadowed block secret %q survived: %s", absent, next)
+			}
+		}
+		if !strings.Contains(next, image) {
+			t.Errorf("image block lost its bytes: %s", next)
+		}
+		decoded, err := decodeOrderedJSON(next)
+		if err != nil {
+			t.Fatalf("decoding ordered blocks: %v", err)
+		}
+		blocks, ok := decoded.([]any)
+		if !ok || len(blocks) != 2 {
+			t.Fatalf("blocks = %+v, want 2 blocks", decoded)
+		}
+		firstBlock, ok := blocks[0].(redactionJSONObject)
+		if !ok || len(firstBlock.members) != 5 {
+			t.Fatalf("first block members = %+v, want 5 ordered members", blocks[0])
+		}
+		wantKeys := []string{"type", "text", "text", "result", "result"}
+		for i, wantKey := range wantKeys {
+			if firstBlock.members[i].key != wantKey {
+				t.Fatalf("member[%d].key = %q, want %q", i, firstBlock.members[i].key, wantKey)
+			}
+		}
+		if v, _ := firstBlock.members[1].value.(string); !redactionCanonicalMarker(v) {
+			t.Errorf("first text member = %q, want canonical marker", v)
+		}
+		if v, _ := firstBlock.members[2].value.(string); v != "benign text" {
+			t.Errorf("second text member = %q, want %q", v, "benign text")
+		}
+		if v, _ := firstBlock.members[3].value.(string); !strings.Contains(v, "[ccc:redacted category=secrets") ||
+			strings.Contains(v, assignedSecret) {
+			t.Errorf("first result member = %q, want redacted JSON object", v)
+		}
+		if v, _ := firstBlock.members[4].value.(string); v != "benign result" {
+			t.Errorf("second result member = %q, want %q", v, "benign result")
+		}
+	})
 
 	rawInput := `{"api_key":"` + secretAPIKey + `","api_key":"placeholder"}`
 	conversation := Conversation{
