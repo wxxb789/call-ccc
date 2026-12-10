@@ -402,6 +402,15 @@ func allPositions(binding boundSource) []int {
 	return positions
 }
 
+// identityPositions answers the position->source mapping of a document that keeps every record it read.
+func identityPositions(records int) []int {
+	positions := make([]int, records)
+	for index := range positions {
+		positions[index] = index
+	}
+	return positions
+}
+
 // Bound to the read's own ordinals, not 0..n-1: a source that numbers its own ordinals must stay carried.
 func wholeReadSelection(read Conversation) (closedSelection, error) {
 	selection, _, err := selectFrom(read, strings.Join(spellOrdinalRuns(recordOrdinals(read)), ","), false)

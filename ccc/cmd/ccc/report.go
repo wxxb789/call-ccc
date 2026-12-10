@@ -110,6 +110,7 @@ func writeContinuation(out io.Writer, result ccc.ContinueResult) {
 	writeSelection(out, result.Conversion)
 	writeCompaction(out, result.Conversion)
 	writeSummary(out, result.Conversion)
+	writeRedaction(out, result.Conversion)
 	// Whether this report claims a session the target harness holds, asked once: the identity lines
 	// below are the resume information of an installed session, and a run that published nothing — a
 	// dry run, or a run that stopped before publication — still generated an identity. Printing that
@@ -303,6 +304,48 @@ func writeSummary(out io.Writer, report ccc.ConversionReport) {
 	}
 	if summary.Detail != "" {
 		fmt.Fprintf(out, "                %s\n", oneLine(summary.Detail))
+	}
+}
+
+// writeRedaction prints a redacted conversion's own block. It names the rules, the regions and the
+// audited counts only: a report never repeats a matched byte, a custom pattern or a surrounding snippet.
+func writeRedaction(out io.Writer, report ccc.ConversionReport) {
+	redaction := report.Redaction
+	if redaction == nil {
+		return
+	}
+	categories := strings.Join(redaction.Categories, ",")
+	if categories == "" {
+		categories = "none"
+	}
+	fmt.Fprintf(out, "  redaction:    categories %s, custom patterns %d, eligible %v, preserved %d %v\n",
+		categories, redaction.CustomPatternCount, redaction.EligibleRegions,
+		redaction.PreservedRegions.Count, redaction.PreservedRegions.Regions)
+	if notApplicable := redaction.NotApplicable; notApplicable != nil && notApplicable.Count > 0 {
+		fmt.Fprintf(out, "  not-applicable: %d record(s) %v\n",
+			notApplicable.Count, notApplicable.Regions)
+	}
+	counts := make([]string, 0, len(redaction.CategoryCounts))
+	for _, category := range []string{
+		ccc.RedactionCategorySecrets, ccc.RedactionCategoryPII, ccc.RedactionCategoryCustom,
+	} {
+		if count := redaction.CategoryCounts[category]; count > 0 {
+			counts = append(counts, fmt.Sprintf("%s %d", category, count))
+		}
+	}
+	if len(counts) == 0 {
+		counts = append(counts, "none")
+	}
+	fmt.Fprintf(out, "  redacted:     %s; %d record(s), %d span(s), %d -> %d bytes\n",
+		strings.Join(counts, ", "), redaction.Totals.RecordsRedacted,
+		redaction.Totals.SpansRedacted, redaction.Totals.OriginalBytes,
+		redaction.Totals.ReplacementBytes)
+	fmt.Fprintf(out, "  redaction set: inspected %d, preserved %d, redacted %d, unchanged %d; affected %v\n",
+		redaction.Totals.RecordsInspected, redaction.Totals.RecordsPreserved,
+		redaction.Totals.RecordsRedacted, redaction.Totals.RecordsUnchanged,
+		redaction.AffectedOrdinals)
+	if redaction.Detail != "" {
+		fmt.Fprintf(out, "                %s\n", oneLine(redaction.Detail))
 	}
 }
 

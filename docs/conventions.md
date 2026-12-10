@@ -48,6 +48,8 @@ internal/ccc/       continuation core: conversation document, readers, archive a
                     compaction_selection.go, compaction_rebind.go),
                     explicit summaries (summary.go, summary_artifact.go, summary_render.go,
                     summary_file.go, summarize.go),
+                    minimal redaction (redaction.go, redaction_rules.go, redaction_json.go,
+                    redaction_apply.go),
                     and the shared writer, tree-lowering, and install/verify/probe machinery
                     (writer_shared.go, source_tree.go, route_shared.go)
 internal/ccc/parity the canonical dump and the oracle a pristine checkout runs too
@@ -78,8 +80,8 @@ docs/evidence/      one evidence record per increment: real commands, exit codes
 docs/upstream.md    the carried AgentsView pin, its declared deviations and the update procedure
 docs/decisions/     append-only record of decisions taken and defaults chosen
 scripts/            harness entry points (gate, knobs, carry importer, parity, comparison,
-                    codex-native-check, codex-selected-native-check (0009d's selected arm, and 0010's
-                    --compaction arms),
+                    codex-native-check, codex-selected-native-check (0009d's selected arm, 0010's
+                    --compaction arms, 0011's --summary arms and 0012's --redact arm),
                     claude-native-check (whose --selection arm is 0021's), pi-native-check
                     (whose --selection arm is 0018's),
                     omp-native-check (whose --selection arm is 0019's), opencode-native-check

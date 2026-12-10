@@ -29,6 +29,7 @@ inside that directory and nothing else is written. It is **not** a gate step: it
         --exclude "Four attempts with exponential backoff"
     python3 scripts/codex-selected-native-check.py --compaction light
     python3 scripts/codex-selected-native-check.py --compaction dense --compaction-protect 0-1
+    python3 scripts/codex-selected-native-check.py --redact secrets,pii
     python3 scripts/codex-selected-native-check.py --json
 
 `--compaction POLICY` is goal 0010's arm: it converts the evidence-rich compaction fixture with
@@ -41,6 +42,15 @@ compacted document is claimed from the file alone: the assertions are read off `
 
 Exit codes: 0 every check passed; 1 a check failed; 2 the harness could not run (no Codex, no Go
 toolchain, a missing fixture).
+
+`--redact CATEGORIES [--redact-pattern REGEX]` is goal 0012's arm: it converts the committed redaction
+fixture with the built-in rules and the fixture's own custom expression (a caller-supplied
+`--redact-pattern` is added to it), then asks the same Codex loader for its view. The report checks read
+`conversion.redaction` (non-null collections, reconciled totals, full digests, one redaction disposition
+per record, narrowed loss categories and no plaintext or raw pattern anywhere in the document), and the
+view checks require the synthetic fixture values to be absent while the `[ccc:redacted …]` markers and
+surrounding prose are present. The arm re-derives that one fixture, so it cannot be combined with the
+compaction or summary arms; the composition of the transforms is pinned by the Go tests.
 """
 
 from __future__ import annotations
@@ -114,6 +124,16 @@ SUMMARY_STYLES = ("brief", "evidence", "decisions")
 SUMMARY_MODES = ("prepend", "replace")
 SUMMARY_DISPOSITIONS = ("summarized_kept", "summarized_replaced", "retained", "omitted")
 SUMMARY_MAX_BYTES = 65536
+
+#: Goal 0012's redaction arm: the committed fixture holding synthetic secret/PII/multi-byte shapes, the
+#: custom expression its tests supply, and the values neither the loader's view nor the report may hold.
+REDACTION_SESSION = "1e5a7c90-2b4d-4f61-8a3e-7c9d0b1f2a46"
+REDACTION_PATTERN = r"CCC-CUSTOM-[0-9a-f]{6}"
+REDACTION_SELECTION = "0-"
+REDACTION_EXPECTED = ("Check the redaction fixture:", "The fixture values were recorded")
+REDACTION_SECRETS = ("abcabcabcabcabcabc", "hunter2hunter2", "redaction.fixture@example.invalid",
+                     "4111 1111 1111 1111", "202 555 0147", "CCC-CUSTOM-7f3a9c")
+REDACTION_LOSSES = ("redacted_dialogue", "redacted_tool_results", "redacted_tool_inputs")
 
 
 def region_count(regions: object) -> int | None:
@@ -273,6 +293,64 @@ def compaction_checks(document: dict, policy: str) -> bool:
     return ok and protected_ok
 
 
+def redaction_checks(document: dict, patterns: list[str]) -> bool:
+    """Record the redaction audit's own report checks, and answer whether they passed."""
+    conversion = document.get("conversion") or {}
+    redaction = conversion.get("redaction") or {}
+    spans = redaction.get("redacted_spans") or []
+    totals = redaction.get("totals") or {}
+    ok = bool(spans) and bool(redaction.get("categories"))
+    record("the conversion reports the redaction it performed", ok,
+           f"categories={redaction.get('categories')}, spans={len(spans)}, totals={totals}")
+    lists = all(isinstance(redaction.get(field), list) for field in (
+        "categories", "custom_pattern_sha256", "eligible_regions", "redacted_spans",
+        "affected_ordinals"))
+    record("every redaction collection is a JSON array", lists,
+           ", ".join(f"{field}={redaction.get(field)!r}" for field in (
+               "categories", "custom_pattern_sha256", "eligible_regions", "affected_ordinals")))
+    ok = ok and lists
+    original = sum(int(span.get("original_bytes") or 0) for span in spans)
+    replacement = sum(int(span.get("replacement_bytes") or 0) for span in spans)
+    reconciled = (int(totals.get("spans_redacted") or 0) == len(spans)
+                  and int(totals.get("original_bytes") or 0) == original
+                  and int(totals.get("replacement_bytes") or 0) == replacement
+                  and int(totals.get("records_redacted") or 0) > 0)
+    record("the audit's totals are the spans' own sums", reconciled,
+           f"spans {original} -> {replacement}, totals {totals.get('original_bytes')} -> "
+           f"{totals.get('replacement_bytes')}")
+    ok = ok and reconciled
+    audited = all(isinstance(span.get("redacted_sha256"), str)
+                  and len(span["redacted_sha256"]) == 64
+                  and int(span.get("replacement_bytes") or 0) == len(span.get("marker") or "")
+                  and str(span.get("marker") or "").startswith("[ccc:redacted category=")
+                  for span in spans)
+    record("every span names its full digest and the marker it wrote", audited,
+           f"{len(spans)} span(s)")
+    ok = ok and audited
+    dispositions = conversion.get("record_dispositions") or []
+    covered = bool(dispositions) and all(row.get("redaction") for row in dispositions)
+    record("every source record carries its redaction disposition", covered,
+           f"{len(dispositions)} row(s)")
+    ok = ok and covered
+    losses = {loss.get("category"): loss for loss in conversion.get("losses") or []
+              if loss.get("disposition") == "narrowed"}
+    losses_ok = all(category in losses for category in REDACTION_LOSSES)
+    record("every redaction loss category is reported as narrowed", losses_ok,
+           ", ".join(f"{category}={losses.get(category, {}).get('count')}"
+                     for category in REDACTION_LOSSES))
+    ok = ok and losses_ok
+    digests = redaction.get("custom_pattern_sha256") or []
+    custom_ok = len(digests) == int(redaction.get("custom_pattern_count") or 0)
+    record("the audit counts its custom patterns without echoing them", custom_ok,
+           f"count={redaction.get('custom_pattern_count')}, digests={len(digests)}")
+    ok = ok and custom_ok
+    encoded = json.dumps(document)
+    leaked = [needle for needle in REDACTION_SECRETS + tuple(patterns) if needle in encoded]
+    record("the report holds no redacted plaintext or raw pattern", not leaked,
+           "clean" if not leaked else f"leaked {len(leaked)} value(s)")
+    return ok and not leaked
+
+
 def summary_checks(
     document: dict, *, origin: str, style: str, mode: str, keep_recent: int
 ) -> bool:
@@ -428,6 +506,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="trailing carried records kept verbatim under replace (default: 2)")
     parser.add_argument("--summary-max-bytes", type=int, default=None,
                         help=f"summary body byte budget (default: {SUMMARY_MAX_BYTES} for a file)")
+    parser.add_argument("--redact", default=None,
+                        help="also redact built-in categories (secrets, pii or all; goal 0012)")
+    parser.add_argument("--redact-pattern", action="append", default=None, dest="redact_patterns",
+                        help=f"also redact this RE2 expression (repeatable; the redaction arm supplies "
+                             f"{REDACTION_PATTERN})")
     parser.add_argument("--expect", action="append", default=None,
                         help="a text the target's own view must show (repeatable; defaults to the fixture's "
                              "selected prompt and first answer)")
@@ -449,9 +532,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.summary_keep_recent < 0:
         parser.error("--summary-keep-recent is a count of carried records at or above 0")
     summary_mode = args.summary_mode or "prepend"
+    redaction_enabled = bool(args.redact or args.redact_patterns)
+    if redaction_enabled and (args.compaction or summary_enabled):
+        parser.error("--redact cannot be combined with --compaction or --summary/--summary-file in "
+                     "this harness: every arm re-derives its own committed fixture, and the composition "
+                     "is pinned by the Go tests")
+    if redaction_enabled:
+        args.redact_patterns = [REDACTION_PATTERN] + [
+            pattern for pattern in args.redact_patterns or [] if pattern != REDACTION_PATTERN]
+    redaction_session = redaction_enabled
     session = args.session or (
+        REDACTION_SESSION if redaction_session else
         COMPACTION_SESSION if (args.compaction or summary_enabled) else SOURCE_SESSION)
     selection = args.selection or (
+        REDACTION_SELECTION if redaction_session else
         COMPACTION_SELECTION if (args.compaction or summary_enabled) else DEFAULT_SELECTION)
     if summary_enabled:
         expected = tuple(args.expect or (COMPACTION_PROMPT,))
@@ -461,6 +555,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.compaction:
         expected = tuple(args.expect or (COMPACTION_PROMPT,))
         excluded = tuple(args.exclude or ())
+    elif redaction_session:
+        expected = tuple(args.expect or REDACTION_EXPECTED)
+        excluded = tuple(args.exclude or REDACTION_SECRETS)
     else:
         expected = tuple(args.expect or DEFAULT_EXPECTED)
         excluded = tuple(args.exclude or DEFAULT_EXCLUDED)
@@ -500,6 +597,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.compaction:
         print(f"compaction:  {args.compaction} (protect {args.compaction_protect!r}, "
               f"recent {args.compaction_protect_recent})")
+    if redaction_enabled:
+        print(f"redaction:   categories {args.redact or 'none'}, "
+              f"patterns {len(args.redact_patterns or [])}")
     print(f"scratch:     {scratch}")
     print()
 
@@ -518,6 +618,10 @@ def main(argv: list[str] | None = None) -> int:
             "--select", selection, "--target-home", str(home), "--target-binary", codex,
             "--verify", "none", "--json",
         ]
+        if args.redact:
+            convert_args += ["--redact", args.redact]
+        for pattern in args.redact_patterns or []:
+            convert_args += ["--redact-pattern", pattern]
         if args.compaction:
             convert_args += ["--compact", args.compaction,
                              "--protect", args.compaction_protect,
@@ -576,6 +680,9 @@ def main(argv: list[str] | None = None) -> int:
                 document, origin="external-file", style=summary_file_style(args.summary_file),
                 mode=summary_mode, keep_recent=args.summary_keep_recent)
             selection_ok = selection_ok and summary_ok
+        if redaction_enabled:
+            redaction_ok = redaction_checks(document, list(args.redact_patterns or []))
+            selection_ok = selection_ok and redaction_ok
         structure_ok = structure.get("state") == "verified" and (
             summary_enabled or (structure.get("selection") or {}).get("records")
             == len(conversion.get("record_dispositions") or []))
@@ -636,6 +743,9 @@ def main(argv: list[str] | None = None) -> int:
             for text in expected:
                 record(f"the target's own view shows the protected text verbatim: {text[:48]!r}",
                        text in history, f"{len(history)} characters of view")
+        if redaction_enabled:
+            record("the target's own view carries the redaction provenance marker",
+                   "[ccc:redacted category=" in history, f"{len(history)} characters of view")
 
         if args.summary:
             artifact_path = scratch / "summary-artifact.json"
@@ -739,6 +849,8 @@ def main(argv: list[str] | None = None) -> int:
                 "installed": str(installed),
                 "selection": selection,
                 "compaction": args.compaction,
+                "redaction": args.redact,
+                "redaction_patterns": list(args.redact_patterns or []),
                 "summary": args.summary,
                 "summary_mode": summary_mode if summary_enabled else None,
                 "summary_file": str(args.summary_file) if args.summary_file else None,

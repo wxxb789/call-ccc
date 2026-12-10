@@ -72,6 +72,7 @@ type ConversionReport struct {
 	Dispositions   []SelectionDisposition `json:"record_dispositions,omitempty"`
 	Compaction     *CompactionReport      `json:"compaction,omitempty"`
 	Summary        *SummaryReport         `json:"summary,omitempty"`
+	Redaction      *RedactionReport       `json:"redaction,omitempty"`
 }
 
 type SelectionDisposition struct {
@@ -85,6 +86,7 @@ type SelectionDisposition struct {
 	Lost        []string `json:"lost,omitempty"`
 	Compaction  string   `json:"compaction,omitempty"`
 	Summary     string   `json:"summary,omitempty"`
+	Redaction   string   `json:"redaction,omitempty"`
 }
 
 type TargetReport struct {

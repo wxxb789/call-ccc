@@ -140,9 +140,9 @@ func (plan *compactionPlan) compactRecord(
 ) (Message, []CompactionSpan, error) {
 	compacted := frozenRecord(message)
 	var spans []CompactionSpan
-	if text, writable := compactionDialogueText(compacted); writable {
+	if text, writable := dialogueWritableText(compacted); writable {
 		if next, action, changed := plan.compactText(text, plan.settings.dialogueBytes); changed {
-			applyCompactionDialogue(&compacted, next)
+			applyDialogueText(&compacted, next)
 			spans = append(spans, newCompactionSpan(
 				message.Ordinal, position, CompactionSpanDialogue, "", text, next, action))
 		}
@@ -203,12 +203,12 @@ func (plan *compactionPlan) compactRecord(
 
 // dialogueOf's own answer, never a reading of Content beside a projection; whitespace-only text is not
 // dialogue, and the target writers report it with their own category.
-func compactionDialogueText(message Message) (string, bool) {
+func dialogueWritableText(message Message) (string, bool) {
 	text := dialogueOf(message).Text
 	return text, text != "" && strings.TrimSpace(text) != ""
 }
 
-func applyCompactionDialogue(message *Message, text string) {
+func applyDialogueText(message *Message, text string) {
 	if strings.TrimSpace(message.Dialogue) != "" || message.DialogueProjected {
 		message.Dialogue = text
 		return

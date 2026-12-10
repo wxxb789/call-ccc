@@ -51,7 +51,16 @@ func rebindSelection(original closedSelection, compacted Conversation) (closedSe
 		}
 		return bounds[place.position].results[place.index], nil
 	}
-	product := closedSelection{binding: next}
+	// The rewrite preserves record, call and result counts and order, so the omissions the original
+	// selection already states are true of the document it is re-bound over: dropping them would report
+	// a loss count of zero for a class the unflagged conversion reports.
+	product := closedSelection{
+		binding:           next,
+		withheld:          original.withheld,
+		inactiveBranch:    original.inactiveBranch,
+		unresolvedParents: original.unresolvedParents,
+		unpaired:          original.unpaired,
+	}
 	product.records = make([]closedRecord, 0, len(original.records))
 	for _, record := range original.records {
 		position, placed := positionOf[record.id]

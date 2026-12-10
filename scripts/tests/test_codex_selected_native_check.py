@@ -10,7 +10,9 @@ its own red arm.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
@@ -388,6 +390,120 @@ class CompactionChecks(unittest.TestCase):
         subject = compaction_document()
         subject["conversion"]["compaction"]["protected_regions"]["explicit_protect"]["count"] = 0
         self.assertFalse(self.run_checks(subject))
+
+
+def redaction_document() -> dict:
+    """One redacted conversion report in the shape the CLI writes."""
+    marker = "[ccc:redacted category=secrets sha256=abcdef12]"
+    spans = [
+        {"ordinal": index, "position": index, "kind": "dialogue", "category": "secrets",
+         "rule_id": "secrets:assignment", "original_bytes": 18,
+         "replacement_bytes": len(marker), "redacted_sha256": "b" * 64, "marker": marker}
+        for index in (0, 1)
+    ]
+    return {
+        "conversion": {
+            "redaction": {
+                "categories": ["pii", "secrets", "custom"],
+                "custom_pattern_count": 1,
+                "custom_pattern_sha256": ["a" * 64],
+                "eligible_regions": ["0-2"],
+                "preserved_regions": {"count": 0, "regions": []},
+                "category_counts": {"secrets": 2},
+                "redacted_spans": spans,
+                "affected_ordinals": ["0-1"],
+                "totals": {"records_inspected": 3, "records_preserved": 0,
+                           "records_redacted": 2, "records_unchanged": 1, "spans_redacted": 2,
+                           "original_bytes": 36, "replacement_bytes": 2 * len(marker)},
+            },
+            "record_dispositions": [
+                {"position": 0, "redaction": "redacted"},
+                {"position": 1, "redaction": "redacted"},
+                {"position": 2, "redaction": "unchanged"},
+            ],
+            "losses": [{"category": category, "disposition": "narrowed", "count": 1}
+                       for category in NATIVE_CHECK.REDACTION_LOSSES],
+        },
+    }
+
+
+class RedactionChecks(unittest.TestCase):
+    """The redaction arm's report reading, with one red arm per assertion it makes."""
+
+    def run_checks(self, subject: dict, patterns: list[str] | None = None) -> bool:
+        saved = list(NATIVE_CHECK.RESULTS)
+        NATIVE_CHECK.RESULTS.clear()
+        try:
+            return NATIVE_CHECK.redaction_checks(subject, patterns or [])
+        finally:
+            NATIVE_CHECK.RESULTS[:] = saved
+
+    def test_a_coherent_report_passes(self) -> None:
+        self.assertTrue(self.run_checks(redaction_document()))
+
+    def test_an_empty_span_set_is_red(self) -> None:
+        subject = redaction_document()
+        subject["conversion"]["redaction"]["redacted_spans"] = []
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_null_collection_is_red(self) -> None:
+        subject = redaction_document()
+        subject["conversion"]["redaction"]["affected_ordinals"] = None
+        self.assertFalse(self.run_checks(subject))
+
+    def test_unreconciled_totals_are_red(self) -> None:
+        subject = redaction_document()
+        subject["conversion"]["redaction"]["totals"]["original_bytes"] = 1
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_short_digest_is_red(self) -> None:
+        subject = redaction_document()
+        subject["conversion"]["redaction"]["redacted_spans"][0]["redacted_sha256"] = "b" * 8
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_marker_that_disagrees_with_its_length_is_red(self) -> None:
+        subject = redaction_document()
+        subject["conversion"]["redaction"]["redacted_spans"][0]["replacement_bytes"] += 1
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_record_without_a_redaction_disposition_is_red(self) -> None:
+        subject = redaction_document()
+        subject["conversion"]["record_dispositions"][1].pop("redaction")
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_missing_loss_category_is_red(self) -> None:
+        subject = redaction_document()
+        subject["conversion"]["losses"].pop()
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_custom_digest_count_that_disagrees_is_red(self) -> None:
+        subject = redaction_document()
+        subject["conversion"]["redaction"]["custom_pattern_sha256"] = []
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_redacted_plaintext_is_red(self) -> None:
+        subject = redaction_document()
+        subject["warnings"] = ["the value redaction.fixture@example.invalid stayed"]
+        self.assertFalse(self.run_checks(subject))
+
+    def test_a_raw_custom_pattern_is_red(self) -> None:
+        subject = redaction_document()
+        subject["conversion"]["redaction"]["detail"] = NATIVE_CHECK.REDACTION_PATTERN
+        self.assertFalse(self.run_checks(subject, [NATIVE_CHECK.REDACTION_PATTERN]))
+
+
+class RedactionArmArguments(unittest.TestCase):
+    """The redaction arm re-derives one committed fixture, so a combination it cannot read says so."""
+
+    def test_a_redaction_combined_with_compaction_is_refused(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as refusal:
+            NATIVE_CHECK.main(["--redact", "secrets", "--compaction", "light"])
+        self.assertEqual(refusal.exception.code, 2)
+
+    def test_a_redaction_combined_with_a_summary_is_refused(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as refusal:
+            NATIVE_CHECK.main(["--redact", "secrets", "--summary", "brief"])
+        self.assertEqual(refusal.exception.code, 2)
 
 
 if __name__ == "__main__":

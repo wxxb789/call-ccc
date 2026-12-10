@@ -118,7 +118,8 @@ secret corpora). Reports the exact scope and file count.
 - `scripts/{codex,claude,pi,omp,opencode,vscode-copilot,visualstudio-copilot}-native-check.py`, `scripts/codex-selected-native-check.py`
   (goal 0009d's selected Codex arm, goal 0010's `--compaction light|dense` arms, which also ask the
   loader's own view for the provenance marker and the protected texts, and goal 0011's `--summary`
-  arms, including the `ccc summarize` artifact round trip), `scripts/pi-native-check.py --selection` (goal 0018's selected Pi
+  arms, including the `ccc summarize` artifact round trip, and goal 0012's `--redact` arm, which asks
+  the loader's view for the redaction markers and their surrounding prose), `scripts/pi-native-check.py --selection` (goal 0018's selected Pi
   arm), `scripts/omp-native-check.py --selection` (goal 0019's selected OMP arm) and
   `scripts/opencode-native-check.py --selection` (goal 0020's selected OpenCode arm), and
   `scripts/claude-native-check.py --selection` (goal 0021's selected Claude Code arm, whose markers are
