@@ -434,18 +434,60 @@ test keeps its `}`; `]` still does not stop it, because that is the marker's own
 behind it are what a forged prefix was written to shield. The two quoted arms are separate rules with
 the same identity, so a value both arms reach answers one span and the audit names one rule.
 
-## 10. Gate and race
+## 10. PR #44 Codex review repairs (Stage 5b Round 2)
+
+Codex review `6273245679` raised two P2 findings against `c9776f3`; each was reproduced red before the
+fix and verified green afterward:
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestRedactionJSON(NumbersAndScalarResultsAreScanned|DuplicateKeysAreNeverShadowed)' ./internal/ccc/
+    redaction_review_test.go:997: the scalar tool result reported ... SpansRedacted:0 ..., want one span
+--- FAIL: TestRedactionJSONNumbersAndScalarResultsAreScanned (0.06s)
+    redaction_review_test.go:1073: facts = [] over "{\"api_key\":\"sk-proj-REAL_SECRET_1234567890\",\"api_key\":\"placeholder\"}", want one secrets:api_key span
+    redaction_review_test.go:1073: facts = [] over "{\"outer\":{\"token\":\"REAL_SECRET_XYZ123\",\"token\":\"changeme\"}}", want one secrets:assignment span
+    redaction_review_test.go:1073: facts = [] over "{\"api_key\":\"abcdefgh123456789\",\"api_key\":\"placeholder\"}", want one secrets:assignment span
+    redaction_review_test.go:1109: the duplicate-key tool input reported ... SpansRedacted:0 ..., want one span
+--- FAIL: TestRedactionJSONDuplicateKeysAreNeverShadowed (0.06s)
+FAIL
+```
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestRedactionJSON(NumbersAndScalarResultsAreScanned|DuplicateKeysAreNeverShadowed)' ./internal/ccc/
+=== RUN   TestRedactionJSONNumbersAndScalarResultsAreScanned
+=== RUN   TestRedactionJSONNumbersAndScalarResultsAreScanned/object-number
+=== RUN   TestRedactionJSONNumbersAndScalarResultsAreScanned/array-number
+--- PASS: TestRedactionJSONNumbersAndScalarResultsAreScanned (0.06s)
+    --- PASS: TestRedactionJSONNumbersAndScalarResultsAreScanned/object-number (0.00s)
+    --- PASS: TestRedactionJSONNumbersAndScalarResultsAreScanned/array-number (0.00s)
+=== RUN   TestRedactionJSONDuplicateKeysAreNeverShadowed
+=== RUN   TestRedactionJSONDuplicateKeysAreNeverShadowed/top-level-duplicate
+=== RUN   TestRedactionJSONDuplicateKeysAreNeverShadowed/nested-duplicate
+=== RUN   TestRedactionJSONDuplicateKeysAreNeverShadowed/top-level-assignment-duplicate
+--- PASS: TestRedactionJSONDuplicateKeysAreNeverShadowed (0.06s)
+    --- PASS: TestRedactionJSONDuplicateKeysAreNeverShadowed/top-level-duplicate (0.00s)
+    --- PASS: TestRedactionJSONDuplicateKeysAreNeverShadowed/nested-duplicate (0.00s)
+    --- PASS: TestRedactionJSONDuplicateKeysAreNeverShadowed/top-level-assignment-duplicate (0.00s)
+PASS
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.615s
+```
+
+| finding | repair | test |
+| --- | --- | --- |
+| P2 lone numeric tool-result text (`4111111111111111`) and `json.Number` leaves bypass redaction | `isStructuredJSON` restricts JSON-AST walking to `{...}` / `[...]` so scalar payloads run through `matcher.redactText` directly; inside structured JSON, `redactJSONValue` scans `json.Number` leaves and replaces matches with the canonical marker string while keeping valid JSON | `TestRedactionJSONNumbersAndScalarResultsAreScanned` |
+| P2 duplicate JSON object keys overwrite earlier secrets when decoded into `map[string]any` | `decodeOrderedJSON` / `encodeOrderedJSON` walk objects as ordered member slices (`redactionJSONObject`), scanning and preserving every occurrence of duplicate keys in both `redactJSONText` and `redactResultBlocks` | `TestRedactionJSONDuplicateKeysAreNeverShadowed` |
+
+## 11. Gate and race
 
 ```text
 $ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	99.984s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	60.540s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	123.955s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	76.140s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.092s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.449s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.826s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.974s
 
 $ env -u GOROOT python scripts/gate.py
 gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0012
@@ -455,10 +497,10 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: ... is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked
-  PASS     selftest    Ran 645 tests in 63.178s (rc=0)
+  PASS     selftest    Ran 645 tests in 69.112s (rc=0)
   PASS     parity      … | files seen by git: 5928 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   ... | docs/evidence/0012-citations.tsv: 52 row(s) verified | ...
+  PASS     citations   ... | docs/evidence/0012-citations.tsv: 54 row(s) verified | ...
   PASS     secrets     no leaks found in 355 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 
@@ -469,6 +511,6 @@ $ { git ls-files --eol; git ls-files --eol --others --exclude-standard; } | grep
 The portability SKIP is the host's pre-existing cached checkout at another revision, named by the
 checker itself; it is not a step this increment changed. Every required step (`parity`, `oraclelock`,
 `citations`, `selftest`) is `PASS`, the `test` step runs all four Go packages, the citation manifest
-verifies 52 rows for this increment, and the secrets scan finds no leak in the 355 project-owned files.
+verifies 54 rows for this increment, and the secrets scan finds no leak in the 355 project-owned files.
 The EOL command covers tracked and untracked project files and reports zero `i/crlf`; the tracked-only
 `git ls-files --eol` reports the same zero.

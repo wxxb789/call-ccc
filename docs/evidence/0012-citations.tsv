@@ -66,3 +66,6 @@ R3-placeholder-whole	TestRedactionPlaceholderExemptionIsWholeValueOnly	./interna
 R3-marker-piece-cursor	TestRedactionPiecesPastOneMarkerStartAtTheCursor	./internal/ccc	disjoint pieces past each existing marker
 # Re-review R2 repairs (Stage 5b R1b), one row per repaired finding.
 R4-assignment-delimiters	TestRedactionAssignmentKeepsTheTextsDelimiters	./internal/ccc	assignment value end, stand-ins and quoted values
+# PR #44 Codex review repairs (Stage 5b Round 2), one row per repaired finding.
+R5-json-numbers	TestRedactionJSONNumbersAndScalarResultsAreScanned	./internal/ccc	scalar numeric tool results and JSON number leaves
+R5-json-duplicate-keys	TestRedactionJSONDuplicateKeysAreNeverShadowed	./internal/ccc	order-preserving duplicate-key JSON redaction

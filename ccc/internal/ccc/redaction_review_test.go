@@ -969,3 +969,147 @@ func TestRedactionRedactsAnImportedSummaryFile(t *testing.T) {
 		})
 	}
 }
+
+// TestRedactionJSONNumbersAndScalarResultsAreScanned pins both halves of the numeric-payload bypass: a
+// linked tool result whose decoded text is a lone card number runs through the text rules, and a numeric
+// member inside a JSON object or array is scanned without breaking valid JSON.
+func TestRedactionJSONNumbersAndScalarResultsAreScanned(t *testing.T) {
+	const card = "4111111111111111"
+	conversation := Conversation{
+		Source: SourceIdentity{Provider: claudeCodeProvider, SessionID: "scalar-card-result",
+			Cwd: "/home/user/code/redaction"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "assistant", DialogueProjected: true, Dialogue: "reading the card",
+				ToolCalls: []ToolCall{{ToolUseID: "call_card", Name: "Read",
+					InputJSON: `{"file_path":"/tmp/card.txt"}`}}},
+			{Ordinal: 1, Role: "user", ToolResults: []ToolResult{{
+				ToolUseID: "call_card", Status: "completed",
+				ContentRaw: card, ContentDecoded: true, ContentSize: len(card),
+			}}},
+		},
+	}
+	run := runSyntheticRedactionRoute(t, TargetCodex, conversation, func(options *ContinueOptions) {
+		options.Redact = new(RedactionCategoryPII)
+	})
+	report := run.result.Conversion.Redaction
+	if report == nil || report.Totals.SpansRedacted != 1 {
+		t.Fatalf("the scalar tool result reported %+v, want one span", report)
+	}
+	if report.RedactedSpans[0].Kind != RedactionSpanToolResult ||
+		report.RedactedSpans[0].RuleID != "pii:payment_card" {
+		t.Errorf("span = %+v, want a pii:payment_card tool_result span", report.RedactedSpans[0])
+	}
+	if bytes.Contains(run.bytes, []byte(card)) {
+		t.Errorf("the installed artifact leaked the lone card number:\n%s", run.bytes)
+	}
+	if !bytes.Contains(run.bytes, []byte("[ccc:redacted category=pii")) {
+		t.Error("the installed artifact carries no pii redaction marker")
+	}
+
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategoryPII))
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{"object-number", `{"card":` + card + `,"count":2}`},
+		{"array-number", `[` + card + `,2]`},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			next, facts, err := redactJSONText(test.raw, matcher)
+			if err != nil {
+				t.Fatalf("redacting %s: %v", test.raw, err)
+			}
+			if len(facts) != 1 || facts[0].ruleID != "pii:payment_card" {
+				t.Fatalf("facts = %+v over %q, want one pii:payment_card span", facts, next)
+			}
+			if !json.Valid([]byte(next)) {
+				t.Fatalf("the redacted payload is not valid JSON: %s", next)
+			}
+			if strings.Contains(next, card) {
+				t.Errorf("the redacted payload leaked the card number: %s", next)
+			}
+			if !strings.Contains(next, "[ccc:redacted category=pii") {
+				t.Errorf("the redacted payload carries no pii marker: %s", next)
+			}
+			if !strings.Contains(next, "2") {
+				t.Errorf("redaction moved the untouched number: %s", next)
+			}
+		})
+	}
+}
+
+// TestRedactionJSONDuplicateKeysAreNeverShadowed pins the ordered JSON walk: an earlier member with the
+// same key is audited and redacted in place instead of being overwritten by a later benign member.
+func TestRedactionJSONDuplicateKeysAreNeverShadowed(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
+	secretAPIKey := "s" + "k-proj-" + "REAL_SECRET_1234567890"
+	nestedSecret := "REAL_SECRET_XYZ123"
+	assignedSecret := "abcdefgh" + "123456789"
+	cases := []struct {
+		name   string
+		raw    string
+		secret string
+		kept   string
+		ruleID string
+	}{
+		{"top-level-duplicate",
+			`{"api_key":"` + secretAPIKey + `","api_key":"placeholder"}`,
+			secretAPIKey, "placeholder", "secrets:api_key"},
+		{"nested-duplicate",
+			`{"outer":{"token":"` + nestedSecret + `","token":"changeme"}}`,
+			nestedSecret, "changeme", "secrets:assignment"},
+		{"top-level-assignment-duplicate",
+			`{"api_key":"` + assignedSecret + `","api_key":"placeholder"}`,
+			assignedSecret, "placeholder", "secrets:assignment"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			next, facts, err := redactJSONText(test.raw, matcher)
+			if err != nil {
+				t.Fatalf("redacting %s: %v", test.raw, err)
+			}
+			if len(facts) != 1 || facts[0].ruleID != test.ruleID {
+				t.Fatalf("facts = %+v over %q, want one %s span", facts, next, test.ruleID)
+			}
+			if !json.Valid([]byte(next)) {
+				t.Fatalf("the redacted payload is not valid JSON: %s", next)
+			}
+			if strings.Contains(next, test.secret) {
+				t.Errorf("the shadowed secret survived: %s", next)
+			}
+			if !strings.Contains(next, "[ccc:redacted category=secrets") {
+				t.Errorf("the redacted payload carries no marker: %s", next)
+			}
+			if !strings.Contains(next, test.kept) {
+				t.Errorf("the later benign member was lost: %s", next)
+			}
+		})
+	}
+
+	rawInput := `{"api_key":"` + secretAPIKey + `","api_key":"placeholder"}`
+	conversation := Conversation{
+		Source: SourceIdentity{Provider: claudeCodeProvider, SessionID: "dup-key-tool-input",
+			Cwd: "/home/user/code/redaction"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "assistant", DialogueProjected: true, Dialogue: "calling with duplicate keys",
+				ToolCalls: []ToolCall{{ToolUseID: "call_dup", Name: "Bash", InputJSON: rawInput}}},
+			{Ordinal: 1, Role: "user", ToolResults: []ToolResult{{
+				ToolUseID: "call_dup", Status: "completed",
+				ContentRaw: "ok", ContentDecoded: true, ContentSize: 2,
+			}}},
+		},
+	}
+	run := runSyntheticRedactionRoute(t, TargetCodex, conversation, func(options *ContinueOptions) {
+		options.Redact = new(RedactionCategorySecrets)
+	})
+	report := run.result.Conversion.Redaction
+	if report == nil || report.Totals.SpansRedacted != 1 {
+		t.Fatalf("the duplicate-key tool input reported %+v, want one span", report)
+	}
+	if bytes.Contains(run.bytes, []byte(secretAPIKey)) {
+		t.Errorf("the installed artifact leaked the shadowed tool input secret:\n%s", run.bytes)
+	}
+}
