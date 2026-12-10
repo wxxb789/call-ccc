@@ -50,6 +50,8 @@ internal/ccc/       continuation core: conversation document, readers, archive a
                     summary_file.go, summarize.go),
                     minimal redaction (redaction.go, redaction_rules.go, redaction_json.go,
                     redaction_apply.go),
+                    persisted reasoning traces (reasoning.go, reasoning_transform.go,
+                    reasoning_report.go),
                     and the shared writer, tree-lowering, and install/verify/probe machinery
                     (writer_shared.go, source_tree.go, route_shared.go)
 internal/ccc/parity the canonical dump and the oracle a pristine checkout runs too

@@ -1,23 +1,17 @@
 #!/usr/bin/env python3
 """Native acceptance for a selected Claude Code → Codex conversion (goal 0009d).
 
-This harness answers the half of `0009d`'s D3 that the gate cannot: whether **Codex itself** opens a
-session lowered from a closed selection, and whether its own view of that session holds the selected
-history while the excluded record's marker is absent. It is the selected arm beside
-`scripts/codex-native-check.py`, which is the unflagged baseline and is deliberately not edited by this
-increment.
+This harness answers the half of `0009d`'s D3 the gate cannot: whether **Codex itself** opens a session
+lowered from a closed selection, and whether its own view holds the selected history while the excluded
+marker is absent. It is the selected arm beside `scripts/codex-native-check.py`, which is not edited.
 
-What it does, in order: builds `ccc`; copies a committed Claude Code fixture under a scratch project root
-(the committed bytes are hashed before and after, and the copy is what is converted); converts it with
-`--select SPEC` into an isolated Codex data directory (with `--verify none`: this script's own app-server
-session is the native load, so the conversion is asked only to convert and install); checks the report's
-selection block and its per-record disposition table; reads the installed file back through a second
-`ccc inspect` (the inherited reader, so the conversion's own verdict decides nothing here); asks that data
-directory's own app server to load the thread (`thread/resume`) and reads the harness's own view of it
-(`thread/read`); and asserts that each selected marker appears in that view and every excluded marker
-does not. The source copy and the
-committed fixture tree are compared with their own bytes after the native stages, so a mutation during
-the load is answered by the last comparison rather than by an earlier verdict.
+What it does, in order: builds `ccc`; copies a committed Claude Code fixture (hashed before and after);
+converts it with `--select SPEC` into an isolated Codex data directory with `--verify none`, because the
+script's own app-server session is the native load; checks the selection block and disposition table;
+reads the installed file back through a second `ccc inspect`; asks the data directory's app server to
+load the thread (`thread/resume`) and reads its own view (`thread/read`); and asserts every included
+marker is present and every excluded one absent. The copy and the committed tree are re-hashed after the
+native stages, so a mutation during the load is answered there rather than by an earlier verdict.
 
 The scratch directory is removed at the end unless `--keep` is given; the session this run planted is
 inside that directory and nothing else is written. It is **not** a gate step: it needs the Codex binary
@@ -32,25 +26,27 @@ inside that directory and nothing else is written. It is **not** a gate step: it
     python3 scripts/codex-selected-native-check.py --redact secrets,pii
     python3 scripts/codex-selected-native-check.py --json
 
-`--compaction POLICY` is goal 0010's arm: it converts the evidence-rich compaction fixture with
-`--compact POLICY`, the whole stream selected (`0-`) and the protected regions named, then asks the same
-Codex loader to read the installed session. Its report checks read `conversion.compaction` (policy,
-spans, reconciled totals, full digests, one compaction disposition per record and the narrowed loss
-categories), and its view checks require the provenance marker `[ccc:compacted policy=…` and every
-protected text — the multi-byte prompt included — in the loader's own answer. Nothing about the
-compacted document is claimed from the file alone: the assertions are read off `thread/read`.
+`--compaction POLICY` is goal 0010's arm: it converts the compaction fixture with `--compact POLICY`,
+the whole stream selected and the protected regions named. Its report checks read
+`conversion.compaction` (policy, spans, reconciled totals, full digests, one disposition per record and
+the narrowed losses), and its view checks require `[ccc:compacted policy=…` and every protected text in
+the loader's own answer; nothing about the document is claimed from the file alone.
 
 Exit codes: 0 every check passed; 1 a check failed; 2 the harness could not run (no Codex, no Go
 toolchain, a missing fixture).
 
-`--redact CATEGORIES [--redact-pattern REGEX]` is goal 0012's arm: it converts the committed redaction
-fixture with the built-in rules and the fixture's own custom expression (a caller-supplied
-`--redact-pattern` is added to it), then asks the same Codex loader for its view. The report checks read
-`conversion.redaction` (non-null collections, reconciled totals, full digests, one redaction disposition
-per record, narrowed loss categories and no plaintext or raw pattern anywhere in the document), and the
-view checks require the synthetic fixture values to be absent while the `[ccc:redacted …]` markers and
-surrounding prose are present. The arm re-derives that one fixture, so it cannot be combined with the
-compaction or summary arms; the composition of the transforms is pinned by the Go tests.
+`--redact CATEGORIES [--redact-pattern REGEX]` is goal 0012's arm: it converts the redaction fixture
+with the built-in rules and the fixture's custom expression, then asks the same loader for its view.
+The report checks read `conversion.redaction` (non-null collections, reconciled totals, full digests,
+one disposition per record, narrowed losses and no plaintext or raw pattern), and the view checks
+require the fixture values absent while the `[ccc:redacted …]` markers and prose are present. It cannot
+be combined with the other arms; composition is pinned by the Go tests.
+
+`--reasoning drop|note [--reasoning-max-bytes N]` is goal 0013's arm: it converts the committed
+persisted-reasoning fixture and asks the same Codex loader for its view. Under `drop` the audit must
+reconcile (rows, digests, totals, one reasoning disposition per record, `reasoning_traces_dropped`) and
+the view must hold the preserved dialogue and no trace text; under `note` the view must hold the visible
+`[ccc:reasoning mode=note …]` envelopes and the demoted text. It cannot be combined with the other arms.
 """
 
 from __future__ import annotations
@@ -134,6 +130,15 @@ REDACTION_EXPECTED = ("Check the redaction fixture:", "The fixture values were r
 REDACTION_SECRETS = ("abcabcabcabcabcabc", "hunter2hunter2", "redaction.fixture@example.invalid",
                      "4111 1111 1111 1111", "202 555 0147", "CCC-CUSTOM-7f3a9c")
 REDACTION_LOSSES = ("redacted_dialogue", "redacted_tool_results", "redacted_tool_inputs")
+
+#: Goal 0013's reasoning arm fixture: dialogue+reasoning, a reasoning-only turn, a non-assistant trace
+#: and a multi-byte trace above the excerpt budget.
+REASONING_SESSION = "3d7f2a91-5c4e-4b16-9f82-6a1d0e4c7b53"
+REASONING_SELECTION = "0-"
+REASONING_NOTED = ("[ccc:reasoning mode=note", "I will read the persisted trace first.")
+REASONING_INTACT = ("I will read the persisted trace first.",)
+REASONING_TRACES = ("Reading the fixture's own bytes before answering", "The trace exists only as persisted reasoning text", "A user row's trace is not assistant reasoning")
+REASONING_ACTIONS = ("dropped", "preserved", "excerpted", "noted", "unchanged", "skipped_non_assistant", "skipped_compact_boundary", "skipped_unresolved_dialogue")
 
 
 def region_count(regions: object) -> int | None:
@@ -351,6 +356,84 @@ def redaction_checks(document: dict, patterns: list[str]) -> bool:
     return ok and not leaked
 
 
+def reasoning_checks(document: dict, mode: str, max_bytes: int | None) -> bool:
+    """Record the reasoning audit's own report checks, and answer whether they passed."""
+    conversion = document.get("conversion") or {}
+    reasoning = conversion.get("reasoning") or {}
+    traces = reasoning.get("traces") or []
+    totals = reasoning.get("totals") or {}
+    ok = (reasoning.get("mode") == mode
+          and reasoning.get("target_native_reasoning") is False
+          and isinstance(traces, list) and bool(traces))
+    record("the conversion reports the reasoning transform it performed", ok,
+           f"mode={reasoning.get('mode')!r}, traces={len(traces)}, "
+           f"native={reasoning.get('target_native_reasoning')!r}")
+    expected_max = int(max_bytes or 0)
+    budget_ok = int(reasoning.get("max_bytes") or 0) == expected_max
+    record("the report names the effective trace budget", budget_ok,
+           f"max_bytes={reasoning.get('max_bytes')}, expected={expected_max}")
+    lists = all(isinstance(reasoning.get(field), list) for field in (
+        "eligible_regions", "affected_ordinals", "traces"))
+    record("every reasoning collection is a JSON array", lists,
+           f"eligible={reasoning.get('eligible_regions')!r}, "
+           f"affected={reasoning.get('affected_ordinals')!r}")
+    rows_ok = all(
+        isinstance(trace.get("ordinal"), int) and isinstance(trace.get("position"), int)
+        and isinstance(trace.get("role"), str) and trace.get("action") in REASONING_ACTIONS
+        and int(trace.get("original_bytes") or 0) > 0
+        and isinstance(trace.get("original_sha256"), str)
+        and len(trace.get("original_sha256") or "") == 64
+        and (int(trace.get("output_bytes") or 0) == 0
+             or len(trace.get("output_sha256") or "") == 64)
+        for trace in traces)
+    record("every trace row carries its action, bytes and full digest", rows_ok,
+           f"{len(traces)} row(s)")
+    counts = {action: sum(1 for trace in traces if trace.get("action") == action)
+              for action in (REASONING_ACTIONS)}
+    omitted = sum(1 for trace in traces if trace.get("record_omitted") is True)
+    reconciled = (
+        int(totals.get("traces_found") or 0) == len(traces)
+        and int(totals.get("traces_dropped") or 0) == counts["dropped"]
+        and int(totals.get("traces_preserved") or 0) == counts["preserved"]
+        and int(totals.get("traces_excerpted") or 0) == counts["excerpted"]
+        and int(totals.get("traces_noted") or 0) == counts["noted"]
+        and int(totals.get("traces_unchanged") or 0) == counts["unchanged"]
+        and int(totals.get("traces_skipped") or 0) == (
+            counts["skipped_non_assistant"] + counts["skipped_compact_boundary"]
+            + counts["skipped_unresolved_dialogue"])
+        and int(totals.get("reasoning_only_omitted") or 0) == omitted
+        and int(totals.get("original_bytes") or 0)
+        == sum(int(trace.get("original_bytes") or 0) for trace in traces)
+        and int(totals.get("output_bytes") or 0)
+        == sum(int(trace.get("output_bytes") or 0) for trace in traces))
+    record("the reasoning totals are the trace rows' own sums", reconciled,
+           f"totals={totals}, counts={counts}, omitted={omitted}")
+    dispositions = conversion.get("record_dispositions") or []
+    covered = bool(dispositions) and all(row.get("reasoning") for row in dispositions)
+    record("every source record carries its reasoning disposition", covered,
+           f"{len(dispositions)} row(s)")
+    losses = {loss.get("category"): loss for loss in conversion.get("losses") or []}
+    dropped = losses.get("reasoning_traces_dropped") or {}
+    demoted = losses.get("reasoning_traces_demoted_to_note") or {}
+    if mode == "drop":
+        losses_ok = (dropped.get("disposition") == "omitted"
+                     and int(dropped.get("count") or 0) == counts["dropped"]
+                     and not demoted.get("count"))
+    else:
+        losses_ok = (demoted.get("disposition") == "carried-with-caveat"
+                     and int(demoted.get("count") or 0) == counts["noted"]
+                     and not dropped.get("count"))
+    record("the reasoning losses name what the transform did", losses_ok,
+           f"dropped={losses.get('reasoning_traces_dropped')}, "
+           f"demoted={losses.get('reasoning_traces_demoted_to_note')}")
+    route_reasoning = losses.get("reasoning_text") or {}
+    expected_route = counts["skipped_non_assistant"] + counts["skipped_unresolved_dialogue"]
+    target_ok = int(route_reasoning.get("count") or 0) == expected_route
+    record("the target's reasoning_text count is exactly the skipped non-assistant traces",
+           target_ok, f"reasoning_text={route_reasoning}, expected={expected_route}")
+    return ok and budget_ok and lists and rows_ok and reconciled and covered and losses_ok and target_ok
+
+
 def summary_checks(
     document: dict, *, origin: str, style: str, mode: str, keep_recent: int
 ) -> bool:
@@ -511,6 +594,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--redact-pattern", action="append", default=None, dest="redact_patterns",
                         help=f"also redact this RE2 expression (repeatable; the redaction arm supplies "
                              f"{REDACTION_PATTERN})")
+    parser.add_argument("--reasoning", choices=("drop", "note"),
+                        help="handle persisted reasoning traces this way (goal 0013)")
+    parser.add_argument("--reasoning-max-bytes", type=int, default=None,
+                        help="trace byte budget for --reasoning note")
     parser.add_argument("--expect", action="append", default=None,
                         help="a text the target's own view must show (repeatable; defaults to the fixture's "
                              "selected prompt and first answer)")
@@ -533,6 +620,15 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--summary-keep-recent is a count of carried records at or above 0")
     summary_mode = args.summary_mode or "prepend"
     redaction_enabled = bool(args.redact or args.redact_patterns)
+    reasoning_enabled = args.reasoning is not None
+    if args.reasoning_max_bytes is not None and not reasoning_enabled:
+        parser.error("--reasoning-max-bytes needs --reasoning note")
+    if reasoning_enabled and args.reasoning == "drop" and args.reasoning_max_bytes is not None:
+        parser.error("--reasoning-max-bytes is a setting of --reasoning note or excerpt, not drop")
+    if reasoning_enabled and (args.compaction or summary_enabled or redaction_enabled):
+        parser.error("--reasoning cannot be combined with --compaction, --summary/--summary-file or "
+                     "--redact in this harness: every arm re-derives its own committed fixture, and "
+                     "the composition is pinned by the Go tests")
     if redaction_enabled and (args.compaction or summary_enabled):
         parser.error("--redact cannot be combined with --compaction or --summary/--summary-file in "
                      "this harness: every arm re-derives its own committed fixture, and the composition "
@@ -541,10 +637,13 @@ def main(argv: list[str] | None = None) -> int:
         args.redact_patterns = [REDACTION_PATTERN] + [
             pattern for pattern in args.redact_patterns or [] if pattern != REDACTION_PATTERN]
     redaction_session = redaction_enabled
+    reasoning_session = reasoning_enabled
     session = args.session or (
+        REASONING_SESSION if reasoning_session else
         REDACTION_SESSION if redaction_session else
         COMPACTION_SESSION if (args.compaction or summary_enabled) else SOURCE_SESSION)
     selection = args.selection or (
+        REASONING_SELECTION if reasoning_session else
         REDACTION_SELECTION if redaction_session else
         COMPACTION_SELECTION if (args.compaction or summary_enabled) else DEFAULT_SELECTION)
     if summary_enabled:
@@ -555,6 +654,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.compaction:
         expected = tuple(args.expect or (COMPACTION_PROMPT,))
         excluded = tuple(args.exclude or ())
+    elif reasoning_session:
+        if args.reasoning == "note":
+            expected = tuple(args.expect or REASONING_NOTED)
+            excluded = tuple(args.exclude or ())
+        else:
+            expected = tuple(args.expect or REASONING_INTACT)
+            excluded = tuple(args.exclude or REASONING_TRACES)
     elif redaction_session:
         expected = tuple(args.expect or REDACTION_EXPECTED)
         excluded = tuple(args.exclude or REDACTION_SECRETS)
@@ -600,6 +706,9 @@ def main(argv: list[str] | None = None) -> int:
     if redaction_enabled:
         print(f"redaction:   categories {args.redact or 'none'}, "
               f"patterns {len(args.redact_patterns or [])}")
+    if reasoning_enabled:
+        budget = args.reasoning_max_bytes if args.reasoning_max_bytes is not None else "unlimited"
+        print(f"reasoning:   {args.reasoning}, max bytes {budget}")
     print(f"scratch:     {scratch}")
     print()
 
@@ -622,6 +731,10 @@ def main(argv: list[str] | None = None) -> int:
             convert_args += ["--redact", args.redact]
         for pattern in args.redact_patterns or []:
             convert_args += ["--redact-pattern", pattern]
+        if args.reasoning:
+            convert_args += ["--reasoning", args.reasoning]
+            if args.reasoning_max_bytes is not None:
+                convert_args += ["--reasoning-max-bytes", str(args.reasoning_max_bytes)]
         if args.compaction:
             convert_args += ["--compact", args.compaction,
                              "--protect", args.compaction_protect,
@@ -683,6 +796,9 @@ def main(argv: list[str] | None = None) -> int:
         if redaction_enabled:
             redaction_ok = redaction_checks(document, list(args.redact_patterns or []))
             selection_ok = selection_ok and redaction_ok
+        if reasoning_enabled:
+            reasoning_ok = reasoning_checks(document, args.reasoning, args.reasoning_max_bytes)
+            selection_ok = selection_ok and reasoning_ok
         structure_ok = structure.get("state") == "verified" and (
             summary_enabled or (structure.get("selection") or {}).get("records")
             == len(conversion.get("record_dispositions") or []))
@@ -699,7 +815,9 @@ def main(argv: list[str] | None = None) -> int:
                not jsonl_parse_error(installed.read_text(encoding="utf-8")))
 
         readback = run([str(repo / BINARY), "inspect", f"codex:{thread_id}", "--json"], cwd=repo,
-                       env={"CODEX_HOME": str(home), "AGENTSVIEW_DATA_DIR": str(scratch / "data")})
+                       env={"CODEX_HOME": str(home),
+                            "CODEX_SESSIONS_DIR": str(home / "sessions"),
+                            "AGENTSVIEW_DATA_DIR": str(scratch / "data")})
         try:
             read_back = json.loads(readback.stdout).get("source", {}).get("counts", {})
         except json.JSONDecodeError:
@@ -746,6 +864,17 @@ def main(argv: list[str] | None = None) -> int:
         if redaction_enabled:
             record("the target's own view carries the redaction provenance marker",
                    "[ccc:redacted category=" in history, f"{len(history)} characters of view")
+        if reasoning_enabled:
+            if args.reasoning == "note":
+                record("the target's own view carries the reasoning note envelope",
+                       "[ccc:reasoning mode=note" in history, f"{len(history)} characters of view")
+                if args.reasoning_max_bytes is None:
+                    for text in REASONING_TRACES[:2]:
+                        record(f"the target's own view shows the demoted trace: {text[:48]!r}",
+                               text in history, f"{len(history)} characters of view")
+            else:
+                record("the target's own view holds no reasoning marker after drop",
+                       "[ccc:reasoning" not in history, f"{len(history)} characters of view")
 
         if args.summary:
             artifact_path = scratch / "summary-artifact.json"
@@ -851,6 +980,8 @@ def main(argv: list[str] | None = None) -> int:
                 "compaction": args.compaction,
                 "redaction": args.redact,
                 "redaction_patterns": list(args.redact_patterns or []),
+                "reasoning": args.reasoning,
+                "reasoning_max_bytes": args.reasoning_max_bytes,
                 "summary": args.summary,
                 "summary_mode": summary_mode if summary_enabled else None,
                 "summary_file": str(args.summary_file) if args.summary_file else None,

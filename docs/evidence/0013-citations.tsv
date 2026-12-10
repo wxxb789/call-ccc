@@ -1,0 +1,41 @@
+# Obligation citations — goal 0013 persisted reasoning traces.
+# Columns: rule_id, test, package, artifact (the matrix section the pair comes from).
+# This manifest discharges D1–D4 through Stage 1 with gate-runnable Go tests.
+#
+# Deliberately left out of this manifest:
+# D5-*  the native Codex load arms are not Go tests: their re-derivation is
+#       scripts/codex-selected-native-check.py --reasoning drop|note,
+#       driven by cases in scripts/tests/test_codex_selected_native_check.py,
+#       run by the selftest step.
+# D6-race, D6-gate  command transcripts, not test functions:
+#       docs/evidence/0013-persisted-reasoning-traces.md records the real
+#       `go test -race` and `scripts/gate.py` output.
+# D6-comments, D6-eol  review/`git ls-files --eol` statements, not test functions.
+rule_id	test	package	artifact
+D1-drop	TestReasoningDropClearsEveryCarriedTraceAndOmitsReasoningOnlyRecords	./internal/ccc	drop semantics and reasoning-only omission
+D1-preserve	TestReasoningPreserveKeepsTracesVerbatimAndDropsOutsideNamedRegions	./internal/ccc	preserve and preserve-region drops
+D1-preserve-flag	TestReasoningPreserveFlagProtectsTracesFromNoteAndDrop	./internal/ccc	--reasoning-preserve protection and region scoping
+D1-excerpt	TestReasoningExcerptBoundsMultiByteTracesAtRuneBoundaries	./internal/ccc	excerpt budget, markers, UTF-8 safety, determinism
+D1-note	TestReasoningNoteDemotesTracesIntoVisibleDialogue	./internal/ccc	note envelope, dialogue authority, unresolved skip
+D1-shapes	TestReasoningSkipsNonAssistantAndCompactBoundaryTraces	./internal/ccc	non-assistant and boundary traces
+D1-report	TestReasoningReportReconcilesTracesTotalsAndDispositions	./internal/ccc	audit reconciliation and non-null arrays
+D1-empty	TestReasoningEmptySessionIsANoOpAndNamesItsEmptyOrdinalSpace	./internal/ccc	empty session and empty ordinal space
+D1-all-dropped	TestReasoningAllDroppedRefusesAsUnrepresentable	./internal/ccc	empty delivered set refuses before install
+D1-determinism	TestReasoningIsDeterministicAndKeepsTheReadBytes	./internal/ccc	bit-identical runs and read immutability
+D2-mode	TestReasoningModeIsRefusedCaseSensitivelyWithoutEchoingTheValue	./internal/ccc	exact enum and bounded diagnostics
+D2-dependent	TestReasoningDependentFlagsAndBudgetsAreRefusedBeforeAnyRead	./internal/ccc	dependent flags, budgets, regions, overlap
+D2-pair-order	TestReasoningPairIsAnsweredBeforeDependentGrammarAndMode	./internal/ccc	pre-read pair gate
+D2-target	TestReasoningTargetCapabilityRefusesPreserveAndExcerptBeforeRead	./internal/ccc	codex/claude capability refusals
+D2-classification	TestReasoningRefusalClassificationExcludesPostReadRefusals	./internal/ccc	exit-code classes
+D2-space	TestReasoningRegionsNameTheReadsOwnOrdinalSpace	./internal/ccc	ordinal space validation after the read
+D2-cli-pairs	TestReasoningFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpened	./cmd/ccc	CLI pair gate and zero reader calls
+D2-cli-request	TestTheSeamPairsRefuseABadReasoningRequestBeforeTheSourceIsOpened	./cmd/ccc	CLI grammar and target-capability gates
+D2-cli-help	TestReasoningFlagsAreNamedByTheHelpSurface	./cmd/ccc	CLI help surface
+D3-no-body	TestContinueReportsReasoningWithoutRawTraceText	./cmd/ccc	JSON and human reports carry no trace body
+D3-losses	TestReasoningReportReconcilesTracesTotalsAndDispositions	./internal/ccc	per-action loss counts
+D3-compose	TestReasoningComposesWithSelectionRedactionCompactionAndSummary	./internal/ccc	select → redact → reasoning → compact → summarize
+D3-zero-leak	TestReasoningRedactsSurvivingTracesBeforeNoteAndExcerpt	./internal/ccc	redaction inside surviving traces
+D3-fallback	TestReasoningZeroTraceIdentityFallbackKeepsTheUnflaggedBytes	./internal/ccc	zero-trace identity fallback
+D3-preserve-identity	TestReasoningPreserveWithoutRegionsIsAnAuditedIdentityPass	./internal/ccc	zero-modification identity pass
+D4-routes	TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact	./internal/ccc	five-route lowering, no forged reasoning, source immutability
+D4-archive	TestReasoningRefusesAnArchiveReadBeforeAnyLowering	./internal/ccc	post-read refusal writes nothing

@@ -21,6 +21,7 @@ const (
 	RedactionSpanToolInput   = "tool_call_input"
 	RedactionSpanToolResult  = "tool_result"
 	RedactionSpanSummaryBody = "summary_body"
+	RedactionSpanReasoning   = "reasoning_trace"
 )
 
 const (
@@ -35,6 +36,7 @@ const (
 	redactionLossResults    = "redacted_tool_results"
 	redactionLossToolInputs = "redacted_tool_inputs"
 	redactionLossSummary    = "redacted_summary_body"
+	redactionLossReasoning  = "redacted_reasoning"
 )
 
 const (

@@ -361,6 +361,44 @@ Every target writer reads message text through `dialogueOf`.
   Claude Code → Pi; goal 0019 carries them to Claude Code → OMP; goal 0020 carries them to Claude Code →
   OpenCode; goal 0021 carries them to the source direction, Codex → Claude Code.
 
+## Persisted Reasoning Traces (0013)
+
+- **Opt-in, five seam routes, characterized read.** `--reasoning drop|preserve|excerpt|note` (exact,
+  case-sensitive) plus `--reasoning-regions`, `--reasoning-preserve` and `--reasoning-max-bytes` are
+  accepted only on `claude → codex|pi|omp|opencode` and `codex → claude`, and only over a characterized
+  transcript read (`read_from == "source"`). Pair, mode/flag grammar and target capability are answered
+  before any source is opened; an archive projection is refused after the read
+  (`ErrReasoningSourceUnsupported`, exit `1`) with nothing written.
+- **Target capability is honest.** `pi`, `omp` and `opencode` persist an unsigned plaintext trace, so all
+  four modes apply. `codex` and `claude` keep reasoning only as provider-encrypted items or
+  provider-signed `thinking` blocks: `drop` and `note` are supported, and `preserve`, `excerpt` or
+  `--reasoning-preserve` are refused by name (`ErrReasoningTargetUnsupported`, exit `2`). No signature
+  or encrypted payload is ever fabricated.
+- **Transform core.** It acts only on `Message.Thinking` already surfaced by the inherited reader,
+  never reads source bytes for a trace, never mutates the source, and writes through `dialogueOf` /
+  `applyDialogueText`. `drop` clears the trace (and withholds a reasoning-only record it empties);
+  `preserve` keeps eligible traces verbatim (and drops those outside `--reasoning-regions` under
+  `preserve`); `excerpt` bounds a trace with a `[ccc:reasoning mode=excerpt …]` header at a UTF-8 rune
+  boundary; `note` moves it into visible assistant dialogue inside
+  `[ccc:reasoning mode=note …]…[/ccc:reasoning]` and clears `Thinking`. Non-assistant traces and
+  compaction boundaries are skipped except for `drop`, which clears a non-assistant trace and clears a
+  boundary's trace while keeping the boundary itself intact.
+- **Pipeline order.** `read → select → redact → reasoning → compact → summarize → lower`. With
+  `--redact` also active, redaction scans every carried `Message.Thinking` the reasoning request does
+  not drop (respecting `--redact-regions` / `--redact-preserve`), records the spans under
+  `kind: "reasoning_trace"` with a `redacted_reasoning` loss, and computes the note/excerpt digest over
+  the post-redaction bytes. A dropped trace is never scanned because it is emitted nowhere. Standalone
+  `--redact` without `--reasoning` keeps Goal 0012's behavior and disclosure unchanged.
+- **Implicit runs reuse the delivery machinery.** Without `--select`, the carried set is the unflagged
+  conversion's own active-line/withheld filtering; a modification yields a `closeDeliveredStream`
+  product (withheld records, inactive-branch and unresolved-parent counts preserved) and an explicit
+  selection is `rebindSelection`-ed, so no writer re-derives call↔result pairing. A run that modifies
+  zero traces falls back to the ordinary identity lowering and still emits `conversion.reasoning`.
+- **Audit.** `conversion.reasoning` carries the mode, effective budget, target capability, eligible /
+  preserved / not-applicable regions, affected ordinals, one row per carried trace (ordinal, position,
+  role, reasoning-only, action, omission/truncation flags, byte counts and full digests) and reconciled
+  totals. No field, warning or diagnostic ever holds raw trace text; empty collections are `[]`.
+
 ## Contractive Review Bound
 
 - Operative predicate: `conductor.py:contractive_breach` (instrument v2). A fix round trips it when:

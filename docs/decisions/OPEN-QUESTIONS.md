@@ -4155,3 +4155,75 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
   state the emitted bytes, and the input bound still applies before the transform.
 - **Reversal:** re-bound the body after redaction and count the truncation as a summary loss.
 - **Settled by:** `TestRedactionRedactsAnExternalSummaryBody`.
+
+## Q-0013-01 — Reasoning regions are eligibility filters, not boundary overrides
+
+- **Status:** resolved (default taken by the 0013 implement stage, 2026-12-10)
+- **Question:** `--reasoning-regions` names the ordinals eligible for the transform. For a record outside
+  them, does `drop`/`excerpt`/`note` clear its trace, and do the shape rules for a non-assistant trace or
+  a compaction boundary still apply?
+- **Options:** (a) regions scope every mode, with out-of-region records untouched (and under `preserve`
+  dropped, as the goal states); (b) region lookup yields to the shape rules, so a boundary or
+  non-assistant trace is always skipped outside the regions too.
+- **Default taken:** (a). One predicate decides eligibility for every mode: a record outside
+  `--reasoning-regions` is unchanged unless `--reasoning-preserve` names it, and under `preserve` an
+  out-of-region trace is dropped. The shape rules (skip a non-assistant trace, skip a boundary, never
+  omit a boundary) then apply to the eligible records. This keeps "`preserve --reasoning-regions 0-3`"
+  meaning exactly "keep reasoning only in ordinals 0-3", and keeps the audit's `eligible_regions` the
+  single answer to which records the transform could touch.
+- **Reversal:** move the boundary/non-assistant checks before eligibility and require the shape row in
+  the evidence manifest.
+- **Settled by:** `TestReasoningSkipsNonAssistantAndCompactBoundaryTraces` (eligible records),
+  `TestReasoningPreserveKeepsTracesVerbatimAndDropsOutsideNamedRegions`.
+
+## Q-0013-02 — Redaction scans every trace the transform does not drop
+
+- **Status:** resolved (default taken by the 0013 implement stage, 2026-12-10)
+- **Question:** With `--redact` and `--reasoning` both active, which `Message.Thinking` values does the
+  active matcher scan: only those emitted into the target, or every trace that survives the reasoning
+  decision?
+- **Options:** (a) only traces that reach the target (assistant, non-boundary, delivered, demoted or
+  natively written); (b) every trace the reasoning request does not drop, including a non-assistant
+  trace, a boundary's trace and a trace on a record the delivery rule withholds.
+- **Default taken:** (b). A trace that is not dropped still enters `source_records_sha256` and any
+  summary digest, and a boundary's trace may be re-read by a later conversion of the same document.
+  Redacting the superset keeps secret bytes out of every downstream artifact the run produces, at the
+  cost of rewriting a trace the target does not print. Dropped traces are never scanned: they are
+  emitted nowhere.
+- **Reversal:** narrow the predicate to the emitted set and accept secrets in digest inputs.
+- **Settled by:** `TestReasoningRedactsSurvivingTracesBeforeNoteAndExcerpt`,
+  `TestReasoningComposesWithSelectionRedactionCompactionAndSummary`.
+
+## Q-0013-03 — A drop that empties a non-assistant row omits it too
+
+- **Status:** resolved (default taken by the 0013 implement stage, 2026-12-10)
+- **Question:** The goal names the assistant `assistantReasoningOnlyRecord` as the row a drop omits. A
+  non-assistant row (`user`, `system`, `tool`) whose whole content is a trace also becomes an empty
+  container once the trace is cleared; a selected lowering refuses such a record rather than write it.
+- **Options:** (a) omit only assistant reasoning-only rows and let a selected lowering refuse a
+  non-assistant empty container; (b) omit any carried record the drop empties, audit it with
+  `record_omitted: true` and `dropped`, and keep dialogue/tool evidence intact.
+- **Default taken:** (b). `recordCarriesNothing` is the same predicate the selection seam already uses
+  for an empty container, and a refusal here would make a safe, fully audited transform fail on a
+  shape the goal asks to handle (`Message.Thinking` on a non-assistant row). The record's role is kept
+  in the audit row, and the count is `reasoning_only_omitted`.
+- **Reversal:** restrict omission to `assistantReasoningOnlyRecord` and add a writer-side empty-container
+  category.
+- **Settled by:** `TestReasoningDropClearsEveryCarriedTraceAndOmitsReasoningOnlyRecords`.
+
+## Q-0013-04 — Redaction owns reasoning-only delivery when both flags are set
+
+- **Status:** resolved (default taken by the 0013 implement stage, 2026-12-10)
+- **Question:** Redaction's implicit selection withholds reasoning-only rows on Codex/Claude. If
+  `--reasoning note` would demote such a row into dialogue, that withholding would hide it from the
+  transform.
+- **Options:** (a) keep the writer's withholding and state the omission as `reasoning_text`; (b) when a
+  reasoning request is active, let redaction's implicit filter carry reasoning-only rows and leave their
+  disposition to the reasoning transform.
+- **Default taken:** (b). The transform decides the row's fate (omit with an audit under `drop`,
+  deliver as dialogue under `note`), so composition cannot silently lose a note the caller asked for
+  and cannot double-count an omission. Standalone `--redact` keeps Goal 0012's delivery and tests
+  unchanged.
+- **Reversal:** have the reasoning transform re-admit withheld rows it demoted, and reconcile the two
+  omission counts.
+- **Settled by:** `TestReasoningComposesWithSelectionRedactionCompactionAndSummary`.

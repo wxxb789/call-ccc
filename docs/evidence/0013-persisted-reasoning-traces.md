@@ -1,0 +1,280 @@
+# Evidence — 0013 Persisted Reasoning Traces
+
+**Goal:** [`docs/goals/0013-persisted-reasoning-traces.md`](../goals/0013-persisted-reasoning-traces.md)  
+**Plan:** [`docs/plans/0013-persisted-reasoning-traces.md`](../plans/0013-persisted-reasoning-traces.md)  
+**Citations:** [`0013-citations.tsv`](0013-citations.tsv)
+
+All Go commands ran in the repository's `ccc/` module with `-tags fts5` and `GOROOT` unset; the host's
+`GOROOT` names a different patch release and would otherwise pick the wrong standard library. Source
+reads addressed the fixture trees through `CLAUDE_PROJECTS_DIR`/`CODEX_SESSIONS_DIR` with
+`AGENTSVIEW_DATA_DIR` at a scratch directory; installs went to scratch target homes, never a real
+harness home. Committed fixtures are `claude:3d7f2a91-5c4e-4b16-9f82-6a1d0e4c7b53` (assistant
+dialogue+reasoning, a reasoning-only turn, a non-assistant trace, a 1,920-byte multi-byte trace and a
+synthetic low-entropy assignment inside two traces) and
+`codex:8a5c1e34-7b2d-4f90-a6c3-51e8d0b72f46` (two readable reasoning-summary items, one beside dialogue
+and one reasoning-only).
+
+## 1. Deterministic core
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestReasoning(Drop|Preserve|Excerpt|Note|Skips|Report|Empty|AllDropped|IsDeterministic)' ./internal/ccc/
+--- PASS: TestReasoningDropClearsEveryCarriedTraceAndOmitsReasoningOnlyRecords (0.00s)
+--- PASS: TestReasoningPreserveKeepsTracesVerbatimAndDropsOutsideNamedRegions (0.00s)
+--- PASS: TestReasoningExcerptBoundsMultiByteTracesAtRuneBoundaries (0.00s)
+--- PASS: TestReasoningNoteDemotesTracesIntoVisibleDialogue (0.00s)
+--- PASS: TestReasoningSkipsNonAssistantAndCompactBoundaryTraces (0.00s)
+--- PASS: TestReasoningReportReconcilesTracesTotalsAndDispositions (0.00s)
+--- PASS: TestReasoningEmptySessionIsANoOpAndNamesItsEmptyOrdinalSpace (0.00s)
+--- PASS: TestReasoningAllDroppedRefusesAsUnrepresentable (0.00s)
+--- PASS: TestReasoningIsDeterministicAndKeepsTheReadBytes (0.00s)
+PASS
+ok  	go.kenn.io/agentsview/ccc/internal/ccc
+```
+
+`TestReasoningExcerptBoundsMultiByteTracesAtRuneBoundaries` pins the excerpt contract on a
+`重试预算🚀` run plus a combining mark and a trace holding an invalid raw byte: the emitted body is
+valid UTF-8, at most the `64`-byte budget (separator included), carries
+`[ccc:reasoning mode=excerpt source=claude ordinal=1 orig_bytes=… sha256=…]`, and two runs answer the
+same bytes. `TestReasoningIsDeterministicAndKeepsTheReadBytes` compares the transformed document and the
+audit across two runs and re-checks that the input conversation did not move.
+
+The committed fixtures carry assistant dialogue+reasoning, a reasoning-only turn, a non-assistant trace,
+the multi-byte trace and the synthetic redactable assignment. A compaction boundary carrying a trace is
+exercised synthetically (`TestReasoningSkipsNonAssistantAndCompactBoundaryTraces`): both characterized
+readers extract a boundary's summary without a `Thinking` value, so a committed native fixture cannot
+hold that combination.
+
+## 2. Request gating and exit classes
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestReasoningMode|TestReasoningDependent|TestReasoningPair|TestReasoningTarget|TestReasoningRefusal|TestReasoningRegions|TestReasoningFlags|TestTheSeamPairs' ./internal/ccc/ ./cmd/ccc/
+--- PASS: TestReasoningModeIsRefusedCaseSensitivelyWithoutEchoingTheValue (0.00s)
+--- PASS: TestReasoningDependentFlagsAndBudgetsAreRefusedBeforeAnyRead (0.00s)
+--- PASS: TestReasoningPairIsAnsweredBeforeDependentGrammarAndMode (0.00s)
+--- PASS: TestReasoningTargetCapabilityRefusesPreserveAndExcerptBeforeRead (0.00s)
+--- PASS: TestReasoningRefusalClassificationExcludesPostReadRefusals (0.00s)
+--- PASS: TestReasoningRegionsNameTheReadsOwnOrdinalSpace (0.00s)
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.608s
+--- PASS: TestReasoningFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpened (3.02s)
+--- PASS: TestTheSeamPairsRefuseABadReasoningRequestBeforeTheSourceIsOpened (0.06s)
+--- PASS: TestReasoningFlagsAreNamedByTheHelpSurface (0.00s)
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	3.764s
+```
+
+The CLI cases assert exit `2`, no reader call (an injected counting reader) and no file under the
+target home for: empty/case-mismatched/unknown modes, dependent flags without `--reasoning`, a budget
+with `drop`/`preserve`, out-of-range budgets, malformed/overlapping region specs and
+`preserve`/`excerpt`/`--reasoning-preserve` on `codex`/`claude`. They also assert the malformed
+specification is not echoed. `TestReasoningRefusesAnArchiveReadBeforeAnyLowering` asserts the
+post-read refusal is `ErrReasoningSourceUnsupported`, is not a usage class, writes nothing under the
+target home and names the archive read.
+
+## 3. Audit on both surfaces, zero trace bodies
+
+```text
+$ ccc continue claude:3d7f2a91-… --to codex --target-home $TARGET_HOME \
+    --target-binary ccc-no-such-harness --verify none --reasoning drop
+  converted:    codex-rollout-jsonl, 2003 bytes: 4 message(s), 0 tool call(s), 0 tool result(s), 0 boundary(ies), 2 turn(s)
+  omitted:      reasoning_traces_dropped ×4
+  reasoning:    mode drop, max bytes unlimited, target native reasoning false
+  reasoning set: eligible 0-4, preserved 0 [], affected [1-4]
+  traces:       found 4, dropped 4, preserved 0, excerpted 0, noted 0, unchanged 0, skipped 0; omitted 1 reasoning-only record(s)
+  reasoning bytes: 2180 -> 0 across 5 inspected record(s)
+  source file:  unchanged (sha256 ff5b89013ea24a4aebbc247f4816fca051c96223fff5dc729a57bcc433cb5efd, taken before and after the conversion)
+```
+
+`--json` with `--reasoning note --reasoning-max-bytes 64`, selected members:
+
+```json
+{
+  "mode": "note",
+  "max_bytes": 64,
+  "target_native_reasoning": false,
+  "eligible_regions": ["0-4"],
+  "preserved_regions": {"count": 0, "regions": []},
+  "affected_ordinals": ["1-2", "4"],
+  "traces": [
+    {"ordinal": 1, "position": 1, "role": "assistant", "reasoning_only": false,
+     "action": "noted", "record_omitted": false, "truncated": true,
+     "original_bytes": 113, "output_bytes": 202,
+     "original_sha256": "e7a27b5a1bc8d0638534750fb4bb91608b8da2bdfabfbe7b30a8fcb7a79146a2",
+     "output_sha256": "9216534ec334f9fa89be594dcd06eebb9a88cb059283faa8b49d678eacbe655d"},
+    {"ordinal": 3, "position": 3, "role": "user", "action": "skipped_non_assistant",
+     "record_omitted": false, "truncated": false, "original_bytes": 79, "output_bytes": 79,
+     "original_sha256": "9386aac933c4746684d46ef62b0cbcf2b30a0e4a5fc7169e3f15b3fbac285890",
+     "output_sha256": "9386aac933c4746684d46ef62b0cbcf2b30a0e4a5fc7169e3f15b3fbac285890"}
+  ],
+  "totals": {"records_inspected": 5, "traces_found": 4, "traces_dropped": 0,
+             "traces_preserved": 0, "traces_excerpted": 0, "traces_noted": 3,
+             "traces_unchanged": 0, "traces_skipped": 1, "reasoning_only_omitted": 0,
+             "original_bytes": 2180, "output_bytes": 646}
+}
+```
+
+`record_dispositions[].reasoning` answered `["unchanged","noted","noted","skipped","noted"]`; the
+`--reasoning drop` run answered `["unchanged","dropped","dropped","dropped","dropped"]` with the
+reasoning-only row planned `omit`/`omitted`. Neither stdout nor stderr of the human or JSON run holds a
+trace body (`TestContinueReportsReasoningWithoutRawTraceText`).
+
+## 4. Pipeline composition and the zero-leak invariant
+
+```text
+$ ccc continue claude:3d7f2a91-… --to codex --target-home $TARGET_HOME --target-binary ccc-no-such-harness \
+    --verify none --select 0-4 --redact secrets --reasoning note --compact light \
+    --compact-max-bytes 512 --protect-recent 0 --summary brief --json
+$ jq -c '{reasoning:.conversion.reasoning.totals,
+          comp:[.conversion.losses[]|select(.category=="reasoning_traces_demoted_to_note")|.count],
+          red:[.conversion.redaction.redacted_spans[]|select(.kind=="reasoning_trace")|.ordinal],
+          rows:[.conversion.record_dispositions[]|{o:.ordinal,r:.reasoning,x:.redaction,c:.compaction,s:.summary}]}' report.json
+{"reasoning":{"records_inspected":5,"traces_found":4,"traces_dropped":0,"traces_preserved":0,
+ "traces_excerpted":0,"traces_noted":3,"traces_unchanged":0,"traces_skipped":1,
+ "reasoning_only_omitted":0,"original_bytes":2238,"output_bytes":2598},
+ "comp":[3],"red":[1,3],
+ "rows":[{"o":0,"r":"unchanged","x":"unchanged","c":"unchanged","s":"summarized_kept"},
+         {"o":1,"r":"noted","x":"redacted","c":"unchanged","s":"summarized_kept"},
+         {"o":2,"r":"noted","x":"unchanged","c":"unchanged","s":"summarized_kept"},
+         {"o":3,"r":"skipped","x":"redacted","c":"unchanged","s":"summarized_kept"},
+         {"o":4,"r":"noted","x":"unchanged","c":"compacted","s":"summarized_kept"}]}
+$ grep -c 'ccc:reasoning mode=note'               installed.jsonl   # 8
+$ grep -c 'ccc:redacted category=secrets'         installed.jsonl   # 2
+$ grep -c 'ccc:compacted policy=light'            installed.jsonl   # 4
+$ grep -c 'ccc:summary schema=ccc-summary/v1'     installed.jsonl   # 2
+$ grep -c 'abcabcabcabcabcabc'                    installed.jsonl   # 0
+```
+
+`original_bytes` is 2,238 rather than the unflagged 2,180 because redaction ran first and replaced the
+matched assignment with a longer marker; the note/excerpt digests are computed over those
+post-redaction bytes.
+
+Zero-leak matrix over the same fixture with `--redact secrets --reasoning MODE`, counting the synthetic
+value in JSON stdout, stderr and the installed tree:
+
+| mode | target | JSON stdout | stderr | installed tree | `reasoning_trace` spans | `redacted_reasoning` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `drop` | codex | 0 | 0 | 0 | 0 | 0 |
+| `note` | codex | 0 | 0 | 0 | 2 | 2 |
+| `excerpt` | pi | 0 | 0 | 0 | 2 | 2 |
+| `preserve` | pi | 0 | 0 | 0 | 2 | 2 |
+
+`drop` scans nothing because every trace is cleared before it can be emitted; the other three scan
+every surviving trace, including the non-assistant one, and audit each rewritten record as one
+`redacted_reasoning` body.
+
+## 5. Five-route lowering and source immutability
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestReasoningLowersEverySeamRoute' ./internal/ccc/
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-codex-drop
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-codex-note
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-pi-drop
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-pi-note
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-pi-preserve
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-pi-excerpt
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-omp-drop
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-omp-note
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-omp-preserve
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-omp-excerpt
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-opencode-drop
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-opencode-note
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-opencode-preserve
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/claude-to-opencode-excerpt
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/codex-to-claude-drop
+=== RUN   TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact/codex-to-claude-note
+--- PASS: TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact (1.76s)
+```
+
+Each sub-case verifies the installed artifact structurally, re-hashes the source file, checks that a
+dropped trace's text is absent (and no reasoning marker is written), that `note` writes
+`[ccc:reasoning mode=note`, that `preserve` keeps the multi-byte trace verbatim, that `excerpt` writes
+the header and no longer holds the 1,920-byte run, and that `codex`/`claude` hold no forged
+`"type":"reasoning"`/`"type":"thinking"` block. The same source ordinals answer identical
+`original_sha256` digests on every Claude-target route.
+
+Source immutability: the suite's per-case `hashFile` comparison plus
+`TestContinueKeepsTheSourceAndItsDirectoryIntactForBothFixtures` (unchanged) cover the fixture tree.
+
+## 6. Native Codex load (not a gate step)
+
+```text
+$ env -u GOROOT python scripts/codex-selected-native-check.py --reasoning drop
+PASS: ccc builds with the flags upstream ships
+PASS: ccc continue converts and installs the selection
+PASS: the conversion reports the reasoning transform it performed — mode='drop', traces=4, native=False
+PASS: the reasoning totals are the trace rows' own sums
+PASS: every source record carries its reasoning disposition — 5 row(s)
+PASS: the reasoning losses name what the transform did — dropped=…, demoted=None
+PASS: the target's reasoning_text count is exactly the skipped non-assistant traces
+PASS: the target harness's own loader opens the selected session — thread/resume -> <id> [legacy]
+PASS: the target's own view shows the selected history: 'I will read the persisted trace first.'
+PASS: the target's own view omits the excluded marker: "Reading the fixture's own bytes before answering"
+PASS: the target's own view omits the excluded marker: 'The trace exists only as persisted reasoning text'
+PASS: the target's own view holds no reasoning marker after drop
+PASS: the committed fixture tree is unchanged
+PASS: the converted source copy is unchanged
+29 check(s) passed, 0 failed, 0 skipped
+
+$ env -u GOROOT python scripts/codex-selected-native-check.py --reasoning note
+PASS: the conversion reports the reasoning transform it performed — mode='note', traces=4, native=False
+PASS: the reasoning losses name what the transform did — demoted={'category':
+      'reasoning_traces_demoted_to_note', 'disposition': 'carried-with-caveat', 'count': 3}
+PASS: the target's own view carries the reasoning note envelope
+PASS: the target's own view shows the demoted trace: "Reading the fixture's own bytes before answering"
+PASS: the target's own view shows the demoted trace: 'The trace exists only as persisted reasoning tex'
+29 check(s) passed, 0 failed, 0 skipped
+
+$ env -u GOROOT python scripts/codex-selected-native-check.py --reasoning note --reasoning-max-bytes 64
+PASS: the report names the effective trace budget — max_bytes=64, expected=64
+27 check(s) passed, 0 failed, 0 skipped
+```
+
+The loader's own `thread/resume`/`thread/read` accepted both sessions; under `note`, Codex's view held
+the visible envelopes and the demoted text, and under `drop` it held the preserved dialogue and none of
+the trace text. The source fixture tree and the converted copy answered the same digest before and
+after. The stdlib cases in `scripts/tests/test_codex_selected_native_check.py` re-derive the pure
+report checks (coherent drop/note pass; wrong mode, null traces, unreconciled totals, short digests,
+missing dispositions/losses, a note run carrying a drop loss and a non-exact `reasoning_text` count are
+red), and the argument cases refuse `--reasoning-max-bytes` without `note`, with `drop`, and
+`--reasoning` combined with another arm.
+
+## 7. Full verification
+
+```text
+$ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	135.055s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	90.204s
+?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
+?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
+?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.991s
+?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	2.258s
+```
+
+```text
+$ env -u GOROOT python scripts/gate.py
+  PASS     gofmt       3704 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        4 package(s) ok (in ccc)
+  SKIP     portability <host cache is not a clean checkout of the pin; not a required step>
+  PASS     selftest    Ran 659 tests in 63.763s (rc=0)
+  PASS     parity      <carry matches its pin; 5940 files seen by git>
+  PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
+  PASS     citations   … | docs/evidence/0013-citations.tsv: 27 row(s) verified | …
+  PASS     secrets     no leaks found in 368 file(s) this repository owns
+GATE: PASS (partial: portability did not run — see reasons above)
+```
+
+All four required steps (`parity`, `oraclelock`, `citations`, `selftest`) passed; `portability` is the
+one optional step and it reported the host's cached upstream checkout is not the pin, so it could not
+run. `git ls-files --eol` reports zero `i/crlf` files. The touched Go files carry only 1–2 line why-notes for
+hazards, external formats and contracts; no declaration-restating doc comment or phase comment was
+added. Goal 0015 and the carried `agentsview/` tree are untouched; `scripts/oracle-lock.txt` and its
+frozen baseline are unmodified.
+
+## 8. Decisions recorded
+
+`docs/decisions/OPEN-QUESTIONS.md` Q-0013-01–04 record the region/eligibility precedence, the
+redaction superset scan, omission of a non-assistant reasoning-only row a drop empties, and redaction
+leaving reasoning-only delivery to an active reasoning request. Each is reversible without changing the
+wire contract.
