@@ -343,8 +343,8 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		reasoningReport = &report
 		losses = append(losses, reasoning.losses...)
 		dispositions = reasoning.dispositionsWithReasoning(dispositions)
-		if report.Totals.TracesDropped == 0 && report.Totals.TracesExcerpted == 0 &&
-			report.Totals.TracesNoted == 0 {
+		// Detail is set exactly when the run modified no trace, so it is the warning's whole text.
+		if report.Detail != "" {
 			result.Warnings = append(result.Warnings, "reasoning: "+report.Detail)
 		}
 	}

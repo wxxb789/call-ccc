@@ -351,8 +351,7 @@ func writeRedaction(out io.Writer, report ccc.ConversionReport) {
 	}
 }
 
-// writeReasoning prints a reasoning transform's own block. It names the mode, the regions and the
-// audited counts only: a trace body never reaches a report or a diagnostic.
+// The audited counts only: a trace body never reaches a report or a diagnostic.
 func writeReasoning(out io.Writer, report ccc.ConversionReport) {
 	reasoning := report.Reasoning
 	if reasoning == nil {

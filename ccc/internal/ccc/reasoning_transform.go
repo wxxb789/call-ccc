@@ -26,7 +26,6 @@ type reasoningOutcome struct {
 	notApplicable []int
 	affected      []int
 	carriedCount  int
-	modified      int
 }
 
 type reasoningPlan struct {
@@ -61,21 +60,23 @@ func runReasoning(
 			ErrReasoningSourceUnsupported, read.Fidelity.ReadFrom, read.Source.Provider)
 	}
 	ordinals := recordOrdinals(read)
-	space := ordinalSpaceOf(ordinals)
-	spelled := strings.Join(spellOrdinalRuns(ordinals), ",")
-	if space.Records == 0 && (settings.regionsSet || settings.preserveSet) {
-		return nil, fmt.Errorf(
-			"%w: the read returned no records, so --reasoning-regions and --reasoning-preserve have "+
-				"no ordinal to name (the read's ordinal space is empty)", ErrBadReasoning)
-	}
-	if settings.regionsSet {
-		if err := checkReasoningRegions(settings.regions, space, spelled, "--reasoning-regions"); err != nil {
-			return nil, err
+	if settings.regionsSet || settings.preserveSet {
+		space := ordinalSpaceOf(ordinals)
+		if space.Records == 0 {
+			return nil, fmt.Errorf(
+				"%w: the read returned no records, so --reasoning-regions and --reasoning-preserve have "+
+					"no ordinal to name (the read's ordinal space is empty)", ErrBadReasoning)
 		}
-	}
-	if settings.preserveSet {
-		if err := checkReasoningRegions(settings.preserve, space, spelled, "--reasoning-preserve"); err != nil {
-			return nil, err
+		spelled := strings.Join(spellOrdinalRuns(ordinals), ",")
+		if settings.regionsSet {
+			if err := checkReasoningRegions(settings.regions, space, spelled, "--reasoning-regions"); err != nil {
+				return nil, err
+			}
+		}
+		if settings.preserveSet {
+			if err := checkReasoningRegions(settings.preserve, space, spelled, "--reasoning-preserve"); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -110,8 +111,8 @@ func runReasoning(
 		return nil, err
 	}
 	run := &reasoningRun{outcome: outcome, implicit: selection == nil, ordinals: ordinals}
-	run.report, run.losses = reasoningAudit(outcome, settings, reasoningTargetNative(route))
-	if outcome.modified == 0 {
+	run.report, run.losses = reasoningAudit(outcome, settings, !route.WithholdsReasoningOnly)
+	if !run.report.Totals.modified() {
 		return run, nil
 	}
 
@@ -190,8 +191,6 @@ func newReasoningPlan(
 	}
 	for _, position := range positions {
 		plan.carried[position] = true
-	}
-	for _, position := range positions {
 		message := read.Messages[position]
 		if settings.preserveSet && regionsName(settings.preserve, message.Ordinal) {
 			plan.preserved[position] = true
@@ -213,7 +212,17 @@ func (plan *reasoningPlan) apply() (reasoningOutcome, error) {
 		omitted:      make(map[int]bool),
 	}
 	for position, message := range plan.read.Messages {
+		if plan.eligible[position] {
+			outcome.eligible = append(outcome.eligible, message.Ordinal)
+		}
+		if plan.preserved[position] {
+			outcome.preserved = append(outcome.preserved, message.Ordinal)
+		}
 		if !plan.carried[position] {
+			if (plan.settings.regionsSet && regionsName(plan.settings.regions, message.Ordinal)) ||
+				(plan.settings.preserveSet && regionsName(plan.settings.preserve, message.Ordinal)) {
+				outcome.notApplicable = append(outcome.notApplicable, message.Ordinal)
+			}
 			if strings.TrimSpace(message.Thinking) != "" {
 				outcome.marks[position] = ReasoningDispositionOmitted
 			}
@@ -238,35 +247,16 @@ func (plan *reasoningPlan) apply() (reasoningOutcome, error) {
 		}
 		next, action, truncated, omitted := plan.transform(position, message, linkedResult)
 		outcome.conversation.Messages[position] = next
-		audit := newReasoningAudit(position, message, next, action, truncated, omitted)
-		outcome.traces = append(outcome.traces, audit)
+		outcome.traces = append(outcome.traces,
+			newReasoningAudit(position, message, next, action, truncated, omitted))
 		outcome.marks[position] = reasoningMark(action)
-		if omitted {
-			outcome.omitted[position] = true
-			outcome.affected = append(outcome.affected, message.Ordinal)
-		}
+		// Only drop empties a record, so an omitted row is always a dropped one.
 		switch action {
 		case ReasoningActionDropped, ReasoningActionExcerpted, ReasoningActionNoted:
-			outcome.modified++
-			if !omitted {
-				outcome.affected = append(outcome.affected, message.Ordinal)
+			if omitted {
+				outcome.omitted[position] = true
 			}
-		}
-	}
-	for position := range plan.read.Messages {
-		if plan.eligible[position] {
-			outcome.eligible = append(outcome.eligible, plan.read.Messages[position].Ordinal)
-		}
-		if plan.preserved[position] {
-			outcome.preserved = append(outcome.preserved, plan.read.Messages[position].Ordinal)
-		}
-		if !plan.carried[position] {
-			message := plan.read.Messages[position]
-			named := (plan.settings.regionsSet && regionsName(plan.settings.regions, message.Ordinal)) ||
-				(plan.settings.preserveSet && regionsName(plan.settings.preserve, message.Ordinal))
-			if named {
-				outcome.notApplicable = append(outcome.notApplicable, message.Ordinal)
-			}
+			outcome.affected = append(outcome.affected, message.Ordinal)
 		}
 	}
 	return outcome, nil
@@ -367,9 +357,6 @@ func reasoningEmptied(original, cleared Message, linkedResult bool) bool {
 
 func reasoningExcerptBody(text string, limit int) string {
 	// The separator is part of the budget too, so the emitted body never exceeds what the caller named.
-	if limit <= len(reasoningExcerptSeparator) {
-		return reasoningExcerptSeparator
-	}
 	head := compactionHeadBudget(limit - len(reasoningExcerptSeparator))
 	return utf8Prefix(text, head) + reasoningExcerptSeparator +
 		utf8Suffix(text, limit-len(reasoningExcerptSeparator)-head)

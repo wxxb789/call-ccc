@@ -125,7 +125,7 @@ func runRedaction(
 			// with an audit, and noting turns them into deliverable dialogue. Withholding them here
 			// would hide them from that transform and state the omission under the writer's own count.
 			summaryDelivery{targeted: true,
-				withholdsReasoningOnly: route.WithholdsReasoningOnly && !reasoningRequested(opts)})
+				withholdsReasoningOnly: route.WithholdsReasoningOnly && reasoning == nil})
 		if err != nil {
 			return nil, err
 		}

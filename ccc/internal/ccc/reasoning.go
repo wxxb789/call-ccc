@@ -293,7 +293,3 @@ func (settings reasoningSettings) dropsTrace(message Message) bool {
 		return false
 	}
 }
-
-func reasoningTargetNative(route targetRoute) bool {
-	return !route.WithholdsReasoningOnly
-}

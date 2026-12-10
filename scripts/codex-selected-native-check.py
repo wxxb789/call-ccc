@@ -621,10 +621,8 @@ def main(argv: list[str] | None = None) -> int:
     summary_mode = args.summary_mode or "prepend"
     redaction_enabled = bool(args.redact or args.redact_patterns)
     reasoning_enabled = args.reasoning is not None
-    if args.reasoning_max_bytes is not None and not reasoning_enabled:
-        parser.error("--reasoning-max-bytes needs --reasoning note")
-    if reasoning_enabled and args.reasoning == "drop" and args.reasoning_max_bytes is not None:
-        parser.error("--reasoning-max-bytes is a setting of --reasoning note or excerpt, not drop")
+    if args.reasoning_max_bytes is not None and args.reasoning != "note":
+        parser.error("--reasoning-max-bytes is a setting of --reasoning note")
     if reasoning_enabled and (args.compaction or summary_enabled or redaction_enabled):
         parser.error("--reasoning cannot be combined with --compaction, --summary/--summary-file or "
                      "--redact in this harness: every arm re-derives its own committed fixture, and "
@@ -637,13 +635,12 @@ def main(argv: list[str] | None = None) -> int:
         args.redact_patterns = [REDACTION_PATTERN] + [
             pattern for pattern in args.redact_patterns or [] if pattern != REDACTION_PATTERN]
     redaction_session = redaction_enabled
-    reasoning_session = reasoning_enabled
     session = args.session or (
-        REASONING_SESSION if reasoning_session else
+        REASONING_SESSION if reasoning_enabled else
         REDACTION_SESSION if redaction_session else
         COMPACTION_SESSION if (args.compaction or summary_enabled) else SOURCE_SESSION)
     selection = args.selection or (
-        REASONING_SELECTION if reasoning_session else
+        REASONING_SELECTION if reasoning_enabled else
         REDACTION_SELECTION if redaction_session else
         COMPACTION_SELECTION if (args.compaction or summary_enabled) else DEFAULT_SELECTION)
     if summary_enabled:
@@ -654,7 +651,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.compaction:
         expected = tuple(args.expect or (COMPACTION_PROMPT,))
         excluded = tuple(args.exclude or ())
-    elif reasoning_session:
+    elif reasoning_enabled:
         if args.reasoning == "note":
             expected = tuple(args.expect or REASONING_NOTED)
             excluded = tuple(args.exclude or ())

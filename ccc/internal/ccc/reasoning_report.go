@@ -56,11 +56,15 @@ func reasoningDetail(totals ReasoningTotals) string {
 			"surfaces no text for encrypted or signature-only traces, so the conversion proceeds with " +
 			"the ordinary identity lowering"
 	}
-	if totals.TracesDropped == 0 && totals.TracesExcerpted == 0 && totals.TracesNoted == 0 {
+	if !totals.modified() {
 		return "no persisted reasoning trace was modified; eligible traces were preserved verbatim, " +
 			"protected, or already within --reasoning-max-bytes, and the conversion lowers them unchanged"
 	}
 	return ""
+}
+
+func (totals ReasoningTotals) modified() bool {
+	return totals.TracesDropped > 0 || totals.TracesExcerpted > 0 || totals.TracesNoted > 0
 }
 
 func reasoningLosses(totals ReasoningTotals) []Loss {
