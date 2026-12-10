@@ -159,6 +159,32 @@ func redactionShortDigest(text string) string {
 	return hex.EncodeToString(sum[:])[:8]
 }
 
+func TestRedactionRedactsTheBytesAMatchHoldsOutsideAnExistingMarker(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
+	existing := "[ccc:redacted category=pii sha256=deadbeef]"
+	begin := "-----BEGIN RSA " + "PRIVATE KEY-----"
+	end := "-----END RSA " + "PRIVATE KEY-----"
+	text := begin + "\nfirst key line\n" + existing + "\nsecond key line\n" + end
+	next, facts := matcher.redactText(text)
+	if len(facts) != 2 {
+		t.Fatalf("facts = %+v, want the two unmarked pieces of the one block", facts)
+	}
+	for _, fact := range facts {
+		if fact.ruleID != "secrets:pem_private_key" {
+			t.Errorf("rule = %q, want the block's own rule on both pieces", fact.ruleID)
+		}
+	}
+	if !strings.Contains(next, existing) {
+		t.Errorf("an emitted marker was rewritten: %q", next)
+	}
+	if strings.Contains(next, "first key line") || strings.Contains(next, "second key line") {
+		t.Errorf("the block's own bytes survived beside the marker: %q", next)
+	}
+	if !strings.HasPrefix(next, "[ccc:redacted category=secrets sha256=") {
+		t.Errorf("the block's opening bytes were not replaced: %q", next)
+	}
+}
+
 func TestRedactionIsDeterministicAcrossMatchersAndRuns(t *testing.T) {
 	options := testRedactionOptions(RedactionCategorySecrets+","+RedactionCategoryPII, "CCC-CUSTOM-[0-9a-f]{6}")
 	first := mustRedactionMatcher(t, options)
@@ -259,7 +285,7 @@ func TestRedactionCustomPatternsAreStandaloneAndAuditedByIndex(t *testing.T) {
 	}
 	conversation := redactionTestConversation()
 	run := mustRedactionRun(t, conversation, options)
-	run.finalize(nil)
+	run.finalize(nil, false)
 	if run.report.CustomPatternCount != 2 ||
 		len(run.report.CustomPatternSHA256) != 2 ||
 		len(run.report.Categories) != 1 || run.report.Categories[0] != RedactionCategoryCustom {
@@ -334,7 +360,7 @@ func TestRedactionReportReconcilesSpansTotalsAndDispositions(t *testing.T) {
 	options := testRedactionOptions(RedactionCategorySecrets+","+RedactionCategoryPII,
 		"CCC-CUSTOM-[0-9a-f]{6}")
 	run := mustRedactionRun(t, conversation, options)
-	run.finalize(nil)
+	run.finalize(nil, false)
 	report := run.report
 	if report.Totals.SpansRedacted != len(report.RedactedSpans) || len(report.RedactedSpans) == 0 {
 		t.Fatalf("spans total = %d, rows = %d", report.Totals.SpansRedacted, len(report.RedactedSpans))
@@ -401,13 +427,41 @@ func TestRedactionReportReconcilesSpansTotalsAndDispositions(t *testing.T) {
 	}
 }
 
+func TestRedactionLossesCountTheBodiesTheRewriteReached(t *testing.T) {
+	run := mustRedactionRun(t, redactionTestConversation(),
+		testRedactionOptions(RedactionCategorySecrets+","+RedactionCategoryPII,
+			"CCC-CUSTOM-[0-9a-f]{6}"))
+	run.finalize(nil, false)
+	want := map[string]int{
+		redactionLossDialogue:   2,
+		redactionLossResults:    1,
+		redactionLossToolInputs: 1,
+	}
+	if len(run.losses) != len(want) {
+		t.Fatalf("losses = %+v, want one narrowed row per kind", run.losses)
+	}
+	for _, loss := range run.losses {
+		if loss.Disposition != DispositionNarrowed {
+			t.Errorf("%s = %q", loss.Category, loss.Disposition)
+		}
+		if count, held := want[loss.Category]; !held || loss.Count != count {
+			t.Errorf("%s = %d, want %d (a row counts the bodies a rewrite reached, not its spans)",
+				loss.Category, loss.Count, count)
+		}
+	}
+	if run.report.Totals.SpansRedacted != 8 {
+		t.Errorf("spans = %d, want the eight matched spans behind the four bodies",
+			run.report.Totals.SpansRedacted)
+	}
+}
+
 func TestRedactionReportSerializesEmptyCollectionsAsArrays(t *testing.T) {
 	empty := Conversation{
 		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "empty"},
 		Fidelity: Fidelity{ReadFrom: transcriptRead},
 	}
 	run := mustRedactionRun(t, empty, testRedactionOptions(RedactionCategorySecrets))
-	run.finalize(nil)
+	run.finalize(nil, true)
 	encoded := reportJSON(t, run.report)
 	var document map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(encoded), &document); err != nil {
@@ -435,6 +489,14 @@ func TestRedactionReportSerializesEmptyCollectionsAsArrays(t *testing.T) {
 	if run.report.Totals.SpansRedacted != 0 || run.report.Detail == "" {
 		t.Errorf("empty run totals = %+v, detail = %q", run.report.Totals, run.report.Detail)
 	}
+	if !strings.Contains(run.report.Detail, "ordinary identity lowering") {
+		t.Errorf("identity detail = %q", run.report.Detail)
+	}
+	run.finalize(nil, false)
+	if run.report.Detail == "" || strings.Contains(run.report.Detail, "identity lowering") {
+		t.Errorf("a zero-match run with another transform claimed the identity lowering: %q",
+			run.report.Detail)
+	}
 	if len(run.losses) != 0 {
 		t.Errorf("a zero-span run reported %d loss row(s)", len(run.losses))
 	}
@@ -446,7 +508,7 @@ func TestRedactionPreserveAndRegionClassesReconcile(t *testing.T) {
 	run := mustRedactionRun(t, conversation,
 		ContinueOptions{Redact: new(RedactionCategorySecrets + "," + RedactionCategoryPII),
 			RedactPreserve: &preserve})
-	run.finalize(nil)
+	run.finalize(nil, false)
 	if run.report.PreservedRegions.Count != 1 ||
 		run.report.PreservedRegions.Regions[0] != "0" {
 		t.Errorf("preserved = %+v", run.report.PreservedRegions)

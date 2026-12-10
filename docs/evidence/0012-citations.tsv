@@ -13,6 +13,7 @@ rule_id	test	package	artifact
 D1-rules	TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives	./internal/ccc	built-in rules
 D1-marker	TestRedactionMarkersKeepThePrefixAndHashTheMatchedBytes	./internal/ccc	marker contract
 D1-overlap	TestRedactionResolutionIsLeftmostLongestAndNeverDoubleRedacts	./internal/ccc	overlap resolution
+D1-marker-clip	TestRedactionRedactsTheBytesAMatchHoldsOutsideAnExistingMarker	./internal/ccc	marker protection
 D1-determinism	TestRedactionIsDeterministicAcrossMatchersAndRuns	./internal/ccc	determinism
 D1-json	TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets	./internal/ccc	JSON-aware rewriting
 D1-json-identity	TestRedactionJSONLeavesAPayloadWithoutMatchesByteIdentical	./internal/ccc	JSON-aware rewriting
@@ -34,6 +35,7 @@ D2-cli-pairs	TestRedactionFlagsAreRefusedOutsideTheSeamPairsBeforeTheSourceIsOpe
 D2-cli-request	TestTheSeamPairsRefuseABadRedactionRequestBeforeTheSourceIsOpened	./cmd/ccc	CLI request gate
 D2-cli-help	TestRedactionFlagsAreNamedByTheHelpSurface	./cmd/ccc	CLI help surface
 D3-zero-leak	TestContinueReportsARedactionWithNoPlaintext	./cmd/ccc	zero-leak audit on JSON and human output
+D3-losses	TestRedactionLossesCountTheBodiesTheRewriteReached	./internal/ccc	loss parity
 D3-compose	TestRedactionComposesWithSelectionCompactionAndSummary	./internal/ccc	pipeline composition
 D3-summary-body	TestRedactionRedactsAnExternalSummaryBody	./internal/ccc	summary-file bypass closed
 D3-zero-fallback	TestRedactionZeroMatchIdentityFallbackKeepsTheUnflaggedBytes	./internal/ccc	zero-match identity fallback

@@ -236,7 +236,11 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		if summary != nil {
 			summarySpans = summary.redactionSpans
 		}
-		redaction.finalize(summarySpans)
+		// The same condition the writer's switch below reads: only the ordinary identity lowering is
+		// byte-identical to an unflagged conversion.
+		identityFallback := summary == nil && (compaction == nil || compaction.selection == nil) &&
+			streamSelection == nil
+		redaction.finalize(summarySpans, identityFallback)
 	}
 
 	facts := route.Facts(ctx, targetFactsInput{

@@ -2,6 +2,7 @@ package ccc
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -283,7 +284,7 @@ func redactionSpansFor(
 
 // finalize completes the audit once every producer has run: the external summary body is redacted
 // after the stream transforms, and its spans belong in the same report and totals.
-func (run *redactionRun) finalize(summarySpans []RedactionSpan) {
+func (run *redactionRun) finalize(summarySpans []RedactionSpan, identityFallback bool) {
 	spans := make([]RedactionSpan, 0, len(run.outcome.spans)+len(summarySpans))
 	spans = append(spans, run.outcome.spans...)
 	spans = append(spans, summarySpans...)
@@ -310,7 +311,7 @@ func (run *redactionRun) finalize(summarySpans []RedactionSpan) {
 		RedactedSpans:       spans,
 		AffectedOrdinals:    emptyIfNil(spellOrdinalRuns(run.outcome.redacted)),
 		Totals:              totals,
-		Detail:              redactionDetail(len(spans), run.outcome.thinking),
+		Detail:              redactionDetail(len(spans), run.outcome.thinking, identityFallback),
 	}
 	if len(run.outcome.notApplicable) > 0 {
 		notApplicable := compactionClass(run.outcome.notApplicable)
@@ -336,11 +337,14 @@ func (run *redactionRun) patternDigests() []string {
 	return digests
 }
 
-func redactionDetail(spans int, thinking bool) string {
+func redactionDetail(spans int, thinking, identityFallback bool) string {
 	var parts []string
 	if spans == 0 {
-		parts = append(parts, "no span matched the active redaction rules; the conversion proceeds "+
-			"with the ordinary identity lowering")
+		note := "no span matched the active redaction rules"
+		if identityFallback {
+			note += "; the conversion proceeds with the ordinary identity lowering"
+		}
+		parts = append(parts, note)
 	}
 	if thinking {
 		parts = append(parts, "Message.Thinking carries persisted reasoning outside this increment's "+
@@ -355,26 +359,35 @@ func redactionLosses(spans []RedactionSpan, summaryBody bool) []Loss {
 		// contradicts.
 		return nil
 	}
-	kinds := map[string]int{}
+	// A row counts the bodies one kind of rewrite reached, not the spans: two matched values in one
+	// dialogue are one redacted body.
+	modified := map[string]map[string]bool{}
 	for _, span := range spans {
-		kinds[span.Kind]++
+		key := strconv.Itoa(span.Position)
+		if span.Kind != RedactionSpanDialogue {
+			key += "|" + span.ToolUseID
+		}
+		if modified[span.Kind] == nil {
+			modified[span.Kind] = map[string]bool{}
+		}
+		modified[span.Kind][key] = true
 	}
 	rows := []Loss{
 		{
 			Category: redactionLossDialogue, Disposition: DispositionNarrowed,
-			Count: kinds[RedactionSpanDialogue],
+			Count: len(modified[RedactionSpanDialogue]),
 			Detail: "these dialogue values carry a [ccc:redacted …] marker in place of the matched " +
 				"bytes; each is audited in conversion.redaction by ordinal, rule and digest",
 		},
 		{
 			Category: redactionLossResults, Disposition: DispositionNarrowed,
-			Count: kinds[RedactionSpanToolResult],
+			Count: len(modified[RedactionSpanToolResult]),
 			Detail: "these linked tool results carry a [ccc:redacted …] marker in place of the matched " +
 				"bytes; the source session keeps its own bytes and each span is audited",
 		},
 		{
 			Category: redactionLossToolInputs, Disposition: DispositionNarrowed,
-			Count: kinds[RedactionSpanToolInput],
+			Count: len(modified[RedactionSpanToolInput]),
 			Detail: "these tool-call inputs were rewritten where they hold a matched span, keeping " +
 				"valid JSON; each span is audited rather than the argument object",
 		},

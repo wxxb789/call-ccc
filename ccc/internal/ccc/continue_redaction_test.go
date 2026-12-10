@@ -392,7 +392,7 @@ func TestRedactionKeepsDialogueProvenanceAndThinkingUntouched(t *testing.T) {
 		},
 	}
 	run := mustRedactionRun(t, conversation, testRedactionOptions(RedactionCategoryPII))
-	run.finalize(nil)
+	run.finalize(nil, false)
 	messages := run.outcome.conversation.Messages
 	if !strings.Contains(messages[0].Dialogue, "[ccc:redacted category=pii") {
 		t.Errorf("projected dialogue = %q, want its marker in Dialogue", messages[0].Dialogue)

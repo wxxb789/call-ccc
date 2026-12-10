@@ -44,11 +44,13 @@ Exit codes: 0 every check passed; 1 a check failed; 2 the harness could not run 
 toolchain, a missing fixture).
 
 `--redact CATEGORIES [--redact-pattern REGEX]` is goal 0012's arm: it converts the committed redaction
-fixture with the built-in rules (and the arm's own custom expression when none is named), then asks the
-same Codex loader for its view. The report checks read `conversion.redaction` (non-null collections,
-reconciled totals, full digests, one redaction disposition per record, narrowed loss categories and no
-plaintext or raw pattern anywhere in the document), and the view checks require the synthetic fixture
-values to be absent while the `[ccc:redacted …]` markers and surrounding prose are present.
+fixture with the built-in rules and the fixture's own custom expression (a caller-supplied
+`--redact-pattern` is added to it), then asks the same Codex loader for its view. The report checks read
+`conversion.redaction` (non-null collections, reconciled totals, full digests, one redaction disposition
+per record, narrowed loss categories and no plaintext or raw pattern anywhere in the document), and the
+view checks require the synthetic fixture values to be absent while the `[ccc:redacted …]` markers and
+surrounding prose are present. The arm re-derives that one fixture, so it cannot be combined with the
+compaction or summary arms; the composition of the transforms is pinned by the Go tests.
 """
 
 from __future__ import annotations
@@ -531,9 +533,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--summary-keep-recent is a count of carried records at or above 0")
     summary_mode = args.summary_mode or "prepend"
     redaction_enabled = bool(args.redact or args.redact_patterns)
-    if redaction_enabled and not args.redact_patterns:
-        args.redact_patterns = [REDACTION_PATTERN]
-    redaction_session = redaction_enabled and not (args.compaction or summary_enabled)
+    if redaction_enabled and (args.compaction or summary_enabled):
+        parser.error("--redact cannot be combined with --compaction or --summary/--summary-file in "
+                     "this harness: every arm re-derives its own committed fixture, and the composition "
+                     "is pinned by the Go tests")
+    if redaction_enabled:
+        args.redact_patterns = [REDACTION_PATTERN] + [
+            pattern for pattern in args.redact_patterns or [] if pattern != REDACTION_PATTERN]
+    redaction_session = redaction_enabled
     session = args.session or (
         REDACTION_SESSION if redaction_session else
         COMPACTION_SESSION if (args.compaction or summary_enabled) else SOURCE_SESSION)

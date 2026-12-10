@@ -10,7 +10,9 @@ its own red arm.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
@@ -488,6 +490,20 @@ class RedactionChecks(unittest.TestCase):
         subject = redaction_document()
         subject["conversion"]["redaction"]["detail"] = NATIVE_CHECK.REDACTION_PATTERN
         self.assertFalse(self.run_checks(subject, [NATIVE_CHECK.REDACTION_PATTERN]))
+
+
+class RedactionArmArguments(unittest.TestCase):
+    """The redaction arm re-derives one committed fixture, so a combination it cannot read says so."""
+
+    def test_a_redaction_combined_with_compaction_is_refused(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as refusal:
+            NATIVE_CHECK.main(["--redact", "secrets", "--compaction", "light"])
+        self.assertEqual(refusal.exception.code, 2)
+
+    def test_a_redaction_combined_with_a_summary_is_refused(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as refusal:
+            NATIVE_CHECK.main(["--redact", "secrets", "--summary", "brief"])
+        self.assertEqual(refusal.exception.code, 2)
 
 
 if __name__ == "__main__":

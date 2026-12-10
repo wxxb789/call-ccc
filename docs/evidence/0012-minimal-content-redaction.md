@@ -47,13 +47,16 @@ digests in the supplied order.
 $ ccc continue claude:1e5a7c90-2b4d-4f61-8a3e-7c9d0b1f2a46 --to codex \
     --target-home "$TARGET_HOME" --target-binary ccc-no-such-target-harness --verify none \
     --redact secrets,pii --redact-pattern 'CCC-CUSTOM-[0-9a-f]{6}'
-  narrowed:     redacted_dialogue ×4
-  narrowed:     redacted_tool_results ×2
-  narrowed:     redacted_tool_inputs ×2
+  narrowed:     redacted_dialogue ×2
+  narrowed:     redacted_tool_results ×1
+  narrowed:     redacted_tool_inputs ×1
   redaction:    categories pii,secrets,custom, custom patterns 1, eligible [0-4], preserved 0 []
   redacted:     secrets 2, pii 5, custom 1; 4 record(s), 8 span(s), 183 -> 355 bytes
   redaction set: inspected 5, preserved 0, redacted 4, unchanged 1; affected [0-3]
 ```
+
+The three loss rows count the bodies each rewrite reached — two dialogue messages, one tool-call input
+and one tool result — while the eight audited spans are the matches inside those four bodies.
 
 The `--json` document's block, selected members:
 
@@ -150,7 +153,7 @@ PASS: every redaction collection is a JSON array
 PASS: the audit's totals are the spans' own sums
 PASS: every span names its full digest and the marker it wrote
 PASS: every source record carries its redaction disposition
-PASS: every redaction loss category is reported as narrowed — redacted_dialogue=4, redacted_tool_results=2, redacted_tool_inputs=2
+PASS: every redaction loss category is reported as narrowed — redacted_dialogue=2, redacted_tool_results=1, redacted_tool_inputs=1
 PASS: the audit counts its custom patterns without echoing them — count=1, digests=1
 PASS: the report holds no redacted plaintext or raw pattern — clean
 PASS: the target harness's own loader opens the selected session — thread/resume -> 01a25d22-19cb-7360-8bb1-b91226d474cb [legacy]
@@ -170,34 +173,35 @@ PASS: the converted source copy is unchanged — sha256 c72c77b5c3f91451…
 
 The view lines are the harness's own `thread/read` answer: markers and surrounding multi-byte prose are
 present, the synthetic values are absent, and the source copy is unchanged. The pure report reading is
-re-derived in the gate by `scripts/tests/test_codex_selected_native_check.py` (48 cases, including one
+re-derived in the gate by `scripts/tests/test_codex_selected_native_check.py` (50 cases, including one
 red arm per assertion).
 
 ## 6. Gate and race
 
 ```text
 $ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	111.864s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	63.103s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	115.245s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	65.001s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.172s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.812s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.738s
+?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.583s
 
 $ env -u GOROOT python scripts/gate.py
 gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0012
 gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3695 file(s) gofmt-clean
+  PASS     gofmt       3703 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: ... is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked
-  PASS     selftest    Ran 643 tests in 143.080s (rc=0)
+  PASS     selftest    Ran 645 tests in 74.787s (rc=0)
   PASS     parity      … | files seen by git: 5927 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   ... | docs/evidence/0012-citations.tsv: 30 row(s) verified | ...
-  PASS     secrets     no leaks found in 355 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     citations   ... | docs/evidence/0012-citations.tsv: 32 row(s) verified | ...
+  PASS     secrets     no leaks found in 349 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 
 $ { git ls-files --eol; git ls-files --eol --others --exclude-standard; } | grep -c 'i/crlf'
@@ -206,7 +210,7 @@ $ { git ls-files --eol; git ls-files --eol --others --exclude-standard; } | grep
 
 The portability SKIP is the host's pre-existing cached checkout at another revision, named by the
 checker itself; it is not a step this increment changed. Every required step (`parity`, `oraclelock`,
-`citations`, `selftest`) is `PASS`, the `test` step runs all four Go packages, and the secrets scan finds
-no leak in the 355 project-owned files. The EOL command covers tracked and untracked project files
-because this record was written before the increment's single commit; the tracked-only command reports
-the same zero.
+`citations`, `selftest`) is `PASS`, the `test` step runs all four Go packages, the citation manifest
+verifies 32 rows for this increment, and the secrets scan finds no leak in the 349 project-owned files.
+The EOL command covers tracked and untracked project files and reports zero `i/crlf`; the tracked-only
+`git ls-files --eol` reports the same zero.

@@ -119,14 +119,13 @@ func (m *redactionMatcher) redactText(text string) (string, []redactionSpanFact)
 	accepted := make([]redactionMatch, 0, len(candidates))
 	lastEnd := 0
 	for _, candidate := range candidates {
-		if candidate.start < lastEnd {
-			continue
+		for _, piece := range redactionUnmarkedPieces(candidate, markers) {
+			if piece.start < lastEnd {
+				continue
+			}
+			accepted = append(accepted, piece)
+			lastEnd = piece.end
 		}
-		if redactionOverlapsMarker(candidate, markers) {
-			continue
-		}
-		accepted = append(accepted, candidate)
-		lastEnd = candidate.end
 	}
 	if len(accepted) == 0 {
 		return text, nil
@@ -241,7 +240,9 @@ func redactionMarkerRanges(text string) [][2]int {
 		start += offset
 		end := strings.IndexByte(text[start:], ']')
 		if end < 0 {
-			break
+			// An unterminated prefix is not a marker; it must not hide the markers after it.
+			offset = start + len(prefix)
+			continue
 		}
 		end += start + 1
 		ranges = append(ranges, [2]int{start, end})
@@ -250,13 +251,37 @@ func redactionMarkerRanges(text string) [][2]int {
 	return ranges
 }
 
-func redactionOverlapsMarker(match redactionMatch, markers [][2]int) bool {
+// redactionUnmarkedPieces answers the ranges of one candidate the text's existing markers do not hold,
+// so a match that reaches across a marker redacts the bytes on both sides instead of being dropped with
+// them.
+func redactionUnmarkedPieces(match redactionMatch, markers [][2]int) []redactionMatch {
+	pieces := make([]redactionMatch, 0, 1)
+	cursor := match.start
 	for _, marker := range markers {
-		if match.start < marker[1] && marker[0] < match.end {
-			return true
+		if marker[1] <= cursor {
+			continue
+		}
+		if marker[0] >= match.end {
+			break
+		}
+		if marker[0] > cursor {
+			piece := match
+			piece.end = marker[0]
+			pieces = append(pieces, piece)
+		}
+		if marker[1] > cursor {
+			cursor = marker[1]
+		}
+		if cursor >= match.end {
+			return pieces
 		}
 	}
-	return false
+	if cursor < match.end {
+		piece := match
+		piece.start = cursor
+		pieces = append(pieces, piece)
+	}
+	return pieces
 }
 
 func redactionPlaceholder(value string) bool {
