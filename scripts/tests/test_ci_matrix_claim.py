@@ -178,26 +178,21 @@ JOB = "  gate:\n" + JOB_NAME + RUNS_ON + STRATEGY + OS + STEPS + STEP
 
 
 def _line(marked: yaml.Node | yaml.tokens.Token) -> int:
-    """The file line a node or directive token starts on, as the pin's refusals name it."""
     return marked.start_mark.line + 1
 
 
 def _shape(node: yaml.Node) -> str:
-    """One node's shape, for a refusal that names what the pin met instead of what it reads."""
     if isinstance(node, yaml.ScalarNode):
         return repr(node.value)
     return "a list" if isinstance(node, yaml.SequenceNode) else "a mapping"
 
 
 def _is_null(node: yaml.Node) -> bool:
-    """Whether a node is YAML's null: a key written with no value, or an explicit ``null``."""
     return isinstance(node, yaml.ScalarNode) and node.tag == _NULL_TAG
 
 
 @dataclass(frozen=True)
 class Entry:
-    """One mapping entry the pin reads: its key's own text, its key node and its value node."""
-
     key: str
     key_node: yaml.ScalarNode
     value: yaml.Node
