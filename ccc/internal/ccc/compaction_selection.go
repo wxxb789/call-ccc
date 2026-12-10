@@ -57,7 +57,7 @@ func runCompaction(read Conversation, selection *closedSelection, opts ContinueO
 	if err != nil {
 		return nil, err
 	}
-	run := &compactionRun{outcome: outcome, implicit: selection == nil}
+	run := &compactionRun{outcome: outcome, implicit: !selectWasExplicit(opts)}
 	if outcome.spans == 0 {
 		return run, nil
 	}

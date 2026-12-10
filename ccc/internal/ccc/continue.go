@@ -70,6 +70,12 @@ type ContinueOptions struct {
 	RedactPatterns []string
 	RedactRegions  *string
 	RedactPreserve *string
+	// Reasoning enables the persisted reasoning-trace transform; its three settings require it, and a nil
+	// Reasoning is the transform's absence (an unflagged run stays byte-identical to its baseline).
+	Reasoning         *string
+	ReasoningRegions  *string
+	ReasoningPreserve *string
+	ReasoningMaxBytes *int
 	// Compact enables deterministic selective compaction with the named policy ("light" or "dense");
 	// the other four fields are its settings and require it. A nil Compact is the transform's absence,
 	// and an unflagged run is byte-identical to the accepted baselines.
@@ -118,6 +124,9 @@ func Continue(ctx context.Context, opts ContinueOptions) (ContinueResult, error)
 		return ContinueResult{}, err
 	}
 	if err := CheckRedactionRequest(opts); err != nil {
+		return ContinueResult{}, err
+	}
+	if err := CheckReasoningRequest(opts); err != nil {
 		return ContinueResult{}, err
 	}
 	if err := CheckCompactionRequest(opts); err != nil {
@@ -210,6 +219,16 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	if redaction != nil && redaction.selection != nil {
 		stream = redaction.outcome.conversation
 		streamSelection = redaction.selection
+	}
+	reasoning, err := runReasoning(stream, streamSelection, opts)
+	if err != nil {
+		return ContinueResult{}, err
+	}
+	if reasoning != nil {
+		stream = reasoning.outcome.conversation
+		if reasoning.selection != nil {
+			streamSelection = reasoning.selection
+		}
 	}
 	compaction, err := runCompaction(stream, streamSelection, opts)
 	if err != nil {
@@ -305,8 +324,8 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		report := summary.report
 		summaryReport = &report
 		losses = append(losses, summary.losses...)
-		dispositions = summaryDispositionRows(session.Dispositions, summary, conversation, compaction,
-			opts.Selection != nil)
+		dispositions = summaryDispositionRows(dispositions, session.Dispositions, summary, conversation,
+			compaction, selectWasExplicit(opts))
 	}
 	var redactionReport *RedactionReport
 	if redaction != nil {
@@ -315,6 +334,17 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		dispositions = redaction.dispositionsWithRedaction(dispositions)
 		if redaction.report.Totals.SpansRedacted == 0 {
 			result.Warnings = append(result.Warnings, "redaction: "+redaction.report.Detail)
+		}
+	}
+	var reasoningReport *ReasoningReport
+	if reasoning != nil {
+		report := reasoning.report
+		reasoningReport = &report
+		losses = append(losses, reasoning.losses...)
+		dispositions = reasoning.dispositionsWithReasoning(dispositions)
+		// Detail is set exactly when the run modified no trace, so it is the warning's whole text.
+		if report.Detail != "" {
+			result.Warnings = append(result.Warnings, "reasoning: "+report.Detail)
 		}
 	}
 	result.Conversion = ConversionReport{
@@ -330,6 +360,7 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		Compaction:     compactionReport,
 		Summary:        summaryReport,
 		Redaction:      redactionReport,
+		Reasoning:      reasoningReport,
 	}
 
 	resumeName := strings.TrimSpace(opts.TargetBinary)

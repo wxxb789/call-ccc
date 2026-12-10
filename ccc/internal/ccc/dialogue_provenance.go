@@ -246,7 +246,8 @@ type recordDialogue struct {
 //   - no dialogue at all (dialogueRenderingOnly), where Content is exactly the rendering of the
 //     record's whole trace;
 //   - nothing established (dialogueUnestablished), where the reader renders the trace into Content and
-//     the record carries one, or the record carries calls. No text is published from such a record:
+//     the record carries one (or carried one a transform cleared, ContentRendersClearedThinking), or the
+//     record carries calls. No text is published from such a record:
 //     publishing the reader's rendering as the model's words is the error this rule exists to prevent,
 //     and deleting a rendering by inference is the error three review rounds kept finding in the
 //     fallback that used to guess. The honest answer is the partial conversion the report names
@@ -271,7 +272,10 @@ func dialogueOf(message Message) recordDialogue {
 	if message.Content == "" {
 		return recordDialogue{State: dialogueFromContent}
 	}
-	if message.ContentRendersThinking && strings.TrimSpace(message.Thinking) != "" {
+	// A rendering stays in Content after a transform clears its trace (ContentRendersClearedThinking), and
+	// it is no more publishable then than while the trace stood beside it.
+	if message.ContentRendersThinking &&
+		(strings.TrimSpace(message.Thinking) != "" || message.ContentRendersClearedThinking) {
 		if dialogueIsRenderingOnly(message) {
 			return recordDialogue{State: dialogueRenderingOnly}
 		}

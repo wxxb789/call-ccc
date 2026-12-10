@@ -1,0 +1,7 @@
+{"payload":{"cwd":"/home/user/code/reasoning","id":"8a5c1e34-7b2d-4f90-a6c3-51e8d0b72f46","originator":"codex_cli_rs"},"timestamp":"2026-05-10T09:30:00.000Z","type":"session_meta"}
+{"payload":{"cwd":"/tmp","model":"gpt-5.2-codex"},"timestamp":"2026-05-10T09:30:01.000Z","type":"turn_context"}
+{"payload":{"content":[{"text":"Check the persisted reasoning fixture for the 重试预算 🚀 case.","type":"input_text"}],"role":"user"},"timestamp":"2026-05-10T09:30:02.000Z","type":"response_item"}
+{"payload":{"summary":[{"text":"Reading the rollout before answering; 推理痕迹 🚀 stays in view. api_key = \"abcabcabcabcabcabc\"","type":"summary_text"}],"type":"reasoning"},"timestamp":"2026-05-10T09:30:03.000Z","type":"response_item"}
+{"payload":{"content":[{"text":"I will read the persisted trace first.","type":"output_text"}],"role":"assistant"},"timestamp":"2026-05-10T09:30:04.000Z","type":"response_item"}
+{"payload":{"summary":[{"text":"The trace exists only as persisted reasoning text. 推理痕迹 🌟","type":"summary_text"}],"type":"reasoning"},"timestamp":"2026-05-10T09:30:05.000Z","type":"response_item"}
+{"payload":{"content":[{"text":"The fixture is complete.","type":"output_text"}],"role":"assistant"},"timestamp":"2026-05-10T09:30:06.000Z","type":"response_item"}

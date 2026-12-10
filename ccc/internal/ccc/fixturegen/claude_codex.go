@@ -26,6 +26,10 @@ const (
 	claudeRedactionCallID    = "toolu_01Redaction0000000000000001"
 	claudeRedactionMarker    = "CCC-CUSTOM-7f3a9c"
 
+	claudeReasoningSessionID = "3d7f2a91-5c4e-4b16-9f82-6a1d0e4c7b53"
+	claudeReasoningProject   = "-home-user-code-reasoning"
+	claudeReasoningCwd       = "/home/user/code/reasoning"
+
 	claudeGrowthUserUUID      = "bbbbbbbb-0000-4000-8000-000000000011"
 	claudeGrowthAssistantUUID = "bbbbbbbb-0000-4000-8000-000000000012"
 
@@ -55,6 +59,10 @@ const (
 	codexRedactionRollout   = "rollout-2026-05-09T09-00-00-" + codexRedactionSessionID
 	codexRedactionCwd       = "/home/user/code/redaction"
 	codexRedactionCallID    = "call_04Redaction00000000000000"
+
+	codexReasoningSessionID = "8a5c1e34-7b2d-4f90-a6c3-51e8d0b72f46"
+	codexReasoningRollout   = "rollout-2026-05-10T09-30-00-" + codexReasoningSessionID
+	codexReasoningCwd       = "/home/user/code/reasoning"
 )
 
 func claudeCwd() string { return "/home/user/code/example-api" }
@@ -352,6 +360,58 @@ func claudeRedactionToolResult(toolUseID, content, timestamp, uuid, parentUUID s
 	})
 }
 
+func claudeReasoningSession() string {
+	longTrace := strings.Repeat("重试预算🚀", 120)
+	builder := testjsonl.NewSessionBuilder().
+		AddClaudeUserWithSessionID(
+			"2026-05-10T09:00:00.000Z",
+			"Check the persisted reasoning fixture for the 重试预算 🚀 case.",
+			claudeReasoningSessionID,
+			claudeReasoningCwd,
+		).
+		AddRaw(claudeThinkingAssistant(
+			"2026-05-10T09:00:04.000Z",
+			"Reading the fixture's own bytes before answering; 推理痕迹 🚀 stays in view. "+
+				`api_key = "abcabcabcabcabcabc"`,
+			"I will read the persisted trace first.",
+			"eeeeeeee-0000-4000-8000-000000000001",
+		)).
+		AddRaw(claudeReasoningOnlyAssistant(
+			"2026-05-10T09:00:06.000Z",
+			"The trace exists only as persisted reasoning text. 推理痕迹 🌟",
+			"eeeeeeee-0000-4000-8000-000000000002",
+		)).
+		AddRaw(claudeUserWithThinking(
+			"2026-05-10T09:00:08.000Z",
+			`A user row's trace is not assistant reasoning: password = "abcabcabcabcabcabc".`,
+			"Here is the recorded output.",
+			"eeeeeeee-0000-4000-8000-000000000003",
+			"eeeeeeee-0000-4000-8000-000000000002",
+		)).
+		AddRaw(claudeThinkingAssistant(
+			"2026-05-10T09:00:10.000Z",
+			longTrace,
+			"The fixture is complete.",
+			"eeeeeeee-0000-4000-8000-000000000004",
+		))
+	return builder.String()
+}
+
+func claudeUserWithThinking(timestamp, thinking, text, uuid, parentUUID string) string {
+	return marshal(map[string]any{
+		"type":       "user",
+		"timestamp":  timestamp,
+		"uuid":       uuid,
+		"parentUuid": parentUUID,
+		"message": map[string]any{
+			"content": []map[string]any{
+				{"type": "thinking", "thinking": thinking, "signature": "sig-user-trace"},
+				{"type": "text", "text": text},
+			},
+		},
+	})
+}
+
 func claudeCompactionOutput() string {
 	lines := []string{
 		"package retry",
@@ -569,6 +629,38 @@ func codexRedactionSession() string {
 	)
 }
 
+func codexReasoningItem(timestamp, thinking string) string {
+	return marshal(map[string]any{
+		"timestamp": timestamp,
+		"type":      "response_item",
+		"payload": map[string]any{
+			"type": "reasoning",
+			"summary": []map[string]any{{
+				"type": "summary_text",
+				"text": thinking,
+			}},
+		},
+	})
+}
+
+func codexReasoningSession() string {
+	return testjsonl.JoinJSONL(
+		testjsonl.CodexSessionMetaJSON(codexReasoningSessionID, codexReasoningCwd, "codex_cli_rs",
+			"2026-05-10T09:30:00.000Z"),
+		testjsonl.CodexTurnContextJSON("gpt-5.2-codex", "2026-05-10T09:30:01.000Z"),
+		testjsonl.CodexMsgJSON("user", "Check the persisted reasoning fixture for the 重试预算 🚀 case.",
+			"2026-05-10T09:30:02.000Z"),
+		codexReasoningItem("2026-05-10T09:30:03.000Z",
+			"Reading the rollout before answering; 推理痕迹 🚀 stays in view. "+
+				`api_key = "abcabcabcabcabcabc"`),
+		testjsonl.CodexMsgJSON("assistant", "I will read the persisted trace first.",
+			"2026-05-10T09:30:04.000Z"),
+		codexReasoningItem("2026-05-10T09:30:05.000Z",
+			"The trace exists only as persisted reasoning text. 推理痕迹 🌟"),
+		testjsonl.CodexMsgJSON("assistant", "The fixture is complete.", "2026-05-10T09:30:06.000Z"),
+	)
+}
+
 func codexCompacted() string {
 	return marshal(map[string]any{
 		"type":      "compacted",
@@ -628,15 +720,6 @@ func codexGrowthTurn() string {
 // whose readable summary the inherited reader keeps as a thinking row with an explicitly empty dialogue
 // projection. It is grown onto the 2026-05-08 rollout, so its instant follows that file's last record.
 func codexGrowthReasoning() string {
-	return testjsonl.JoinJSONL(marshal(map[string]any{
-		"timestamp": "2026-05-08T08:52:08.000Z",
-		"type":      "response_item",
-		"payload": map[string]any{
-			"type": "reasoning",
-			"summary": []map[string]any{{
-				"type": "summary_text",
-				"text": "The budget constant is the one to cite.",
-			}},
-		},
-	}))
+	return testjsonl.JoinJSONL(
+		codexReasoningItem("2026-05-08T08:52:08.000Z", "The budget constant is the one to cite."))
 }

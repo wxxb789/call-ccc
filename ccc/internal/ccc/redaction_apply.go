@@ -14,7 +14,8 @@ type redactionRun struct {
 	losses    []Loss
 	// implicit says no --select named the carried records, so the disposition rows answer the plan's own
 	// requirement rather than a specification's.
-	implicit bool
+	implicit        bool
+	reasoningActive bool
 }
 
 type redactionOutcome struct {
@@ -27,6 +28,9 @@ type redactionOutcome struct {
 	notApplicable []int
 	carriedCount  int
 	thinking      bool
+	// reasoningScanned counts the carried records whose trace survives --reasoning and therefore passed
+	// through the same rules as dialogue.
+	reasoningScanned int
 }
 
 type redactionPlan struct {
@@ -38,6 +42,7 @@ type redactionPlan struct {
 	eligible      map[int]bool
 	preserved     map[int]bool
 	notApplicable []int
+	reasoning     *reasoningSettings
 }
 
 func runRedaction(
@@ -51,6 +56,14 @@ func runRedaction(
 		return nil, err
 	}
 	matcher := newRedactionMatcher(settings)
+	var reasoning *reasoningSettings
+	if reasoningRequested(opts) {
+		carried, err := newReasoningSettings(opts)
+		if err != nil {
+			return nil, err
+		}
+		reasoning = &carried
+	}
 	if !characterizedRead(read) {
 		return nil, fmt.Errorf(
 			"%w: redaction requires the established call↔result facts of a characterized source "+
@@ -81,7 +94,8 @@ func runRedaction(
 	var positions []int
 	var withheld []Message
 	inactiveBranch, unresolvedParents := 0, 0
-	if selection != nil {
+	explicitSelect := selectWasExplicit(opts) && selection != nil
+	if explicitSelect {
 		source = selection
 		binding = selection.binding
 		if positions, err = carriedPositions(binding, selection); err != nil {
@@ -95,30 +109,29 @@ func runRedaction(
 		if routeErr != nil {
 			return nil, routeErr
 		}
-		binding = keepAll(read)
-		positions = allPositions(binding)
-		if positions, inactiveBranch, err = summaryLinePositions(binding, positions); err != nil {
-			return nil, err
+		implicit, streamErr := implicitStreamOf(read, route, summaryDelivery{
+			targeted: true,
+			// A reasoning request owns the reasoning-only rows from here: drop omits them with an audit
+			// and note turns them into dialogue, so withholding one here would hide it from it.
+			withholdsReasoningOnly: route.WithholdsReasoningOnly && reasoning == nil,
+			reasoningOwnsTraces:    reasoning != nil,
+		})
+		if streamErr != nil {
+			return nil, streamErr
 		}
-		if route.Name == TargetCodex || route.Name == TargetOpenCode {
-			var linearInactive int
-			positions, linearInactive, unresolvedParents = summaryLinearInactivePositions(
-				read, binding, positions)
-			inactiveBranch += linearInactive
-		}
-		positions, withheld, err = summaryDeliverablePositions(
-			binding, binding.recordHandles(), positions,
-			summaryDelivery{targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly})
-		if err != nil {
-			return nil, err
-		}
+		binding, positions = implicit.binding, implicit.positions
+		withheld = implicit.withheld
+		inactiveBranch, unresolvedParents = implicit.inactiveBranch, implicit.unresolvedParents
 	}
-	plan := newRedactionPlan(read, binding, positions, settings, matcher)
+	plan := newRedactionPlan(read, binding, positions, settings, matcher, reasoning)
 	outcome, err := plan.apply()
 	if err != nil {
 		return nil, err
 	}
-	run := &redactionRun{outcome: outcome, settings: settings, implicit: selection == nil}
+	run := &redactionRun{
+		outcome: outcome, settings: settings, implicit: !explicitSelect,
+		reasoningActive: reasoning != nil,
+	}
 	if len(outcome.spans) == 0 {
 		return run, nil
 	}
@@ -143,7 +156,7 @@ func runRedaction(
 
 func newRedactionPlan(
 	read Conversation, binding boundSource, positions []int,
-	settings redactionSettings, matcher *redactionMatcher,
+	settings redactionSettings, matcher *redactionMatcher, reasoning *reasoningSettings,
 ) *redactionPlan {
 	plan := &redactionPlan{
 		matcher:   matcher,
@@ -153,6 +166,7 @@ func newRedactionPlan(
 		carried:   make(map[int]bool, len(positions)),
 		eligible:  make(map[int]bool, len(positions)),
 		preserved: make(map[int]bool, len(positions)),
+		reasoning: reasoning,
 	}
 	for _, position := range positions {
 		plan.carried[position] = true
@@ -201,6 +215,10 @@ func (plan *redactionPlan) apply() (redactionOutcome, error) {
 		case !plan.eligible[position]:
 			row.Redaction = RedactionDispositionUnchanged
 		default:
+			if plan.reasoning != nil && !plan.reasoning.dropsTrace(message) &&
+				strings.TrimSpace(message.Thinking) != "" {
+				outcome.reasoningScanned++
+			}
 			record, spans, err := plan.redactRecord(position, message)
 			if err != nil {
 				return redactionOutcome{}, err
@@ -242,6 +260,14 @@ func (plan *redactionPlan) redactRecord(
 			applyDialogueText(&redacted, next)
 			spans = append(spans, redactionSpansFor(
 				message.Ordinal, position, -1, RedactionSpanDialogue, "", facts)...)
+		}
+	}
+	if plan.reasoning != nil && !plan.reasoning.dropsTrace(message) {
+		next, facts := plan.matcher.redactText(redacted.Thinking)
+		if len(facts) > 0 {
+			redacted.Thinking = next
+			spans = append(spans, redactionSpansFor(
+				message.Ordinal, position, -1, RedactionSpanReasoning, "", facts)...)
 		}
 	}
 	bound, held := plan.binding.record(plan.handles[position])
@@ -373,7 +399,8 @@ func (run *redactionRun) finalize(summarySpans []RedactionSpan, identityFallback
 		RedactedSpans:       spans,
 		AffectedOrdinals:    emptyIfNil(spellOrdinalRuns(run.outcome.redacted)),
 		Totals:              totals,
-		Detail:              redactionDetail(len(spans), run.outcome.thinking, identityFallback),
+		Detail: redactionDetail(len(spans), run.outcome.thinking, run.reasoningActive,
+			run.outcome.reasoningScanned, identityFallback),
 	}
 	if len(run.outcome.notApplicable) > 0 {
 		notApplicable := compactionClass(run.outcome.notApplicable)
@@ -399,7 +426,9 @@ func (run *redactionRun) patternDigests() []string {
 	return digests
 }
 
-func redactionDetail(spans int, thinking, identityFallback bool) string {
+func redactionDetail(spans int, thinking, reasoningActive bool, reasoningScanned int,
+	identityFallback bool,
+) string {
 	var parts []string
 	if spans == 0 {
 		note := "no span matched the active redaction rules"
@@ -408,7 +437,16 @@ func redactionDetail(spans int, thinking, identityFallback bool) string {
 		}
 		parts = append(parts, note)
 	}
-	if thinking {
+	if reasoningActive {
+		if reasoningScanned > 0 {
+			parts = append(parts, fmt.Sprintf("%d persisted reasoning trace(s) that survive --reasoning "+
+				"were scanned under the same rules before the reasoning transform; each rewritten trace "+
+				"is audited under kind %s", reasoningScanned, RedactionSpanReasoning))
+		} else {
+			parts = append(parts, "no persisted reasoning trace inside this run's redaction regions "+
+				"survives the --reasoning request, so none was scanned")
+		}
+	} else if thinking {
 		parts = append(parts, "Message.Thinking carries persisted reasoning outside this increment's "+
 			"scope and is left untouched")
 	}
@@ -460,7 +498,25 @@ func redactionLosses(spans []RedactionSpan, summaryBody bool) []Loss {
 				"[ccc:summary …] envelope was emitted; each span is audited under kind summary_body",
 		})
 	}
+	if reasoning := redactedReasoningBodies(spans); reasoning > 0 {
+		rows = append(rows, Loss{
+			Category: redactionLossReasoning, Disposition: DispositionNarrowed, Count: reasoning,
+			Detail: "these persisted reasoning traces were passed through the active rules before " +
+				"--reasoning transformed them, so no matched plaintext reaches an excerpt, note, " +
+				"compaction or summary; each span is audited under kind reasoning_trace",
+		})
+	}
 	return rows
+}
+
+func redactedReasoningBodies(spans []RedactionSpan) int {
+	bodies := map[int]bool{}
+	for _, span := range spans {
+		if span.Kind == RedactionSpanReasoning {
+			bodies[span.Position] = true
+		}
+	}
+	return len(bodies)
 }
 
 func (run *redactionRun) dispositionsWithRedaction(

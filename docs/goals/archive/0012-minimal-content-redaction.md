@@ -23,7 +23,7 @@ Redaction is **pure, offline, deterministic, and strictly opt-in** (zero externa
    - When redaction matches zero spans on a standalone `--redact` run (with no `--select`, `--compact`, or `--summary`), the conversion takes the ordinary identity path (matching Goal 0010's zero-span fallback) so output stays byte-identical to an unflagged conversion while still emitting the empty `conversion.redaction` audit and `record_dispositions`.
 5. **Minimal, context-preserving, structurally valid markers:** Every matched span is replaced in place with a deterministic minimal marker `[ccc:redacted category=<category> sha256=<8-hex>]` (never dropping surrounding prose, never turning a non-empty dialogue or tool result into empty/whitespace-only text, never splitting a UTF-8 rune, and never breaking JSON syntax when redacting inside JSON-encoded tool inputs or tool results).
 6. **Fresh identity & strict source immutability:** Redaction acts solely on the transient `Conversation` / `closedSelection` document in memory. Source files, OpenCode/AgentsView databases, and existing target sessions are never modified.
-7. **Material bounds (Core Design §6):** Redaction does not promise to bypass downstream provider safety/moderation filters, does not falsify tool outcomes or status words (`completed`/`error`/unrecorded), and does not silently strip or rewrite `Message.Thinking` (which belongs to [0013](../0013-persisted-reasoning-traces.md); persisted reasoning traces stay untouched by Goal 0012 and any unredacted reasoning carried by a target writer is explicitly disclosed in `conversion.redaction.detail` when present).
+7. **Material bounds (Core Design §6):** Redaction does not promise to bypass downstream provider safety/moderation filters, does not falsify tool outcomes or status words (`completed`/`error`/unrecorded), and does not silently strip or rewrite `Message.Thinking` (which belongs to [0013](0013-persisted-reasoning-traces.md); persisted reasoning traces stay untouched by Goal 0012 and any unredacted reasoning carried by a target writer is explicitly disclosed in `conversion.redaction.detail` when present).
 
 ## Built-in Redaction Categories & Rules
 
@@ -145,7 +145,7 @@ Sentinel errors (mirroring `selection_gate.go`, `compaction.go`, and `summary.go
 
 ## Non-Goals (Explicit Exclusions)
 
-- **No editing, redaction, or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](../0013-persisted-reasoning-traces.md), which remains untouched.
+- **No editing, redaction, or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](0013-persisted-reasoning-traces.md), which remains untouched.
 - **No GitHub Copilot CLI work** — [0015](../0015-github-copilot-cli-continuation.md) remains deferred and untouched.
 - **No LLM / external model calls, network calls, or ML/NER classifiers** — redaction is pure, deterministic, offline Go standard-library RE2 + JSON structural rewriting.
 - **No promise to bypass downstream provider safety/moderation controls** — Core Design §6.

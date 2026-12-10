@@ -147,12 +147,18 @@ type Message struct {
 	// wrote it (internal/parser's Vibe reader copies the record's content and reasoning_content
 	// independently) or this build knows no reader for its label, and in both cases Content travels as
 	// the record's text while the report says that is what it is (unprojected_dialogue).
-	ContentRendersThinking bool         `json:"content_renders_thinking,omitempty"`
-	Thinking               string       `json:"thinking,omitempty"`
-	Timestamp              time.Time    `json:"timestamp,omitempty"`
-	Model                  string       `json:"model,omitempty"`
-	ToolCalls              []ToolCall   `json:"tool_calls,omitempty"`
-	ToolResults            []ToolResult `json:"tool_results,omitempty"`
+	ContentRendersThinking bool `json:"content_renders_thinking,omitempty"`
+	// ContentRendersClearedThinking says a transform cleared the trace this reader rendered into
+	// Content (the reasoning transform's drop mode). The rendering is still there and its trace is not,
+	// so Content cannot travel as the record's own words: the record keeps answering
+	// dialogueUnestablished (dialogueOf) exactly as it did while the trace was present, and the
+	// unresolved_dialogue loss the read reported is not erased by the drop.
+	ContentRendersClearedThinking bool         `json:"content_renders_cleared_thinking,omitempty"`
+	Thinking                      string       `json:"thinking,omitempty"`
+	Timestamp                     time.Time    `json:"timestamp,omitempty"`
+	Model                         string       `json:"model,omitempty"`
+	ToolCalls                     []ToolCall   `json:"tool_calls,omitempty"`
+	ToolResults                   []ToolResult `json:"tool_results,omitempty"`
 	// IsSystem marks a record the provider itself flagged as system-injected (a compaction summary,
 	// a notice). It is independent of Role: a compaction summary is recorded as an assistant record.
 	IsSystem          bool `json:"is_system,omitempty"`

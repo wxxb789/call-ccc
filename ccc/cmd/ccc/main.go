@@ -411,6 +411,7 @@ func splitFlags(args []string) (optionArgs, operands []string, err error) {
 func takesValue(name string) bool {
 	switch name {
 	case "data-dir", "to", "select", "redact", "redact-pattern", "redact-regions", "redact-preserve",
+		"reasoning", "reasoning-regions", "reasoning-preserve", "reasoning-max-bytes",
 		"compact", "compact-regions", "protect", "protect-recent",
 		"compact-max-bytes", "target-home", "target-binary", "verify", "resume-prompt",
 		"summary", "summary-file", "summary-mode", "summary-regions", "summary-keep-recent",
@@ -445,6 +446,9 @@ const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to 
 	"                         [--select SPEC] [--strict-selection]\n" +
 	"                         [--redact CATEGORIES] [--redact-pattern REGEX]...\n" +
 	"                         [--redact-regions SPEC] [--redact-preserve SPEC]\n" +
+	"                         [--reasoning drop|preserve|excerpt|note]\n" +
+	"                         [--reasoning-regions SPEC] [--reasoning-preserve SPEC]\n" +
+	"                         [--reasoning-max-bytes N]\n" +
 	"                         [--compact light|dense] [--compact-regions SPEC] [--protect SPEC]\n" +
 	"                         [--protect-recent N] [--compact-max-bytes N]\n" +
 	"                         [--summary brief|evidence|decisions | --summary-file PATH]\n" +
@@ -466,7 +470,11 @@ const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to 
 	"                         by name on every other pair;\n" +
 	"                         --redact, --redact-pattern, --redact-regions and --redact-preserve are\n" +
 	"                         performed on the same five pairs and are refused by name on every other\n" +
-	"                         pair; the categories are secrets, pii and all, case-sensitive)\n"
+	"                         pair; the categories are secrets, pii and all, case-sensitive;\n" +
+	"                         --reasoning is performed on the same five pairs: drop and note on every\n" +
+	"                         one of them, and preserve/excerpt (or --reasoning-preserve) only where the\n" +
+	"                         target has an unsigned plaintext reasoning slot: pi, omp and opencode;\n" +
+	"                         archive reads are refused after the read)\n"
 
 // stringList is a repeatable string flag: --redact-pattern is supplied once per expression, and an
 // empty spelling is kept so the core answers it as the flag's presence rather than as its absence.
@@ -491,6 +499,10 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	flags.Var(&redactPatterns, "redact-pattern", "RE2 pattern to redact (repeatable, at most 16)")
 	redactRegions := flags.String("redact-regions", "", "ordinal regions eligible for redaction")
 	redactPreserve := flags.String("redact-preserve", "", "ordinal regions preserved verbatim by redaction")
+	reasoningFlag := flags.String("reasoning", "", "handle persisted reasoning traces: drop, preserve, excerpt or note")
+	reasoningRegions := flags.String("reasoning-regions", "", "ordinal regions eligible for reasoning handling")
+	reasoningPreserve := flags.String("reasoning-preserve", "", "ordinal regions whose reasoning trace is kept verbatim")
+	reasoningMaxBytes := flags.Int("reasoning-max-bytes", 0, "trace byte budget for excerpt or note (64..16384)")
 	compactFlag := flags.String("compact", "", "compact eligible records deterministically: light or dense")
 	compactRegions := flags.String("compact-regions", "", "ordinal regions eligible for compaction")
 	protect := flags.String("protect", "", "ordinal regions preserved verbatim")
@@ -520,6 +532,8 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	selectionSupplied, strictSupplied := false, false
 	redactSupplied, redactPatternsSupplied, redactRegionsSupplied, redactPreserveSupplied :=
 		false, false, false, false
+	reasoningSupplied, reasoningRegionsSupplied, reasoningPreserveSupplied := false, false, false
+	reasoningMaxBytesSupplied := false
 	compactSupplied, compactRegionsSupplied, protectSupplied := false, false, false
 	protectRecentSupplied, compactMaxBytesSupplied := false, false
 	summarySupplied, summaryFileSupplied, summaryModeSupplied := false, false, false
@@ -538,6 +552,14 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 			redactRegionsSupplied = true
 		case "redact-preserve":
 			redactPreserveSupplied = true
+		case "reasoning":
+			reasoningSupplied = true
+		case "reasoning-regions":
+			reasoningRegionsSupplied = true
+		case "reasoning-preserve":
+			reasoningPreserveSupplied = true
+		case "reasoning-max-bytes":
+			reasoningMaxBytesSupplied = true
 		case "compact":
 			compactSupplied = true
 		case "compact-regions":
@@ -606,6 +628,18 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	if redactPreserveSupplied {
 		options.RedactPreserve = redactPreserve
 	}
+	if reasoningSupplied {
+		options.Reasoning = reasoningFlag
+	}
+	if reasoningRegionsSupplied {
+		options.ReasoningRegions = reasoningRegions
+	}
+	if reasoningPreserveSupplied {
+		options.ReasoningPreserve = reasoningPreserve
+	}
+	if reasoningMaxBytesSupplied {
+		options.ReasoningMaxBytes = reasoningMaxBytes
+	}
 	if compactSupplied {
 		options.Compact = compactFlag
 	}
@@ -653,6 +687,13 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	if err := ccc.CheckRedactionRequest(options); err != nil {
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
 		if ccc.IsRedactionRefusal(err) {
+			return exitUsage
+		}
+		return exitFailure
+	}
+	if err := ccc.CheckReasoningRequest(options); err != nil {
+		fmt.Fprintf(stderr, "ccc: %v\n", err)
+		if ccc.IsReasoningRefusal(err) {
 			return exitUsage
 		}
 		return exitFailure
@@ -713,7 +754,7 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stderr, "ccc: %v\n", err)
 		if ccc.IsSelectionRefusal(err) || ccc.IsRedactionRefusal(err) ||
-			ccc.IsCompactionRefusal(err) || ccc.IsSummaryRefusal(err) {
+			ccc.IsReasoningRefusal(err) || ccc.IsCompactionRefusal(err) || ccc.IsSummaryRefusal(err) {
 			return exitUsage
 		}
 		return exitFailure

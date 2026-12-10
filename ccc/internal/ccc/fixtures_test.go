@@ -32,10 +32,16 @@ var (
 	// claudeCompactionFixtureRef is the compaction fixture: large and multi-byte evidence, a large tool
 	// argument object, and a source compaction boundary (goal 0010's D4 fixture).
 	claudeCompactionFixtureRef = Ref{Provider: "claude", ID: "d7c3a5f1-8e24-4b69-a0d5-6f1c2b3e4a58"}
-	codexFixtureRef            = Ref{Provider: "codex", ID: "0c8e5f21-3d6a-4b7c-9f10-2ab4cd6ef812"}
+	// claudeReasoningFixtureRef is the reasoning fixture: dialogue+reasoning, a reasoning-only turn, a
+	// non-assistant trace and a multi-byte trace above the excerpt budget (goal 0013's D4 fixture).
+	claudeReasoningFixtureRef = Ref{Provider: "claude", ID: "3d7f2a91-5c4e-4b16-9f82-6a1d0e4c7b53"}
+	codexFixtureRef           = Ref{Provider: "codex", ID: "0c8e5f21-3d6a-4b7c-9f10-2ab4cd6ef812"}
 	// codexCompactionFixtureRef is the source-direction compaction fixture (goal 0010's codex → claude
 	// half of D4).
 	codexCompactionFixtureRef = Ref{Provider: "codex", ID: "7e4d0a92-3c58-4f17-9b64-1d2ea8c05b3f"}
+	// codexReasoningFixtureRef is the source-direction reasoning fixture: readable reasoning summary
+	// items, one beside dialogue and one reasoning-only, the first carrying a synthetic secret.
+	codexReasoningFixtureRef = Ref{Provider: "codex", ID: "8a5c1e34-7b2d-4f90-a6c3-51e8d0b72f46"}
 	// codexPatchFixtureRef is the third Codex rollout: one `apply_patch` touching two files, which the
 	// inherited reader projects into one call per file, every projection sharing the call's id and input.
 	codexPatchFixtureRef = Ref{Provider: "codex", ID: "5b2d7c14-6e8a-4f31-b0c5-9d7e21a4c8fe"}

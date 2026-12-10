@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"go.kenn.io/agentsview/ccc/internal/ccc"
@@ -111,6 +112,7 @@ func writeContinuation(out io.Writer, result ccc.ContinueResult) {
 	writeCompaction(out, result.Conversion)
 	writeSummary(out, result.Conversion)
 	writeRedaction(out, result.Conversion)
+	writeReasoning(out, result.Conversion)
 	// Whether this report claims a session the target harness holds, asked once: the identity lines
 	// below are the resume information of an installed session, and a run that published nothing — a
 	// dry run, or a run that stopped before publication — still generated an identity. Printing that
@@ -346,6 +348,42 @@ func writeRedaction(out io.Writer, report ccc.ConversionReport) {
 		redaction.AffectedOrdinals)
 	if redaction.Detail != "" {
 		fmt.Fprintf(out, "                %s\n", oneLine(redaction.Detail))
+	}
+}
+
+// The audited counts only: a trace body never reaches a report or a diagnostic.
+func writeReasoning(out io.Writer, report ccc.ConversionReport) {
+	reasoning := report.Reasoning
+	if reasoning == nil {
+		return
+	}
+	eligible := strings.Join(reasoning.EligibleRegions, ",")
+	if eligible == "" {
+		eligible = "none"
+	}
+	budget := "unlimited"
+	if reasoning.MaxBytes > 0 {
+		budget = strconv.Itoa(reasoning.MaxBytes) + " bytes"
+	}
+	fmt.Fprintf(out, "  reasoning:    mode %s, max bytes %s, target native reasoning %t\n",
+		reasoning.Mode, budget, reasoning.TargetNativeReasoning)
+	fmt.Fprintf(out, "  reasoning set: eligible %s, preserved %d %v, affected %v\n",
+		eligible, reasoning.PreservedRegions.Count, reasoning.PreservedRegions.Regions,
+		reasoning.AffectedOrdinals)
+	if notApplicable := reasoning.NotApplicable; notApplicable != nil && notApplicable.Count > 0 {
+		fmt.Fprintf(out, "  not-applicable: %d record(s) %v\n",
+			notApplicable.Count, notApplicable.Regions)
+	}
+	totals := reasoning.Totals
+	fmt.Fprintf(out, "  traces:       found %d, dropped %d, preserved %d, excerpted %d, noted %d, "+
+		"unchanged %d, skipped %d; omitted %d reasoning-only record(s)\n",
+		totals.TracesFound, totals.TracesDropped, totals.TracesPreserved, totals.TracesExcerpted,
+		totals.TracesNoted, totals.TracesUnchanged, totals.TracesSkipped,
+		totals.ReasoningOnlyOmitted)
+	fmt.Fprintf(out, "  reasoning bytes: %d -> %d across %d inspected record(s)\n",
+		totals.OriginalBytes, totals.OutputBytes, totals.RecordsInspected)
+	if reasoning.Detail != "" {
+		fmt.Fprintf(out, "                %s\n", oneLine(reasoning.Detail))
 	}
 }
 
