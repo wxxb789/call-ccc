@@ -366,18 +366,86 @@ PASS
 ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.410s
 ```
 
-## 9. Gate and race
+## 9. Re-review R1b: an assignment value's own end
+
+Neon's R1b pass on `136666b` raised one P2 against the assignment rule, and it supersedes §8's
+capture-class disclosure. Reading whole values had widened that class to `[^\s"',;)\]]` so a stand-in's
+own `}` and `>` could be captured, and the same class then handed the value the closing delimiter of the
+brace or tag around it: `{api_key=secret123}` became `{api_key=[ccc:redacted …]` without its `}`, and
+`{api_key=${API_KEY}}` captured `${API_KEY` one byte short of the stand-in, so the exemption could not
+see the shape and the value was redacted.
+
+The repair reads a value by the shape that states its own end. An unquoted value stops at `}` and `>`;
+a stand-in carrying one of those bytes is matched as the whole shape it is before the plain run can cut
+it short; and a value inside quotes is read to its own quote pair, so `{`, `}` and `<`/`>` inside it are
+ordinary bytes. The three arms share one label list and one `secrets:assignment` identity. Red half,
+measured by stashing `redaction_rules.go` alone:
+
+```text
+$ git stash push -- ccc/internal/ccc/redaction_rules.go
+$ env -u GOROOT go test -count=1 -tags fts5 -run 'TestRedactionAssignmentKeepsTheTextsDelimiters' ./internal/ccc/
+--- FAIL: TestRedactionAssignmentKeepsTheTextsDelimiters (0.00s)
+    --- FAIL: TestRedactionAssignmentKeepsTheTextsDelimiters/braced-value (0.00s)
+        redaction_review_test.go:565: original_bytes = 10, want the value's 9 bytes
+        redaction_review_test.go:569: "{api_key=secret123}" became "{api_key=[ccc:redacted category=secrets sha256=d18206f4]", want the delimiter around the value kept
+    --- FAIL: TestRedactionAssignmentKeepsTheTextsDelimiters/tagged-value (0.00s)
+        redaction_review_test.go:565: original_bytes = 10, want the value's 9 bytes
+        redaction_review_test.go:569: "<env api_key=secret123>" became "<env api_key=[ccc:redacted category=secrets sha256=b3feebbd]", want the delimiter around the value kept
+    --- FAIL: TestRedactionAssignmentKeepsTheTextsDelimiters/forged-prefix-in-a-brace (0.00s)
+        redaction_review_test.go:565: original_bytes = 31, want the value's 30 bytes
+        redaction_review_test.go:569: "{api_key=[ccc:redacted fake]tail-secret}" became "{api_key=[ccc:redacted category=secrets sha256=21ff8e5a]", want the delimiter around the value kept
+    redaction_review_test.go:578: "{api_key=${API_KEY}}" is a whole stand-in, want it and its delimiter kept: "{api_key=[ccc:redacted category=secrets sha256=7e434cf6]" (1 fact(s))
+    redaction_review_test.go:578: "<env api_key=<YOUR_TOKEN>>" is a whole stand-in, want it and its delimiter kept: "<env api_key=[ccc:redacted category=secrets sha256=ae181aab]" (1 fact(s))
+FAIL
+FAIL	go.kenn.io/agentsview/ccc/internal/ccc	0.555s
+```
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestRedactionAssignmentKeepsTheTextsDelimiters' ./internal/ccc/
+=== RUN   TestRedactionAssignmentKeepsTheTextsDelimiters
+=== RUN   TestRedactionAssignmentKeepsTheTextsDelimiters/braced-value
+=== RUN   TestRedactionAssignmentKeepsTheTextsDelimiters/tagged-value
+=== RUN   TestRedactionAssignmentKeepsTheTextsDelimiters/double-quoted-value
+=== RUN   TestRedactionAssignmentKeepsTheTextsDelimiters/single-quoted-value
+=== RUN   TestRedactionAssignmentKeepsTheTextsDelimiters/stand-in-with-a-tail
+=== RUN   TestRedactionAssignmentKeepsTheTextsDelimiters/forged-prefix-in-a-brace
+--- PASS: TestRedactionAssignmentKeepsTheTextsDelimiters (0.00s)
+    --- PASS: TestRedactionAssignmentKeepsTheTextsDelimiters/braced-value (0.00s)
+    --- PASS: TestRedactionAssignmentKeepsTheTextsDelimiters/tagged-value (0.00s)
+    --- PASS: TestRedactionAssignmentKeepsTheTextsDelimiters/double-quoted-value (0.00s)
+    --- PASS: TestRedactionAssignmentKeepsTheTextsDelimiters/single-quoted-value (0.00s)
+    --- PASS: TestRedactionAssignmentKeepsTheTextsDelimiters/stand-in-with-a-tail (0.00s)
+    --- PASS: TestRedactionAssignmentKeepsTheTextsDelimiters/forged-prefix-in-a-brace (0.00s)
+PASS
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.596s
+```
+
+| finding | repair | test |
+| --- | --- | --- |
+| P2 an unquoted assignment value runs past the `}` or `>` that closes the brace or tag around it, and a stand-in one byte short of its own end loses the exemption | the unquoted arm stops at `}` and `>` and reads `${NAME}`, `{{name}}` and `<name>` as the shapes they are; two quoted arms read a value to its own quote pair, so those bytes are ordinary inside it | `TestRedactionAssignmentKeepsTheTextsDelimiters` |
+
+Four disclosures. An unquoted value now ends at `}` and `>`, so an assignment whose bytes stop before
+the rule's eight is not matched where the old class would have read past the delimiter; a quoted value
+is the spelling that carries those bytes. A value that opens with a stand-in and continues
+(`api_key=${API_KEY}tail-secret`) is read as one value and redacted, because the stand-in arm carries the
+plain run after it and the exemption needs the whole value to be the stand-in. The forged-prefix
+extension (`redactionAssignmentSpan`) stops at the same two bytes, so the braced forged value in the
+test keeps its `}`; `]` still does not stop it, because that is the marker's own bracket and the bytes
+behind it are what a forged prefix was written to shield. The two quoted arms are separate rules with
+the same identity, so a value both arms reach answers one span and the audit names one rule.
+
+## 10. Gate and race
 
 ```text
 $ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	119.169s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	78.953s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	99.984s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	60.540s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.209s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.092s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	2.043s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.826s
 
 $ env -u GOROOT python scripts/gate.py
 gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0012
@@ -387,10 +455,10 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: ... is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked
-  PASS     selftest    Ran 645 tests in 78.171s (rc=0)
+  PASS     selftest    Ran 645 tests in 63.178s (rc=0)
   PASS     parity      … | files seen by git: 5928 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   ... | docs/evidence/0012-citations.tsv: 51 row(s) verified | ...
+  PASS     citations   ... | docs/evidence/0012-citations.tsv: 52 row(s) verified | ...
   PASS     secrets     no leaks found in 355 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 
@@ -401,6 +469,6 @@ $ { git ls-files --eol; git ls-files --eol --others --exclude-standard; } | grep
 The portability SKIP is the host's pre-existing cached checkout at another revision, named by the
 checker itself; it is not a step this increment changed. Every required step (`parity`, `oraclelock`,
 `citations`, `selftest`) is `PASS`, the `test` step runs all four Go packages, the citation manifest
-verifies 51 rows for this increment, and the secrets scan finds no leak in the 355 project-owned files.
+verifies 52 rows for this increment, and the secrets scan finds no leak in the 355 project-owned files.
 The EOL command covers tracked and untracked project files and reports zero `i/crlf`; the tracked-only
 `git ls-files --eol` reports the same zero.

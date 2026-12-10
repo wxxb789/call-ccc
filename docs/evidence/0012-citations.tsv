@@ -64,3 +64,5 @@ R2-assignment-partial	TestRedactionJSONAssignmentPartialMatchRedactsTheWholeValu
 # Round-3 PR-review repairs (Stage 5b), one row per repaired finding.
 R3-placeholder-whole	TestRedactionPlaceholderExemptionIsWholeValueOnly	./internal/ccc	whole-value placeholder exemption
 R3-marker-piece-cursor	TestRedactionPiecesPastOneMarkerStartAtTheCursor	./internal/ccc	disjoint pieces past each existing marker
+# Re-review R2 repairs (Stage 5b R1b), one row per repaired finding.
+R4-assignment-delimiters	TestRedactionAssignmentKeepsTheTextsDelimiters	./internal/ccc	assignment value end, stand-ins and quoted values

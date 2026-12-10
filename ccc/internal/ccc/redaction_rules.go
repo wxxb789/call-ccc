@@ -42,6 +42,13 @@ type redactionMatcher struct {
 	secrets bool
 }
 
+// The label the three assignment arms share, so one name list decides what an assignment is.
+const redactionAssignmentLabel = `(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|` +
+	`private[_-]?key|client[_-]?secret|password|passwd|db_pass|token)\s*[:=]\s*`
+
+// The stand-in shapes whose own last byte also ends an unquoted value; `$NAME` carries none of them.
+const redactionBracketedStandIns = `\$\{[A-Za-z_][A-Za-z0-9_:-]*\}|\{\{[A-Za-z0-9_.-]+\}\}|<[A-Za-z0-9_.-]+>`
+
 var secretRedactionRules = []redactionRule{
 	{id: "secrets:pem_private_key", category: RedactionCategorySecrets,
 		expr: regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`)},
@@ -67,11 +74,20 @@ var secretRedactionRules = []redactionRule{
 		expr: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`)},
 	{id: "secrets:url_userinfo", category: RedactionCategorySecrets, group: 1,
 		expr: regexp.MustCompile(`://[^/\s:@]+:([^/\s@]+)@`)},
+	// `}` and `>` close the brace or tag a value may sit in, so an unquoted value stops at them while a
+	// stand-in's own last byte is matched first and a quoted value is read to its own closing quote.
 	{id: "secrets:assignment", category: RedactionCategorySecrets, group: 1,
-		expr: regexp.MustCompile(`(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|` +
-			`private[_-]?key|client[_-]?secret|password|passwd|db_pass|token)\s*[:=]\s*["']?` +
-			`([^\s"',;)\]]{8,})`),
-		validate: func(value string) bool { return !redactionPlaceholder(value) },
+		expr: regexp.MustCompile(redactionAssignmentLabel + `["']?` +
+			`((?:` + redactionBracketedStandIns + `)[^\s"',;)\]}>]*|[^\s"',;)\]}>]{8,})`),
+		validate: redactionAssignmentValue,
+		widen:    redactionAssignmentSpan},
+	{id: "secrets:assignment", category: RedactionCategorySecrets, group: 1,
+		expr:     regexp.MustCompile(redactionAssignmentLabel + `"([^"\r\n]{8,})"`),
+		validate: redactionAssignmentValue,
+		widen:    redactionAssignmentSpan},
+	{id: "secrets:assignment", category: RedactionCategorySecrets, group: 1,
+		expr:     regexp.MustCompile(redactionAssignmentLabel + `'([^'\r\n]{8,})'`),
+		validate: redactionAssignmentValue,
 		widen:    redactionAssignmentSpan},
 }
 
@@ -323,6 +339,9 @@ func redactionPlaceholder(value string) bool {
 	return redactionPlaceholderName(text)
 }
 
+// A value the exemption names as a stand-in is not the secret its label claims.
+func redactionAssignmentValue(value string) bool { return !redactionPlaceholder(value) }
+
 // redactionAssignmentSpan answers the value an assignment's token match continues into: the token rule
 // stops at the first space or bracket, so a forged `[ccc:redacted …]` would otherwise shield the bytes
 // behind it. A value that opens with the marker this build emits is left where the marker clipping
@@ -336,11 +355,11 @@ func redactionAssignmentSpan(text string, span [2]int) [2]int {
 		return span
 	}
 	// The terminators are the value's own end in text: a line break, a quote, or the punctuation that
-	// closes a shell or prose argument. Multi-byte runes are never among them.
+	// closes a shell, prose or markup argument. Multi-byte runes are never among them.
 	end := span[1]
 	for end < len(text) {
 		switch text[end] {
-		case '\n', '\r', '"', '\'', ',', ';', ')':
+		case '\n', '\r', '"', '\'', ',', ';', ')', '}', '>':
 			return [2]int{span[0], end}
 		}
 		end++
@@ -352,7 +371,7 @@ func redactionAssignmentSpan(text string, span [2]int) [2]int {
 // slot, or a bracketed name. `$`, `{`, `}`, `<` and `>` are password characters too, so a value that
 // merely holds one of them is the value itself and not a stand-in for it.
 var redactionPlaceholderExpr = regexp.MustCompile(
-	`^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_:-]*\}|\{\{[A-Za-z0-9_.-]+\}\}|<[A-Za-z0-9_.-]+>)$`)
+	`^(?:\$[A-Za-z_][A-Za-z0-9_]*|` + redactionBracketedStandIns + `)$`)
 
 // redactionPlaceholderName answers the named stand-ins alone. The reserved marker prefix is not one: a
 // value that merely starts with it can still carry the bytes the marker was written in place of.

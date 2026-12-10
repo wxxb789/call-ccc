@@ -534,6 +534,53 @@ func TestRedactionAssignmentForgedMarkerValueIsRedactedWholly(t *testing.T) {
 	}
 }
 
+// TestRedactionAssignmentKeepsTheTextsDelimiters pins the value's own end in the text around it: a
+// closing brace, tag or quote is not part of the secret, and a whole stand-in stays exempt inside one.
+func TestRedactionAssignmentKeepsTheTextsDelimiters(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
+	cases := []struct {
+		name           string
+		text           string
+		value          string
+		prefix, suffix string
+	}{
+		{"braced-value", "{api_key=secret123}", "secret123", "{api_key=[ccc:redacted ", "}"},
+		{"tagged-value", "<env api_key=secret123>", "secret123", "<env api_key=[ccc:redacted ", ">"},
+		{"double-quoted-value", `api_key="a{b}c<d>123456"`, "a{b}c<d>123456",
+			`api_key="[ccc:redacted `, `"`},
+		{"single-quoted-value", `token='a{b}c<d>123456'`, "a{b}c<d>123456",
+			`token='[ccc:redacted `, `'`},
+		{"stand-in-with-a-tail", "api_key=${API_KEY}tail-secret", "${API_KEY}tail-secret",
+			"api_key=[ccc:redacted ", "]"},
+		{"forged-prefix-in-a-brace", "{api_key=[ccc:redacted fake]tail-secret}",
+			"[ccc:redacted fake]tail-secret", "{api_key=[ccc:redacted ", "}"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			next, facts := matcher.redactText(test.text)
+			if len(facts) != 1 || facts[0].ruleID != "secrets:assignment" {
+				t.Fatalf("%q answered %+v, want the one assignment span", test.text, facts)
+			}
+			if facts[0].originalBytes != len(test.value) {
+				t.Errorf("original_bytes = %d, want the value's %d bytes",
+					facts[0].originalBytes, len(test.value))
+			}
+			if !strings.HasPrefix(next, test.prefix) || !strings.HasSuffix(next, test.suffix) {
+				t.Errorf("%q became %q, want the delimiter around the value kept", test.text, next)
+			}
+			if strings.Contains(next, test.value) {
+				t.Errorf("the value survived: %q", next)
+			}
+		})
+	}
+	for _, text := range []string{"{api_key=${API_KEY}}", "<env api_key=<YOUR_TOKEN>>"} {
+		if next, facts := matcher.redactText(text); len(facts) != 0 || next != text {
+			t.Errorf("%q is a whole stand-in, want it and its delimiter kept: %q (%d fact(s))",
+				text, next, len(facts))
+		}
+	}
+}
+
 // TestRedactionResolvesOverlapsAcrossACanonicalMarker pins the global resolution: a candidate that opens
 // before a marker and another that opens inside the first must both keep the bytes no accepted span holds.
 func TestRedactionResolvesOverlapsAcrossACanonicalMarker(t *testing.T) {
