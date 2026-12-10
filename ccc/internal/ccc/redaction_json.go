@@ -6,36 +6,30 @@ import (
 	"strings"
 )
 
-// redactJSONText rewrites a JSON-encoded tool payload by walking its string leaves, so a secret the
-// source escaped (`\u0020`, `\"`, `\n`) is matched on its decoded value and the emitted payload is valid
-// JSON again. A non-JSON payload (raw Codex apply_patch text) is redacted as text.
-func redactJSONText(
-	raw string, matcher *redactionMatcher,
-) (string, []redactionSpanFact, bool) {
-	if raw == "" || matcher == nil {
-		return raw, nil, false
+// A JSON payload is walked leaf by leaf, so a secret the source escaped (`\u0020`, `\"`, `\n`) matches on
+// its decoded value and the payload stays valid JSON. A raw non-JSON payload is redacted as text.
+func redactJSONText(raw string, matcher *redactionMatcher) (string, []redactionSpanFact) {
+	if raw == "" {
+		return raw, nil
 	}
 	if !json.Valid([]byte(raw)) {
-		next, facts := matcher.redactText(raw)
-		return next, facts, len(facts) > 0
+		return matcher.redactText(raw)
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.UseNumber()
 	var value any
 	if err := decoder.Decode(&value); err != nil {
-		next, facts := matcher.redactText(raw)
-		return next, facts, len(facts) > 0
+		return matcher.redactText(raw)
 	}
 	next, facts := redactJSONValue(value, matcher)
 	if len(facts) == 0 {
-		return raw, nil, false
+		return raw, nil
 	}
 	encoded, err := json.Marshal(next)
 	if err != nil {
-		fallback, fallbackFacts := matcher.redactText(raw)
-		return fallback, fallbackFacts, len(fallbackFacts) > 0
+		return matcher.redactText(raw)
 	}
-	return string(encoded), facts, true
+	return string(encoded), facts
 }
 
 func redactJSONValue(value any, matcher *redactionMatcher) (any, []redactionSpanFact) {
@@ -63,7 +57,7 @@ func redactJSONValue(value any, matcher *redactionMatcher) (any, []redactionSpan
 			if matcher.secrets && redactionAssignmentKey(key) {
 				if text, stringValue := member.(string); stringValue && len(text) >= 8 &&
 					!redactionPlaceholder(text) {
-					fact := redactionWholeFact(RedactionCategorySecrets, "secrets:assignment", text)
+					fact := newRedactionFact(RedactionCategorySecrets, "secrets:assignment", text)
 					typed[key] = fact.marker
 					facts = append(facts, fact)
 					continue

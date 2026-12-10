@@ -31,12 +31,6 @@ func mustRedactionMatcher(t *testing.T, options ContinueOptions) *redactionMatch
 	return newRedactionMatcher(settings)
 }
 
-func mustRedactText(t *testing.T, matcher *redactionMatcher, text string) (string, []redactionSpanFact) {
-	t.Helper()
-	next, facts := matcher.redactText(text)
-	return next, facts
-}
-
 var redactionMarkerShape = regexp.MustCompile(`\[ccc:redacted category=(secrets|pii|custom) sha256=([0-9a-f]{8})\]`)
 
 func TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives(t *testing.T) {
@@ -94,7 +88,7 @@ func TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives(t *tes
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			matcher := mustRedactionMatcher(t, test.options)
-			next, facts := mustRedactText(t, matcher, test.text)
+			next, facts := matcher.redactText(test.text)
 			if !test.redacted {
 				if next != test.text || len(facts) != 0 {
 					t.Fatalf("%q was redacted to %q (%d fact(s)), want no match", test.text, next, len(facts))
@@ -122,7 +116,7 @@ func TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives(t *tes
 func TestRedactionMarkersKeepThePrefixAndHashTheMatchedBytes(t *testing.T) {
 	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
 	text := "Authorization: Bearer abcdefgh12345678 done"
-	next, facts := mustRedactText(t, matcher, text)
+	next, facts := matcher.redactText(text)
 	if !strings.HasPrefix(next, "Authorization: Bearer [ccc:redacted ") {
 		t.Errorf("redaction moved the header's legible prefix: %q", next)
 	}
@@ -141,7 +135,7 @@ func TestRedactionMarkersKeepThePrefixAndHashTheMatchedBytes(t *testing.T) {
 
 func TestRedactionResolutionIsLeftmostLongestAndNeverDoubleRedacts(t *testing.T) {
 	matcher := mustRedactionMatcher(t, testRedactionOptions("", "a{3}", "a{5}"))
-	next, facts := mustRedactText(t, matcher, "xaaaaay")
+	next, facts := matcher.redactText("xaaaaay")
 	if len(facts) != 1 || facts[0].ruleID != "custom:2" {
 		t.Fatalf("facts = %+v, want the longer overlapping custom rule", facts)
 	}
@@ -150,7 +144,7 @@ func TestRedactionResolutionIsLeftmostLongestAndNeverDoubleRedacts(t *testing.T)
 	}
 	existing := "[ccc:redacted category=pii sha256=deadbeef] redaction.fixture@example.invalid"
 	mixed := mustRedactionMatcher(t, testRedactionOptions(RedactionCategoryPII))
-	mixedNext, mixedFacts := mustRedactText(t, mixed, existing)
+	mixedNext, mixedFacts := mixed.redactText(existing)
 	if len(mixedFacts) != 1 || !strings.HasPrefix(mixedNext, "[ccc:redacted category=pii sha256=deadbeef] ") {
 		t.Errorf("next = %q, facts = %+v, want the existing marker untouched and one email redacted",
 			mixedNext, mixedFacts)
@@ -170,8 +164,8 @@ func TestRedactionIsDeterministicAcrossMatchersAndRuns(t *testing.T) {
 	first := mustRedactionMatcher(t, options)
 	second := mustRedactionMatcher(t, options)
 	text := "mail redaction.fixture@example.invalid, key api_key = \"abcabcabcabcabcabc\", tag CCC-CUSTOM-7f3a9c"
-	firstText, firstFacts := mustRedactText(t, first, text)
-	secondText, secondFacts := mustRedactText(t, second, text)
+	firstText, firstFacts := first.redactText(text)
+	secondText, secondFacts := second.redactText(text)
 	if firstText != secondText {
 		t.Fatalf("two matchers answered different text:\n%s\n%s", firstText, secondText)
 	}
@@ -180,7 +174,7 @@ func TestRedactionIsDeterministicAcrossMatchersAndRuns(t *testing.T) {
 	if string(firstJSON) != string(secondJSON) {
 		t.Errorf("two matchers answered different facts:\n%s\n%s", firstJSON, secondJSON)
 	}
-	again, againFacts := mustRedactText(t, first, text)
+	again, againFacts := first.redactText(text)
 	if again != firstText || len(againFacts) != len(firstFacts) {
 		t.Error("a repeated run over one matcher answered a different result")
 	}
@@ -192,9 +186,9 @@ func TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets(t *testing.T) 
 	raw := `{"endpoint":"https:\/\/svc:hunter2hunter2@example.invalid\/v1",` +
 		`"note":"api\u005fkey = \"abcabcabcabcabcabc\"",` +
 		`"nested":["redaction.fixture@example.invalid","CCC-CUSTOM-7f3a9c"],"credentials":{"api_key":"abcabcabcabcabcabc"},"count":2}`
-	next, facts, changed := redactJSONText(raw, matcher)
-	if !changed || len(facts) == 0 {
-		t.Fatalf("the escaped payload answered changed=%v facts=%d", changed, len(facts))
+	next, facts := redactJSONText(raw, matcher)
+	if len(facts) == 0 {
+		t.Fatal("the escaped payload answered no redaction")
 	}
 	if !json.Valid([]byte(next)) {
 		t.Fatalf("the redacted payload is not valid JSON: %s", next)
@@ -230,12 +224,12 @@ func TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets(t *testing.T) 
 func TestRedactionJSONLeavesAPayloadWithoutMatchesByteIdentical(t *testing.T) {
 	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
 	raw := `{"file_path":"/home/user/code/redaction/.env","limit":400}`
-	next, facts, changed := redactJSONText(raw, matcher)
-	if changed || next != raw || len(facts) != 0 {
+	next, facts := redactJSONText(raw, matcher)
+	if next != raw || len(facts) != 0 {
 		t.Errorf("a payload without matches changed: %q -> %q", raw, next)
 	}
 	short := `{"password":"hunter2"}`
-	if next, facts, changed := redactJSONText(short, matcher); changed || next != short || len(facts) != 0 {
+	if next, facts := redactJSONText(short, matcher); next != short || len(facts) != 0 {
 		t.Errorf("a short assignment value was redacted: %q (%d fact(s))", next, len(facts))
 	}
 }
@@ -276,7 +270,7 @@ func TestRedactionCustomPatternsAreStandaloneAndAuditedByIndex(t *testing.T) {
 func TestRedactionMultiByteContextSurvivesWithoutSplittingARune(t *testing.T) {
 	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategoryPII))
 	text := "前🚀redaction.fixture@example.invalid🚀後"
-	next, facts := mustRedactText(t, matcher, text)
+	next, facts := matcher.redactText(text)
 	if len(facts) != 1 {
 		t.Fatalf("facts = %+v", facts)
 	}

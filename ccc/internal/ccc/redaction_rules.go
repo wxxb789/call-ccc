@@ -106,8 +106,7 @@ func newRedactionMatcher(settings redactionSettings) *redactionMatcher {
 	return matcher
 }
 
-// redactText replaces every accepted match in one string and answers the facts an audit row needs. It
-// never includes the matched bytes in what it returns.
+// The matched bytes never leave this function: only a marker, its digest and its length do.
 func (m *redactionMatcher) redactText(text string) (string, []redactionSpanFact) {
 	if m == nil || text == "" || len(m.rules) == 0 {
 		return text, nil
@@ -137,18 +136,10 @@ func (m *redactionMatcher) redactText(text string) (string, []redactionSpanFact)
 	facts := make([]redactionSpanFact, 0, len(accepted))
 	written := 0
 	for _, match := range accepted {
+		fact := newRedactionFact(match.category, match.ruleID, text[match.start:match.end])
 		builder.WriteString(text[written:match.start])
-		marker := redactionMarker(match.category, text[match.start:match.end])
-		builder.WriteString(marker)
-		sum := sha256.Sum256([]byte(text[match.start:match.end]))
-		facts = append(facts, redactionSpanFact{
-			category:         match.category,
-			ruleID:           match.ruleID,
-			originalBytes:    match.end - match.start,
-			replacementBytes: len(marker),
-			sha256:           hex.EncodeToString(sum[:]),
-			marker:           marker,
-		})
+		builder.WriteString(fact.marker)
+		facts = append(facts, fact)
 		written = match.end
 	}
 	builder.WriteString(text[written:])
@@ -216,17 +207,14 @@ func redactionCategoryPriority(category string) int {
 	}
 }
 
-func redactionMarker(category, original string) string {
+// One digest answers both the marker's prefix and the audit's full value, so a span is hashed once.
+func newRedactionFact(category, ruleID, original string) redactionSpanFact {
 	sum := sha256.Sum256([]byte(original))
-	return "[ccc:redacted category=" + category + " sha256=" + hex.EncodeToString(sum[:])[:8] + "]"
-}
-
-func redactionWholeFact(category, ruleID, text string) redactionSpanFact {
-	marker := redactionMarker(category, text)
-	sum := sha256.Sum256([]byte(text))
+	digest := hex.EncodeToString(sum[:])
+	marker := "[ccc:redacted category=" + category + " sha256=" + digest[:8] + "]"
 	return redactionSpanFact{
-		category: category, ruleID: ruleID, originalBytes: len(text),
-		replacementBytes: len(marker), sha256: hex.EncodeToString(sum[:]), marker: marker,
+		category: category, ruleID: ruleID, originalBytes: len(original),
+		replacementBytes: len(marker), sha256: digest, marker: marker,
 	}
 }
 

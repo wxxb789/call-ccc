@@ -264,15 +264,13 @@ func TestRedactionComposesWithSelectionCompactionAndSummary(t *testing.T) {
 	run := runRedactionRoute(t, home, redactionRouteCase{
 		name: "claude-to-codex", ref: claudeRedactionFixtureRef, target: TargetCodex,
 		source: "claude/-home-user-code-redaction/" + claudeRedactionFixtureRef.ID + ".jsonl",
-	}, func(options *ContinueOptions) {
-		options.Redact = new(RedactionCategorySecrets + "," + RedactionCategoryPII)
-		options.RedactPatterns = []string{redactionCustomPattern}
+	}, redactionRouteOptions(func(options *ContinueOptions) {
 		options.RedactRegions = &regions
 		options.Selection = &selection
 		options.Compact = &policy
 		options.CompactMaxBytes = new(64)
 		options.Summary = &style
-	})
+	}))
 	report := run.result.Conversion.Redaction
 	if report == nil || len(report.RedactedSpans) == 0 {
 		t.Fatalf("the composed run reported %+v", report)

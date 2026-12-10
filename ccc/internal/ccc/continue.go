@@ -306,8 +306,7 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 	}
 	var redactionReport *RedactionReport
 	if redaction != nil {
-		report := redaction.report
-		redactionReport = &report
+		redactionReport = &redaction.report
 		losses = append(losses, redaction.losses...)
 		dispositions = redaction.dispositionsWithRedaction(dispositions)
 	}

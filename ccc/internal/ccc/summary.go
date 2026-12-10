@@ -377,9 +377,8 @@ func runSummaryWithBinding(
 	}, nil
 }
 
-// The external summary body is the one summary input the stream transforms never saw, so it is passed
-// through the same rules the stream used. The flags were answered before the read; a recompile here is
-// the same deterministic request, and a nil matcher means no redaction asked for it.
+// The external summary body is the one summary input the transforms never saw, so it takes the same rules
+// the stream used; the flags were answered before the read, so a recompile asks the same request.
 func summaryRedactionMatcher(opts ContinueOptions) (*redactionMatcher, error) {
 	if !redactionRequested(opts) {
 		return nil, nil

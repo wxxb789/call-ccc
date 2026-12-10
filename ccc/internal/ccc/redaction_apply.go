@@ -17,9 +17,7 @@ type redactionOutcome struct {
 	conversation  Conversation
 	dispositions  []SelectionDisposition
 	spans         []RedactionSpan
-	counts        map[string]int
-	kindCounts    map[string]int
-	recordSpans   map[int]int
+	redacted      []int
 	eligible      []int
 	preserved     []int
 	notApplicable []int
@@ -28,7 +26,6 @@ type redactionOutcome struct {
 }
 
 type redactionPlan struct {
-	settings      redactionSettings
 	matcher       *redactionMatcher
 	read          Conversation
 	binding       boundSource
@@ -126,7 +123,6 @@ func newRedactionPlan(
 	settings redactionSettings, matcher *redactionMatcher,
 ) *redactionPlan {
 	plan := &redactionPlan{
-		settings:  settings,
 		matcher:   matcher,
 		read:      read,
 		binding:   binding,
@@ -163,9 +159,6 @@ func newRedactionPlan(
 func (plan *redactionPlan) apply() (redactionOutcome, error) {
 	outcome := redactionOutcome{
 		conversation: frozenConversation(plan.read),
-		counts:       map[string]int{},
-		kindCounts:   map[string]int{},
-		recordSpans:  map[int]int{},
 		carriedCount: len(plan.carried),
 	}
 	rows := make([]SelectionDisposition, len(plan.read.Messages))
@@ -193,12 +186,8 @@ func (plan *redactionPlan) apply() (redactionOutcome, error) {
 			}
 			outcome.conversation.Messages[position] = record
 			outcome.spans = append(outcome.spans, spans...)
-			outcome.recordSpans[position] = len(spans)
+			outcome.redacted = append(outcome.redacted, message.Ordinal)
 			row.Redaction = RedactionDispositionRedacted
-			for _, span := range spans {
-				outcome.counts[span.Category]++
-				outcome.kindCounts[span.Kind]++
-			}
 		}
 		rows[position] = row
 	}
@@ -240,8 +229,8 @@ func (plan *redactionPlan) redactRecord(
 			continue
 		}
 		call := &redacted.ToolCalls[index]
-		next, facts, changed := redactJSONText(call.InputJSON, plan.matcher)
-		if !changed {
+		next, facts := redactJSONText(call.InputJSON, plan.matcher)
+		if len(facts) == 0 {
 			continue
 		}
 		call.InputJSON = next
@@ -265,8 +254,8 @@ func (plan *redactionPlan) redactRecord(
 		if blocks > 0 || text == "" || strings.TrimSpace(text) == "" {
 			continue
 		}
-		next, matches, changed := redactJSONText(text, plan.matcher)
-		if !changed {
+		next, matches := redactJSONText(text, plan.matcher)
+		if len(matches) == 0 {
 			continue
 		}
 		spans = append(spans, redactionSpansFor(
@@ -298,45 +287,36 @@ func (run *redactionRun) finalize(summarySpans []RedactionSpan) {
 	spans := make([]RedactionSpan, 0, len(run.outcome.spans)+len(summarySpans))
 	spans = append(spans, run.outcome.spans...)
 	spans = append(spans, summarySpans...)
-	counts := run.outcome.counts
-	for _, span := range summarySpans {
-		counts[span.Category]++
+	counts := map[string]int{}
+	totals := RedactionTotals{
+		RecordsInspected: run.outcome.carriedCount,
+		RecordsPreserved: len(run.outcome.preserved),
+		RecordsRedacted:  len(run.outcome.redacted),
+		SpansRedacted:    len(spans),
 	}
-	report := RedactionReport{
+	for _, span := range spans {
+		counts[span.Category]++
+		totals.OriginalBytes += span.OriginalBytes
+		totals.ReplacementBytes += span.ReplacementBytes
+	}
+	totals.RecordsUnchanged = totals.RecordsInspected - totals.RecordsPreserved - totals.RecordsRedacted
+	run.report = RedactionReport{
 		Categories:          run.reportCategories(),
 		CustomPatternCount:  len(run.settings.patterns),
 		CustomPatternSHA256: run.patternDigests(),
-		EligibleRegions:     redactionRegions(run.outcome.eligible),
+		EligibleRegions:     emptyIfNil(spellOrdinalRuns(run.outcome.eligible)),
 		PreservedRegions:    compactionClass(run.outcome.preserved),
 		CategoryCounts:      counts,
 		RedactedSpans:       spans,
-		AffectedOrdinals:    run.affectedOrdinals(),
-		Totals: RedactionTotals{
-			RecordsInspected: run.outcome.carriedCount,
-			RecordsPreserved: len(run.outcome.preserved),
-			RecordsRedacted:  len(run.outcome.recordSpans),
-			SpansRedacted:    len(spans),
-		},
-	}
-	if len(spans) == 0 {
-		report.RedactedSpans = []RedactionSpan{}
-	}
-	for _, span := range spans {
-		report.Totals.OriginalBytes += span.OriginalBytes
-		report.Totals.ReplacementBytes += span.ReplacementBytes
-	}
-	report.Totals.RecordsUnchanged = report.Totals.RecordsInspected -
-		report.Totals.RecordsPreserved - report.Totals.RecordsRedacted
-	if report.Totals.RecordsUnchanged < 0 {
-		report.Totals.RecordsUnchanged = 0
+		AffectedOrdinals:    emptyIfNil(spellOrdinalRuns(run.outcome.redacted)),
+		Totals:              totals,
+		Detail:              redactionDetail(len(spans), run.outcome.thinking),
 	}
 	if len(run.outcome.notApplicable) > 0 {
 		notApplicable := compactionClass(run.outcome.notApplicable)
-		report.NotApplicable = &notApplicable
+		run.report.NotApplicable = &notApplicable
 	}
-	report.Detail = redactionDetail(len(spans), run.outcome.thinking)
-	run.report = report
-	run.losses = run.redactionLosses(len(summarySpans) > 0)
+	run.losses = redactionLosses(spans, len(summarySpans) > 0)
 }
 
 func (run *redactionRun) reportCategories() []string {
@@ -356,26 +336,6 @@ func (run *redactionRun) patternDigests() []string {
 	return digests
 }
 
-func (run *redactionRun) affectedOrdinals() []string {
-	ordinals := make([]int, 0, len(run.outcome.recordSpans))
-	for position := range run.outcome.recordSpans {
-		ordinals = append(ordinals, run.outcome.conversation.Messages[position].Ordinal)
-	}
-	regions := spellOrdinalRuns(ordinals)
-	if regions == nil {
-		return []string{}
-	}
-	return regions
-}
-
-func redactionRegions(ordinals []int) []string {
-	regions := spellOrdinalRuns(ordinals)
-	if regions == nil {
-		return []string{}
-	}
-	return regions
-}
-
 func redactionDetail(spans int, thinking bool) string {
 	var parts []string
 	if spans == 0 {
@@ -389,26 +349,32 @@ func redactionDetail(spans int, thinking bool) string {
 	return strings.Join(parts, "; ")
 }
 
-func (run *redactionRun) redactionLosses(summaryBody bool) []Loss {
-	if len(run.outcome.spans) == 0 && !summaryBody {
+func redactionLosses(spans []RedactionSpan, summaryBody bool) []Loss {
+	if len(spans) == 0 {
+		// Nothing was rewritten, so three zero-count rows would claim a measurement the empty span set
+		// contradicts.
 		return nil
+	}
+	kinds := map[string]int{}
+	for _, span := range spans {
+		kinds[span.Kind]++
 	}
 	rows := []Loss{
 		{
 			Category: redactionLossDialogue, Disposition: DispositionNarrowed,
-			Count: run.outcome.kindCounts[RedactionSpanDialogue],
+			Count: kinds[RedactionSpanDialogue],
 			Detail: "these dialogue values carry a [ccc:redacted …] marker in place of the matched " +
 				"bytes; each is audited in conversion.redaction by ordinal, rule and digest",
 		},
 		{
 			Category: redactionLossResults, Disposition: DispositionNarrowed,
-			Count: run.outcome.kindCounts[RedactionSpanToolResult],
+			Count: kinds[RedactionSpanToolResult],
 			Detail: "these linked tool results carry a [ccc:redacted …] marker in place of the matched " +
 				"bytes; the source session keeps its own bytes and each span is audited",
 		},
 		{
 			Category: redactionLossToolInputs, Disposition: DispositionNarrowed,
-			Count: run.outcome.kindCounts[RedactionSpanToolInput],
+			Count: kinds[RedactionSpanToolInput],
 			Detail: "these tool-call inputs were rewritten where they hold a matched span, keeping " +
 				"valid JSON; each span is audited rather than the argument object",
 		},
