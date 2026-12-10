@@ -298,18 +298,86 @@ cases the first test keeps (`token ` followed by a token, `Basic authentication`
 they answered before. A text block that is itself a JSON document is re-encoded only when the walk
 matched inside it, so such a block's own spacing is normalized while its values stay the tool's.
 
-## 8. Gate and race
+## 8. PR-review repairs (Stage 5b)
+
+`@codex review` on PR #44 raised two findings against `a2724e5` (one P1, one P2), both in
+`redaction_rules.go`. Each is repaired with its own red-to-green Go test, and the red half was measured
+by stashing that one source file:
+
+```text
+$ git stash push -- ccc/internal/ccc/redaction_rules.go
+$ env -u GOROOT go test -count=1 -tags fts5 -run 'TestRedaction(PlaceholderExemptionIsWholeValueOnly|PiecesPastOneMarkerStartAtTheCursor)' ./internal/ccc/
+--- FAIL: TestRedactionPlaceholderExemptionIsWholeValueOnly (0.00s)
+    redaction_test.go:122: "your_api_key_here" is a whole stand-in, want the exemption
+    redaction_test.go:122: "placeholder" is a whole stand-in, want the exemption
+    redaction_test.go:122: "xxx" is a whole stand-in, want the exemption
+    redaction_test.go:128: "v3ry$ecret123" holds a stand-in's punctuation but is not one
+    redaction_test.go:128: "a{b}c<d>123456" holds a stand-in's punctuation but is not one
+    redaction_test.go:128: "abc$defgh" holds a stand-in's punctuation but is not one
+    redaction_test.go:128: "pa{ss}word123" holds a stand-in's punctuation but is not one
+    redaction_test.go:128: "<not-a-placeholder" holds a stand-in's punctuation but is not one
+    redaction_test.go:135: "password=\"v3ry$ecret123\"" answered [], want the labeled value's own span
+    redaction_test.go:139: the labeled value survived: "password=\"v3ry$ecret123\""
+    redaction_test.go:135: "api_key=\"a{b}c<d>123456\"" answered [], want the labeled value's own span
+    redaction_test.go:139: the labeled value survived: "api_key=\"a{b}c<d>123456\""
+    redaction_test.go:155: {"password":"v3ry$ecret123"} answered [] over "{\"password\":\"v3ry$ecret123\"}", want one assignment span in valid JSON
+    redaction_test.go:159: the JSON value survived: "{\"password\":\"v3ry$ecret123\"}"
+    redaction_test.go:155: {"api_key":"a{b}c<d>123456"} answered [] over "{\"api_key\":\"a{b}c<d>123456\"}", want one assignment span in valid JSON
+    redaction_test.go:159: the JSON value survived: "{\"api_key\":\"a{b}c<d>123456\"}"
+--- FAIL: TestRedactionPiecesPastOneMarkerStartAtTheCursor (0.00s)
+    redaction_test.go:252: facts = [{category:custom ruleID:custom:1 originalBytes:60 replacementBytes:46 sha256:67793dc430a4f500c921cff2c84a2b074ccd030a526945d10b871f2eccf9203b marker:[ccc:redacted category=custom sha256=67793dc4]} {category:custom ruleID:custom:1 originalBytes:5 replacementBytes:46 sha256:304b4a90a76a1cbe4c112e074b30e75181f54df43d60f883597457844293b341 marker:[ccc:redacted category=custom sha256=304b4a90]}] over "[ccc:redacted category=custom sha256=67793dc4][ccc:redacted category=pii sha256=3fc4ccfe][ccc:redacted category=custom sha256=304b4a90]", want one piece per unmarked segment
+FAIL
+FAIL	go.kenn.io/agentsview/ccc/internal/ccc	0.411s
+FAIL
+```
+
+The 60-byte piece of the second failure is the P2 finding itself: it opens at the match's start rather
+than at the cursor past the first marker, so it holds that marker and replaces it with a digest
+computed over the marker's own bytes.
+
+| finding | repair | test |
+| --- | --- | --- |
+| P1 `4866688776` an overbroad `redactionPlaceholderName` exempting any value holding `$`, `{`, `}`, `<` or `>` | the exemption reads the whole value against the stand-in shapes alone — `$NAME`, `${NAME}` (a `:-` default included), `{{name}}`, `<name>` — plus the plain stand-in words (`changeme`, `example`, `placeholder`, `redacted`, `xxx`, a `your_`/`your-` prefix, …). A value that merely holds one of those bytes is the value, so `password="v3ry$ecret123"`, `{"password":"v3ry$ecret123"}` and `{"api_key":"a{b}c<d>123456"}` each answer the assignment span | `TestRedactionPlaceholderExemptionIsWholeValueOnly` |
+| P2 `4866688784` `redactionUnmarkedPieces` opening each piece at the match's start | every emitted piece starts at `cursor` and `cursor` advances past each marker, so a match spanning two markers answers the three strictly disjoint segments around them and both markers stay byte-identical | `TestRedactionPiecesPastOneMarkerStartAtTheCursor` |
+
+Three disclosures. The capture class of the assignment rule moved with the exemption:
+`[^\s"',;)\]}>]` became `[^\s"',;)\]]`, because `<redacted>`, `<YOUR_TOKEN>`, `${API_KEY}` and
+`{{API_KEY}}` all end in a byte the old class cut off, and a value read one byte short of its closing
+bracket is not the stand-in it spells. The old exemption hid that truncation — a capture of
+`<redacted` still held a `<` — so reading whole values is what makes the capture reach a stand-in's
+own `}` and `>`. `)` and `]` stay out of the class for the reasons Stage 4's disclosure gives: a `]`
+closes the marker text the widening rule carries, and both close a prose or shell argument. Nothing
+outside an assigned value changes: the stand-in words are whole values (`example`, `changeme`,
+`placeholder`, `redacted`, `xxx`, a `your_`/`your-` prefix), a shape a random credential does not take,
+and every other value is redacted even when it holds the stand-in punctuation — the residue this
+repair risks is a redacted stand-in, never a published secret.
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestRedaction(PlaceholderExemptionIsWholeValueOnly|PiecesPastOneMarkerStartAtTheCursor|BuiltinRulesReplaceHighSignalSpansWithoutFalsePositives|RedactsTheBytesAMatchHoldsOutsideAnExistingMarker|ResolvesOverlapsAcrossACanonicalMarker|AssignmentForgedMarkerValueIsRedactedWholly|JSONToolPayloadsStayValidAndCatchEscapedSecrets|JSONAssignmentValuesNameTheTokenTheyHold)' ./internal/ccc/
+--- PASS: TestRedactionAssignmentForgedMarkerValueIsRedactedWholly (0.00s)
+--- PASS: TestRedactionResolvesOverlapsAcrossACanonicalMarker (0.00s)
+--- PASS: TestRedactionJSONAssignmentValuesNameTheTokenTheyHold (0.00s)
+--- PASS: TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives (0.00s)
+--- PASS: TestRedactionPlaceholderExemptionIsWholeValueOnly (0.00s)
+--- PASS: TestRedactionRedactsTheBytesAMatchHoldsOutsideAnExistingMarker (0.00s)
+--- PASS: TestRedactionPiecesPastOneMarkerStartAtTheCursor (0.00s)
+--- PASS: TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets (0.00s)
+PASS
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	0.410s
+```
+
+## 9. Gate and race
 
 ```text
 $ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	109.064s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	63.154s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	119.169s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	78.953s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.076s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.209s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.968s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	2.043s
 
 $ env -u GOROOT python scripts/gate.py
 gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0012
@@ -319,10 +387,10 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: ... is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked
-  PASS     selftest    Ran 645 tests in 58.178s (rc=0)
+  PASS     selftest    Ran 645 tests in 78.171s (rc=0)
   PASS     parity      … | files seen by git: 5928 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   ... | docs/evidence/0012-citations.tsv: 49 row(s) verified | ...
+  PASS     citations   ... | docs/evidence/0012-citations.tsv: 51 row(s) verified | ...
   PASS     secrets     no leaks found in 355 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 
@@ -333,6 +401,6 @@ $ { git ls-files --eol; git ls-files --eol --others --exclude-standard; } | grep
 The portability SKIP is the host's pre-existing cached checkout at another revision, named by the
 checker itself; it is not a step this increment changed. Every required step (`parity`, `oraclelock`,
 `citations`, `selftest`) is `PASS`, the `test` step runs all four Go packages, the citation manifest
-verifies 49 rows for this increment, and the secrets scan finds no leak in the 355 project-owned files.
+verifies 51 rows for this increment, and the secrets scan finds no leak in the 355 project-owned files.
 The EOL command covers tracked and untracked project files and reports zero `i/crlf`; the tracked-only
 `git ls-files --eol` reports the same zero.

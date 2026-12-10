@@ -113,6 +113,61 @@ func TestRedactionBuiltinRulesReplaceHighSignalSpansWithoutFalsePositives(t *tes
 	}
 }
 
+// TestRedactionPlaceholderExemptionIsWholeValueOnly pins the exemption's boundary: `$`, `{`, `}`, `<`
+// and `>` are password characters, so only a value that is itself one stand-in is left alone.
+func TestRedactionPlaceholderExemptionIsWholeValueOnly(t *testing.T) {
+	for _, value := range []string{"$API_KEY", "${API_KEY}", "${API_KEY:-fallback}", "{{API_KEY}}",
+		"<YOUR_TOKEN>", "<redacted>", "your_api_key_here", "changeme", "placeholder", "xxx"} {
+		if !redactionPlaceholderName(value) {
+			t.Errorf("%q is a whole stand-in, want the exemption", value)
+		}
+	}
+	for _, value := range []string{"v3ry$ecret123", "a{b}c<d>123456", "abc$defgh", "pa{ss}word123",
+		"<not-a-placeholder", "s3cret1234"} {
+		if redactionPlaceholderName(value) {
+			t.Errorf("%q holds a stand-in's punctuation but is not one", value)
+		}
+	}
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
+	for _, text := range []string{`password="v3ry$ecret123"`, `api_key="a{b}c<d>123456"`} {
+		next, facts := matcher.redactText(text)
+		if len(facts) != 1 || facts[0].ruleID != "secrets:assignment" {
+			t.Errorf("%q answered %+v, want the labeled value's own span", text, facts)
+		}
+		for _, absent := range []string{"v3ry$ecret123", "a{b}c<d>123456"} {
+			if strings.Contains(next, absent) {
+				t.Errorf("the labeled value survived: %q", next)
+			}
+		}
+	}
+	for _, text := range []string{`password="$API_KEY"`, `password="${API_KEY}"`,
+		`password="{{API_KEY}}"`, `password="<YOUR_TOKEN>"`, `api_key = "<redacted>"`} {
+		if next, facts := matcher.redactText(text); len(facts) != 0 || next != text {
+			t.Errorf("%q is a stand-in, want it left whole: %q (%d fact(s))", text, next, len(facts))
+		}
+	}
+	for _, raw := range []string{`{"password":"v3ry$ecret123"}`, `{"api_key":"a{b}c<d>123456"}`} {
+		next, facts, err := redactJSONText(raw, matcher)
+		if err != nil {
+			t.Fatalf("redacting %s: %v", raw, err)
+		}
+		if len(facts) != 1 || facts[0].ruleID != "secrets:assignment" || !json.Valid([]byte(next)) {
+			t.Errorf("%s answered %+v over %q, want one assignment span in valid JSON", raw, facts, next)
+		}
+		for _, absent := range []string{"v3ry$ecret123", "a{b}c<d>123456"} {
+			if strings.Contains(next, absent) {
+				t.Errorf("the JSON value survived: %q", next)
+			}
+		}
+	}
+	for _, raw := range []string{`{"api_key":"<YOUR_TOKEN>"}`, `{"password":"${API_KEY}"}`,
+		`{"token":"{{API_KEY}}"}`} {
+		if next, facts, err := redactJSONText(raw, matcher); err != nil || next != raw || len(facts) != 0 {
+			t.Errorf("%s is a stand-in, want it left whole: %q (%d fact(s), %v)", raw, next, len(facts), err)
+		}
+	}
+}
+
 func TestRedactionMarkersKeepThePrefixAndHashTheMatchedBytes(t *testing.T) {
 	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
 	text := "Authorization: Bearer abcdefgh12345678 done"
@@ -182,6 +237,25 @@ func TestRedactionRedactsTheBytesAMatchHoldsOutsideAnExistingMarker(t *testing.T
 	}
 	if !strings.HasPrefix(next, "[ccc:redacted category=secrets sha256=") {
 		t.Errorf("the block's opening bytes were not replaced: %q", next)
+	}
+}
+
+// TestRedactionPiecesPastOneMarkerStartAtTheCursor pins the second clip: one match spanning two markers
+// leaves each marker byte-identical, so its digest names the unmarked bytes it replaced and no other.
+func TestRedactionPiecesPastOneMarkerStartAtTheCursor(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions("", `(?s)alpha.*omega`))
+	first := "[ccc:redacted category=secrets sha256=" + redactionShortDigest("one") + "]"
+	second := "[ccc:redacted category=pii sha256=" + redactionShortDigest("two") + "]"
+	text := "alpha" + first + "-middle-" + second + "omega"
+	next, facts := matcher.redactText(text)
+	if len(facts) != 3 {
+		t.Fatalf("facts = %+v over %q, want one piece per unmarked segment", facts, next)
+	}
+	custom := func(value string) string {
+		return "[ccc:redacted category=custom sha256=" + redactionShortDigest(value) + "]"
+	}
+	if want := custom("alpha") + first + custom("-middle-") + second + custom("omega"); next != want {
+		t.Errorf("next = %q, want %q", next, want)
 	}
 }
 

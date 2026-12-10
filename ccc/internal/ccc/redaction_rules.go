@@ -70,7 +70,7 @@ var secretRedactionRules = []redactionRule{
 	{id: "secrets:assignment", category: RedactionCategorySecrets, group: 1,
 		expr: regexp.MustCompile(`(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|` +
 			`private[_-]?key|client[_-]?secret|password|passwd|db_pass|token)\s*[:=]\s*["']?` +
-			`([^\s"',;)\]}>]{8,})`),
+			`([^\s"',;)\]]{8,})`),
 		validate: func(value string) bool { return !redactionPlaceholder(value) },
 		widen:    redactionAssignmentSpan},
 }
@@ -296,6 +296,7 @@ func redactionUnmarkedPieces(match redactionMatch, markers [][2]int) []redaction
 		}
 		if marker[0] > cursor {
 			piece := match
+			piece.start = cursor
 			piece.end = marker[0]
 			pieces = append(pieces, piece)
 		}
@@ -347,6 +348,12 @@ func redactionAssignmentSpan(text string, span [2]int) [2]int {
 	return [2]int{span[0], end}
 }
 
+// The stand-ins a transcript records as a secret's whole value: an environment reference, a template
+// slot, or a bracketed name. `$`, `{`, `}`, `<` and `>` are password characters too, so a value that
+// merely holds one of them is the value itself and not a stand-in for it.
+var redactionPlaceholderExpr = regexp.MustCompile(
+	`^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_:-]*\}|\{\{[A-Za-z0-9_.-]+\}\}|<[A-Za-z0-9_.-]+>)$`)
+
 // redactionPlaceholderName answers the named stand-ins alone. The reserved marker prefix is not one: a
 // value that merely starts with it can still carry the bytes the marker was written in place of.
 func redactionPlaceholderName(text string) bool {
@@ -354,15 +361,16 @@ func redactionPlaceholderName(text string) bool {
 	if text == "" {
 		return false
 	}
-	if strings.ContainsAny(text, "<>${}") {
+	if redactionPlaceholderExpr.MatchString(text) {
 		return true
 	}
-	switch strings.ToLower(text) {
-	case "password", "passwd", "secret", "changeme", "example", "redacted", "none", "null",
-		"your_api_key", "your-api-key", "api_key":
+	lowered := strings.ToLower(text)
+	switch lowered {
+	case "password", "passwd", "secret", "changeme", "example", "placeholder", "redacted", "none",
+		"null", "xxx", "your_api_key", "your-api-key", "api_key":
 		return true
 	}
-	return false
+	return strings.HasPrefix(lowered, "your_") || strings.HasPrefix(lowered, "your-")
 }
 
 func redactionCardValid(candidate string) bool {

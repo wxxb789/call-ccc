@@ -1,6 +1,6 @@
 # Obligation citations — goal 0012 minimal content redaction.
 # Columns: rule_id, test, package, artifact (the matrix section the pair comes from).
-# This manifest discharges D1–D4 and their Round-1 review repairs with gate-runnable Go tests.
+# This manifest discharges D1–D4 and their review repairs through Stage 5b with gate-runnable Go tests.
 #
 # Deliberately left out of this manifest:
 # D5-*  the native Codex load arm is not a Go test: its re-derivation is
@@ -61,3 +61,6 @@ R2-assignment-format	TestRedactionAssignmentForgedMarkerValueIsRedactedWholly	./
 R2-composed-compaction	TestRedactionImplicitCompactionKeepsTheUnflaggedOmissions	./internal/ccc	implicit redaction composed with a dense compaction
 R2-block-text-keys	TestRedactionBlockTextKeysAreCaseInsensitiveAndWalkedAsJSON	./internal/ccc	case-variant block text keys and JSON text values
 R2-assignment-partial	TestRedactionJSONAssignmentPartialMatchRedactsTheWholeValue	./internal/ccc	partial matches inside an assignment value
+# Round-3 PR-review repairs (Stage 5b), one row per repaired finding.
+R3-placeholder-whole	TestRedactionPlaceholderExemptionIsWholeValueOnly	./internal/ccc	whole-value placeholder exemption
+R3-marker-piece-cursor	TestRedactionPiecesPastOneMarkerStartAtTheCursor	./internal/ccc	disjoint pieces past each existing marker
