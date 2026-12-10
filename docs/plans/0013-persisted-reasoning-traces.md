@@ -1,6 +1,6 @@
 # Plan — 0013 Persisted Reasoning Traces
 
-**Goal:** [`docs/goals/0013-persisted-reasoning-traces.md`](../goals/0013-persisted-reasoning-traces.md)
+**Goal:** [`docs/goals/archive/0013-persisted-reasoning-traces.md`](../goals/archive/0013-persisted-reasoning-traces.md)
 (refined to `Ready` at `dbf331e`).
 
 ## Outcome

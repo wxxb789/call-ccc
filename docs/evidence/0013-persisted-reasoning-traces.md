@@ -1,6 +1,6 @@
 # Evidence — 0013 Persisted Reasoning Traces
 
-**Goal:** [`docs/goals/0013-persisted-reasoning-traces.md`](../goals/0013-persisted-reasoning-traces.md)  
+**Goal:** [`docs/goals/archive/0013-persisted-reasoning-traces.md`](../goals/archive/0013-persisted-reasoning-traces.md)  
 **Plan:** [`docs/plans/0013-persisted-reasoning-traces.md`](../plans/0013-persisted-reasoning-traces.md)  
 **Citations:** [`0013-citations.tsv`](0013-citations.tsv)
 

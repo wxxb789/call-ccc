@@ -4139,7 +4139,7 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Default taken:** (b). The trace is the source's persisted reasoning, often provider-signed; rewriting
   it would turn 0012 into 0013's contract. The audit says the boundary is there rather than implying the
   target carries no reasoning.
-- **Reversal:** implement [0013](../goals/0013-persisted-reasoning-traces.md) and compose its transform
+- **Reversal:** implement [0013](../goals/archive/0013-persisted-reasoning-traces.md) and compose its transform
   before lowering.
 - **Settled by:** `TestRedactionKeepsDialogueProvenanceAndThinkingUntouched`.
 

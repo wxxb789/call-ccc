@@ -1,7 +1,7 @@
 # 0013 — Controlled transformation of persisted reasoning traces
 
-**Status:** Ready (refined 2026-12-10; eligible to activate — all prerequisites accepted on `main`).  
-**Prerequisite:** [0009d — Codex lowering and native acceptance](archive/0009d-codex-lowering.md) and the four selection-seam route increments ([0018 Pi](archive/0018-pi-selection-seam.md), [0019 OMP](archive/0019-omp-selection-seam.md), [0020 OpenCode](archive/0020-opencode-selection-seam.md), [0021 Codex source](archive/0021-codex-source-selection-seam.md)) — all accepted on `main`. Composes cleanly with [0010](archive/0010-selective-compaction.md), [0011](archive/0011-context-summaries.md), and [0012](archive/0012-minimal-content-redaction.md).
+**Status:** Accepted: archived 2026-12-10 in its squash-merge PR onto `main` (implementation branch `wxxb789/call-ccc-0013`).  
+**Prerequisite:** [0009d — Codex lowering and native acceptance](0009d-codex-lowering.md) and the four selection-seam route increments ([0018 Pi](0018-pi-selection-seam.md), [0019 OMP](0019-omp-selection-seam.md), [0020 OpenCode](0020-opencode-selection-seam.md), [0021 Codex source](0021-codex-source-selection-seam.md)) — all accepted on `main`. Composes cleanly with [0010](0010-selective-compaction.md), [0011](0011-context-summaries.md), and [0012](0012-minimal-content-redaction.md).
 
 ## Intended advance
 
@@ -187,7 +187,7 @@ read → select (--select) → redact (--redact / --redact-pattern) → reasonin
 - **No fabrication of encrypted reasoning items or cryptographic thinking signatures** — Codex encrypted reasoning payloads and Claude signed `thinking` blocks belong exclusively to their providers.
 - **No extraction of unrecorded, encrypted, or private chain-of-thought** — call/ccc consumes only readable `Message.Thinking` already surfaced by the inherited AgentsView reader; no private source decoder is added (Core Design §2).
 - **No LLM / external model calls, reasoning rewriting via AI, or claims of downstream reasoning-quality improvement** — all transformations are pure, offline, deterministic Go operations.
-- **No GitHub Copilot CLI work** — [0015](0015-github-copilot-cli-continuation.md) remains owner-deferred and completely untouched.
+- **No GitHub Copilot CLI work** — [0015](../0015-github-copilot-cli-continuation.md) remains owner-deferred and completely untouched.
 - **No edits to carried `agentsview/` files** — upstream parity (`scripts/upstream-parity.py`) remains strictly unmodified.
 - **No plugin framework, policy DSL, interactive prompt, or second persistent database/index** — Core Design §2, §5, §6, §7.
 - **No expansion of the selection/reasoning seam to uncharacterized source providers** (`pi`, `omp`, `opencode`, `dsh`, `vscode-copilot`, `visualstudio-copilot` sources stay refused by name until their own binding increments exist).
