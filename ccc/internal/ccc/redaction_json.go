@@ -105,7 +105,9 @@ func redactJSONMember(
 		return redactJSONValue(member, matcher)
 	}
 	next, facts := matcher.redactText(literal)
-	if len(facts) > 0 {
+	// A rule that named only part of the value leaves the bytes around its marker standing, and the key
+	// still states them as this value: only a whole canonical marker is the value's own answer.
+	if len(facts) > 0 && redactionCanonicalMarker(next) {
 		return next, facts, nil
 	}
 	fact := newRedactionFact(RedactionCategorySecrets, "secrets:assignment", literal)
@@ -143,16 +145,24 @@ func redactResultBlocks(raw string, matcher *redactionMatcher) (string, []redact
 	var facts []redactionSpanFact
 	changed := false
 	for _, block := range blocks {
-		for _, name := range []string{"text", "result"} {
-			value, held := block[name]
-			if !held {
-				continue
+		names := make([]string, 0, len(block))
+		for name := range block {
+			// Case is not what makes a member the block's text: the writer reads the key that way, and a
+			// case variant would otherwise carry its bytes past every rule.
+			if strings.EqualFold(name, "text") || strings.EqualFold(name, "result") {
+				names = append(names, name)
 			}
+		}
+		sort.Strings(names)
+		for _, name := range names {
 			var text string
-			if err := json.Unmarshal(value, &text); err != nil {
+			if err := json.Unmarshal(block[name], &text); err != nil {
 				continue
 			}
-			next, pieceFacts := matcher.redactText(text)
+			next, pieceFacts, err := redactJSONText(text, matcher)
+			if err != nil {
+				return "", nil, err
+			}
 			if len(pieceFacts) == 0 {
 				continue
 			}

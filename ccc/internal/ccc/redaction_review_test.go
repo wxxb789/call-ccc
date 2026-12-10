@@ -12,6 +12,10 @@ import (
 	"testing"
 )
 
+// redactionLongProse is longer than every compaction policy's threshold, so the record carrying it is
+// the span the composed pipeline (redact, then compact) must keep accountable end to end.
+var redactionLongProse = strings.Repeat("the live branch keeps its own long account of the fixture. ", 6)
+
 // redactionShapeConversation is one session that carries every record shape the summary's delivery rule
 // answers: an abandoned branch, a system row, a sidechain turn, a reasoning-only row, whitespace-only
 // dialogue, an unresolved dialogue, an empty compaction boundary and a parentless walk.
@@ -29,7 +33,8 @@ func redactionShapeConversation() Conversation {
 				Dialogue:          "the abandoned branch names redaction.fixture@example.invalid"},
 			{Ordinal: 3, Role: "assistant", SourceUUID: "shape-c", SourceParentUUID: "shape-a",
 				DialogueProjected: true,
-				Dialogue:          "the live branch names redaction.fixture@example.invalid too"},
+				Dialogue: redactionLongProse +
+					"the live branch names redaction.fixture@example.invalid too"},
 			{Ordinal: 4, Role: "assistant", SourceUUID: "shape-d", SourceParentUUID: "shape-c",
 				DialogueProjected: true, Dialogue: "the live branch continues"},
 			{Ordinal: 5, Role: "system", IsSystem: true, Content: "system note: nothing sensitive"},
@@ -48,6 +53,11 @@ func redactionShapeConversation() Conversation {
 				Dialogue: "here is the screenshot",
 				ToolResults: []ToolResult{{
 					ToolUseID: "shape-call-1", Status: "completed", ContentRaw: redactionBlockPayload,
+				}}},
+			{Ordinal: 14, Role: "user", DialogueProjected: true, Dialogue: "the orphaned output follows",
+				ToolResults: []ToolResult{{
+					ToolUseID: "shape-orphan-call", Status: "completed",
+					ContentDecoded: true, ContentRaw: "orphan output text",
 				}}},
 		},
 	}
@@ -239,6 +249,87 @@ func TestRedactionImplicitRunCarriesTheShapesUnflaggedConversionAccepts(t *testi
 	}
 }
 
+// TestRedactionImplicitCompactionKeepsTheUnflaggedOmissions pins the composition's second half: when
+// --redact and --compact dense compose and compaction really rewrites a record, the re-bound selection
+// must still state every omission class the unflagged conversion reports for the same session.
+func TestRedactionImplicitCompactionKeepsTheUnflaggedOmissions(t *testing.T) {
+	conversation := redactionShapeConversation()
+	baseline := runSyntheticRedactionRoute(t, TargetCodex, conversation, nil)
+	if !bytes.Contains(baseline.bytes, []byte("redaction.fixture@example.invalid")) {
+		t.Fatal("the unflagged artifact holds no fixture value, so the shape proves nothing")
+	}
+	dense := CompactionPolicyDense
+	redacted := runSyntheticRedactionRoute(t, TargetCodex, conversation,
+		func(options *ContinueOptions) {
+			options.Redact = new(RedactionCategoryPII)
+			options.Compact = &dense
+		})
+	report := redacted.result.Conversion.Redaction
+	if report == nil || len(report.RedactedSpans) == 0 {
+		t.Fatalf("the composed run reported %+v", report)
+	}
+	if redacted.result.Conversion.Selection != nil {
+		t.Error("an implicit redaction reported a selection block")
+	}
+	compaction := redacted.result.Conversion.Compaction
+	if compaction == nil || len(compaction.CompactedSpans) == 0 ||
+		compaction.Totals.RecordsCompacted == 0 {
+		t.Fatalf("the composed run compacted nothing: %+v", compaction)
+	}
+	countOf := func(losses []Loss, category string) (int, bool) {
+		for _, loss := range losses {
+			if loss.Category == category {
+				return loss.Count, true
+			}
+		}
+		return 0, false
+	}
+	for _, category := range []string{
+		"inactive_branch_records", "system_records", "sidechain_messages", "unpaired_tool_results",
+	} {
+		want, wantRow := countOf(baseline.result.Conversion.Losses, category)
+		got, gotRow := countOf(redacted.result.Conversion.Losses, category)
+		if !wantRow || !gotRow {
+			t.Errorf("%s: unflagged row %v, redacted row %v, want both", category, wantRow, gotRow)
+			continue
+		}
+		if want == 0 {
+			t.Errorf("%s = 0 in the unflagged run, so the shape states no such record", category)
+		}
+		if got != want {
+			t.Errorf("%s: redacted run reported %d, unflagged run reported %d", category, got, want)
+		}
+	}
+	for _, category := range []string{"unresolved_source_parents", "whitespace_only_dialogue",
+		"empty_user_messages"} {
+		want, _ := countOf(baseline.result.Conversion.Losses, category)
+		if got, held := countOf(redacted.result.Conversion.Losses, category); held && got != want {
+			t.Errorf("%s: redacted run reported %d, unflagged run reported %d", category, got, want)
+		}
+	}
+	withoutCompaction := func(losses []Loss) []Loss {
+		kept := make([]Loss, 0, len(losses))
+		for _, loss := range losses {
+			if strings.HasPrefix(loss.Category, "compacted_") {
+				continue
+			}
+			kept = append(kept, loss)
+		}
+		return kept
+	}
+	if problems := redactionLossParity(withoutCompaction(baseline.result.Conversion.Losses),
+		withoutCompaction(redacted.result.Conversion.Losses)); len(problems) > 0 {
+		t.Errorf("the composed run's omissions differ from the unflagged run's: %s",
+			strings.Join(problems, "; "))
+	}
+	if bytes.Contains(redacted.bytes, []byte("redaction.fixture@example.invalid")) {
+		t.Error("the installed artifact still holds the redacted value")
+	}
+	if !bytes.Contains(redacted.bytes, []byte("[ccc:compacted policy=dense")) {
+		t.Error("the installed artifact carries no compaction marker")
+	}
+}
+
 // TestRedactionImplicitRunOmitsWithheldRecords pins the delivery rule's other half: a record no target
 // holds is not scanned, because none of its bytes reach the target the audit accounts for.
 func TestRedactionImplicitRunOmitsWithheldRecords(t *testing.T) {
@@ -322,6 +413,56 @@ func TestRedactionRedactsMixedTextAndImageToolResult(t *testing.T) {
 	}
 }
 
+// TestRedactionBlockTextKeysAreCaseInsensitiveAndWalkedAsJSON pins the two shapes the block walk missed:
+// a member the writer reads as the block's text whatever its key's case, and a text block whose own
+// value is a JSON document holding an assignment.
+func TestRedactionBlockTextKeysAreCaseInsensitiveAndWalkedAsJSON(t *testing.T) {
+	const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	const assigned = "abcdefgh12345678"
+	content := `[{"type":"text","Text":"the address is redaction.fixture@example.invalid"},` +
+		`{"type":"RESULT","result":"{\"api_key\":\"` + assigned + `\"}"},` +
+		`{"type":"image","source":{"media_type":"image/png","data":"` + image + `"}}]`
+	conversation := Conversation{
+		Source: SourceIdentity{Provider: claudeCodeProvider, SessionID: "case-block-keys",
+			Cwd: "/home/user/code/redaction"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "assistant", DialogueProjected: true, Dialogue: "reading the payload",
+				ToolCalls: []ToolCall{{ToolUseID: "call_1", Name: "Read",
+					InputJSON: `{"file_path":"/tmp/payload.claude.json"}`}}},
+			{Ordinal: 1, Role: "user", ToolResults: []ToolResult{{
+				ToolUseID: "call_1", Status: "completed", ContentRaw: content, ContentSize: len(content),
+			}}},
+		},
+	}
+	run := mustRedactionRun(t, conversation,
+		testRedactionOptions(RedactionCategorySecrets+","+RedactionCategoryPII))
+	run.finalize(nil, false)
+	result := run.outcome.conversation.Messages[1].ToolResults[0]
+	if !json.Valid([]byte(result.ContentRaw)) {
+		t.Fatalf("the redacted payload is not valid JSON: %s", result.ContentRaw)
+	}
+	for _, absent := range []string{"redaction.fixture@example.invalid", assigned} {
+		if strings.Contains(result.ContentRaw, absent) {
+			t.Errorf("the redacted payload still holds %q: %s", absent, result.ContentRaw)
+		}
+	}
+	if !strings.Contains(result.ContentRaw, image) {
+		t.Errorf("the image block lost its bytes: %s", result.ContentRaw)
+	}
+	if !strings.Contains(result.ContentRaw, "[ccc:redacted category=pii") ||
+		!strings.Contains(result.ContentRaw, "[ccc:redacted category=secrets") {
+		t.Errorf("the payload carries no marker for both blocks: %s", result.ContentRaw)
+	}
+	if text, blocks := resultText(result); blocks != 1 || strings.Contains(text, "redaction.fixture") {
+		t.Errorf("the decoded text = %q with %d non-text block(s), want the redacted text and one image",
+			text, blocks)
+	}
+	if len(run.report.RedactedSpans) != 2 {
+		t.Errorf("spans = %+v, want one per text member", run.report.RedactedSpans)
+	}
+}
+
 // TestRedactionRefusesAForgeMarkerPrefix pins the marker authority: only the exact text this build emits
 // shields bytes, so a forged prefix in untrusted text hides nothing.
 func TestRedactionRefusesAForgeMarkerPrefix(t *testing.T) {
@@ -346,6 +487,50 @@ func TestRedactionRefusesAForgeMarkerPrefix(t *testing.T) {
 	}
 	if strings.Contains(next, secret) {
 		t.Errorf("the trailing secret survived: %q", next)
+	}
+}
+
+// TestRedactionAssignmentForgedMarkerValueIsRedactedWholly pins the assignment's own placeholder rule:
+// only the whole marker this build emits is already redacted, so a value that merely opens with the
+// reserved prefix is rewritten with every byte behind it rather than shielding them.
+func TestRedactionAssignmentForgedMarkerValueIsRedactedWholly(t *testing.T) {
+	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
+	cases := []struct {
+		name       string
+		text       string
+		valueBytes int
+		absent     []string
+	}{
+		{"unquoted-remainder", "api_key=[ccc:redacted fake]REAL_SECRET", 30,
+			[]string{"fake]REAL_SECRET", "REAL_SECRET"}},
+		{"quoted-token-value", `token="[ccc:redacted nope"`, 18, []string{"nope"}},
+		{"quoted-password-value", `password="[ccc:redacted fake]"`, 19, []string{"fake"}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			next, facts := matcher.redactText(test.text)
+			if len(facts) != 1 || facts[0].ruleID != "secrets:assignment" {
+				t.Fatalf("%q answered %+v, want the assignment rule", test.text, facts)
+			}
+			if facts[0].originalBytes != test.valueBytes {
+				t.Errorf("original_bytes = %d, want the whole value's %d bytes",
+					facts[0].originalBytes, test.valueBytes)
+			}
+			for _, absent := range test.absent {
+				if strings.Contains(next, absent) {
+					t.Errorf("the rewritten value still holds %q: %q", absent, next)
+				}
+			}
+		})
+	}
+	kept := "[ccc:redacted category=secrets sha256=" + redactionShortDigest("kept") + "]"
+	if next, facts := matcher.redactText("password=" + kept); len(facts) != 0 || next != "password="+kept {
+		t.Errorf("the canonical marker value answered %+v over %q, want it left as already redacted",
+			facts, next)
+	}
+	suffixed := `my_token="abcabcabcabcabcabc"`
+	if next, facts := matcher.redactText(suffixed); len(facts) != 0 || next != suffixed {
+		t.Errorf("a suffixed assignment name answered %+v over %q, want no match", facts, next)
 	}
 }
 
@@ -445,6 +630,66 @@ func TestRedactionJSONAssignmentValuesNameTheTokenTheyHold(t *testing.T) {
 	}
 	if string(decoded["count"]) != "1" {
 		t.Errorf("count = %s, want the untouched number", decoded["count"])
+	}
+}
+
+// TestRedactionJSONAssignmentPartialMatchRedactsTheWholeValue pins the assignment's own rule against the
+// partial match: a rule that named only part of the value left the bytes around its marker standing, and
+// the key still stated them as this value.
+func TestRedactionJSONAssignmentPartialMatchRedactsTheWholeValue(t *testing.T) {
+	token := "gh" + "p_" + strings.Repeat("c", 40)
+	cases := []struct {
+		name     string
+		raw      string
+		literal  string
+		category string
+		absent   []string
+	}{
+		{"pii-before-assignment", `{"api_key":"user@example.com:SUPER_SECRET_VALUE"}`,
+			"user@example.com:SUPER_SECRET_VALUE", RedactionCategorySecrets + "," + RedactionCategoryPII,
+			[]string{"SUPER_SECRET_VALUE", "user@example.com"}},
+		{"token-key-trailing-bytes", `{"token":"` + token + ` trailing_secret"}`, token + " trailing_secret",
+			RedactionCategorySecrets, []string{"trailing_secret", token}},
+		{"prefix-before-token", `{"api_key":"prefix ` + token + ` trailing_secret"}`,
+			"prefix " + token + " trailing_secret", RedactionCategorySecrets,
+			[]string{"trailing_secret", token, "prefix "}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			matcher := mustRedactionMatcher(t, testRedactionOptions(test.category))
+			next, facts, err := redactJSONText(test.raw, matcher)
+			if err != nil {
+				t.Fatalf("redacting %s: %v", test.raw, err)
+			}
+			if len(facts) != 1 || facts[0].ruleID != "secrets:assignment" {
+				t.Fatalf("facts = %+v, want the one assignment span the key states", facts)
+			}
+			if facts[0].originalBytes != len(test.literal) {
+				t.Errorf("original_bytes = %d, want the whole value's %d bytes",
+					facts[0].originalBytes, len(test.literal))
+			}
+			if !json.Valid([]byte(next)) {
+				t.Fatalf("the redacted payload is not valid JSON: %s", next)
+			}
+			for _, absent := range test.absent {
+				if strings.Contains(next, absent) {
+					t.Errorf("the payload still holds %q: %s", absent, next)
+				}
+			}
+			var decoded map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(next), &decoded); err != nil {
+				t.Fatalf("decoding the redacted object: %v", err)
+			}
+			for _, value := range decoded {
+				var text string
+				if err := json.Unmarshal(value, &text); err != nil {
+					t.Fatalf("decoding the redacted member: %v", err)
+				}
+				if !redactionCanonicalMarker(text) {
+					t.Errorf("the member = %q, want the one canonical marker", text)
+				}
+			}
+		})
 	}
 }
 

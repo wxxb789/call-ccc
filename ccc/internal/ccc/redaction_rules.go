@@ -15,6 +15,9 @@ type redactionRule struct {
 	expr     *regexp.Regexp
 	group    int
 	validate func(string) bool
+	// widen answers the span a matched value continues into: the assignment rule's token boundary cuts a
+	// forged marker prefix off from the bytes behind it.
+	widen func(string, [2]int) [2]int
 }
 
 type redactionMatch struct {
@@ -66,8 +69,10 @@ var secretRedactionRules = []redactionRule{
 		expr: regexp.MustCompile(`://[^/\s:@]+:([^/\s@]+)@`)},
 	{id: "secrets:assignment", category: RedactionCategorySecrets, group: 1,
 		expr: regexp.MustCompile(`(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|` +
-			`private[_-]?key|client[_-]?secret|password|passwd|db_pass)\s*[:=]\s*["']?([^\s"',;)\]}>]{8,})`),
-		validate: func(value string) bool { return !redactionPlaceholder(value) }},
+			`private[_-]?key|client[_-]?secret|password|passwd|db_pass|token)\s*[:=]\s*["']?` +
+			`([^\s"',;)\]}>]{8,})`),
+		validate: func(value string) bool { return !redactionPlaceholder(value) },
+		widen:    redactionAssignmentSpan},
 }
 
 var piiRedactionRules = []redactionRule{
@@ -186,6 +191,10 @@ func (rule redactionRule) find(text string) [][2]int {
 		if rule.validate != nil && !rule.validate(text[start:end]) {
 			continue
 		}
+		if rule.widen != nil {
+			widened := rule.widen(text, [2]int{start, end})
+			start, end = widened[0], widened[1]
+		}
 		spans = append(spans, [2]int{start, end})
 	}
 	return spans
@@ -219,7 +228,7 @@ func redactionAssignmentKey(key string) bool {
 	switch strings.ReplaceAll(strings.ToLower(key), "-", "_") {
 	case "api_key", "apikey", "secret_key", "secretkey", "access_token", "accesstoken",
 		"auth_token", "authtoken", "private_key", "privatekey", "client_secret", "clientsecret",
-		"password", "passwd", "db_pass", "dbpass":
+		"password", "passwd", "db_pass", "dbpass", "token":
 		return true
 	}
 	return false
@@ -307,10 +316,35 @@ func redactionUnmarkedPieces(match redactionMatch, markers [][2]int) []redaction
 
 func redactionPlaceholder(value string) bool {
 	text := strings.Trim(value, "\"'")
-	if text == "" || strings.HasPrefix(text, "[ccc:redacted ") {
+	if text == "" || redactionCanonicalMarker(text) {
 		return true
 	}
 	return redactionPlaceholderName(text)
+}
+
+// redactionAssignmentSpan answers the value an assignment's token match continues into: the token rule
+// stops at the first space or bracket, so a forged `[ccc:redacted …]` would otherwise shield the bytes
+// behind it. A value that opens with the marker this build emits is left where the marker clipping
+// already accounts for every byte it holds.
+func redactionAssignmentSpan(text string, span [2]int) [2]int {
+	value := text[span[0]:]
+	if !strings.HasPrefix(value, "[ccc:redacted") {
+		return span
+	}
+	if match := redactionMarkerExpr.FindStringIndex(value); match != nil && match[0] == 0 {
+		return span
+	}
+	// The terminators are the value's own end in text: a line break, a quote, or the punctuation that
+	// closes a shell or prose argument. Multi-byte runes are never among them.
+	end := span[1]
+	for end < len(text) {
+		switch text[end] {
+		case '\n', '\r', '"', '\'', ',', ';', ')':
+			return [2]int{span[0], end}
+		}
+		end++
+	}
+	return [2]int{span[0], end}
 }
 
 // redactionPlaceholderName answers the named stand-ins alone. The reserved marker prefix is not one: a

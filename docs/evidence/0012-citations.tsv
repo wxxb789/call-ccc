@@ -56,3 +56,8 @@ R1-summary-path	TestRedactionRedactsAToolCallsFilePath	./internal/ccc	a call's r
 R1-phone	TestRedactionPhoneRulesRequireAWholeNumber	./internal/ccc	phone rule boundaries
 R1-preserve-not-applicable	TestRedactionPreserveNamesAUnitExcludedBySelect	./internal/ccc	preserved ordinals the selection left out
 R1-summary-import	TestRedactionRedactsAnImportedSummaryFile	./internal/ccc	imported JSON and Markdown summary bodies
+# Round-2 independent review repairs (Stage 4), one row per repaired obligation.
+R2-assignment-format	TestRedactionAssignmentForgedMarkerValueIsRedactedWholly	./internal/ccc	forged marker prefix in a plaintext assignment
+R2-composed-compaction	TestRedactionImplicitCompactionKeepsTheUnflaggedOmissions	./internal/ccc	implicit redaction composed with a dense compaction
+R2-block-text-keys	TestRedactionBlockTextKeysAreCaseInsensitiveAndWalkedAsJSON	./internal/ccc	case-variant block text keys and JSON text values
+R2-assignment-partial	TestRedactionJSONAssignmentPartialMatchRedactsTheWholeValue	./internal/ccc	partial matches inside an assignment value

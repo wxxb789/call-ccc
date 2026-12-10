@@ -231,31 +231,98 @@ PASS
 ok  	go.kenn.io/agentsview/ccc/internal/ccc	1.649s
 ```
 
-## 7. Gate and race
+## 7. Round-2 independent review repairs
+
+Stage 4's second independent review raised four findings against `01e6545` (one P1, three P2). Each is
+repaired with its own red-to-green Go test, and the red half was measured by stashing only the three
+source files the repairs touch:
+
+```text
+$ git stash push -- ccc/internal/ccc/redaction_rules.go ccc/internal/ccc/redaction_json.go ccc/internal/ccc/compaction_rebind.go
+$ env -u GOROOT go test -count=1 -tags fts5 -run 'TestRedaction(AssignmentForgedMarkerValue|BlockTextKeys|JSONAssignmentPartialMatch|ImplicitCompactionKeeps)' ./internal/ccc/
+--- FAIL: TestRedactionImplicitCompactionKeepsTheUnflaggedOmissions (0.11s)
+    redaction_review_test.go:300: inactive_branch_records: redacted run reported 0, unflagged run reported 1
+    redaction_review_test.go:300: system_records: redacted run reported 0, unflagged run reported 1
+    redaction_review_test.go:300: sidechain_messages: redacted run reported 0, unflagged run reported 1
+    redaction_review_test.go:300: unpaired_tool_results: redacted run reported 0, unflagged run reported 1
+    redaction_review_test.go:307: unresolved_source_parents: redacted run reported 0, unflagged run reported 1
+    redaction_review_test.go:307: whitespace_only_dialogue: redacted run reported 0, unflagged run reported 1
+--- FAIL: TestRedactionBlockTextKeysAreCaseInsensitiveAndWalkedAsJSON (0.00s)
+    redaction_review_test.go:447: the redacted payload still holds "redaction.fixture@example.invalid"
+    redaction_review_test.go:447: the redacted payload still holds "abcdefgh12345678"
+--- FAIL: TestRedactionAssignmentForgedMarkerValueIsRedactedWholly (0.00s)
+    --- FAIL: …/unquoted-remainder: original_bytes = 13, want the whole value's 30 bytes
+        the rewritten value still holds "REAL_SECRET": "api_key=[ccc:redacted category=secrets …] fake]REAL_SECRET"
+    --- FAIL: …/quoted-token-value: "token=\"[ccc:redacted nope\"" answered [], want the assignment rule
+--- FAIL: TestRedactionJSONAssignmentPartialMatchRedactsTheWholeValue (0.00s)
+    --- FAIL: …/pii-before-assignment: facts = [{category:pii ruleID:pii:email …}], want the one assignment span the key states
+```
+
+| finding | repair | test |
+| --- | --- | --- |
+| P1 a forged `[ccc:redacted ` prefix in a plaintext assignment | `redactionPlaceholder` treats only the whole marker `newRedactionFact` emits as already redacted; the assignment rule widens a value that opens with the reserved prefix to the value's own end (`redactionAssignmentSpan`), so the bytes a forged prefix sat in front of are rewritten with it, and `token` joins the assignment names | `TestRedactionAssignmentForgedMarkerValueIsRedactedWholly` |
+| P2-a `--redact` composed with a compaction that rewrites a record | `rebindSelection` carries `withheld`, `inactiveBranch`, `unresolvedParents` and `unpaired` from the selection it re-binds: a rewrite that preserves record, call and result counts and order cannot make those omissions untrue | `TestRedactionImplicitCompactionKeepsTheUnflaggedOmissions` |
+| P2-b a block whose text key is not lowercase, and a text block holding JSON | `redactResultBlocks` selects `text`/`result` members with `strings.EqualFold` (the writer's own reading) and walks each value through `redactJSONText`, which answers non-JSON text exactly as before | `TestRedactionBlockTextKeysAreCaseInsensitiveAndWalkedAsJSON` |
+| P2-c a partial match inside an assignment's JSON value | `redactJSONMember` lets a value's own rule stand only when the rewritten value is one whole canonical marker; any other match names only part of the value, so the assignment replaces the whole of it | `TestRedactionJSONAssignmentPartialMatchRedactsTheWholeValue` |
+
+The shape conversation the implicit arm uses now carries a dialogue longer than every compaction
+threshold and an orphan tool result, so the composed run has a real compaction span
+(`compacted_spans` ≥ 1, `records_compacted` ≥ 1) and an unpaired result to account for; the test
+compares the four classes the repair restores, and then the whole loss set with the requested
+compaction's own `compacted_*` rows filtered out, against a plain unflagged conversion of the same
+session.
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestRedaction(AssignmentForgedMarkerValue|BlockTextKeys|JSONAssignmentPartialMatch|ImplicitCompactionKeeps|ImplicitRunCarries|RedactsMixed|JSONAssignmentValuesName|RefusesAForgeMarkerPrefix|LowersEverySeamRoute)' ./internal/ccc/
+--- PASS: TestRedactionLowersEverySeamRouteAndKeepsTheSourceIntact (0.73s)
+--- PASS: TestRedactionImplicitRunCarriesTheShapesUnflaggedConversionAccepts (0.74s)
+--- PASS: TestRedactionImplicitCompactionKeepsTheUnflaggedOmissions (0.14s)
+--- PASS: TestRedactionRedactsMixedTextAndImageToolResult (0.00s)
+--- PASS: TestRedactionBlockTextKeysAreCaseInsensitiveAndWalkedAsJSON (0.00s)
+--- PASS: TestRedactionRefusesAForgeMarkerPrefix (0.00s)
+--- PASS: TestRedactionAssignmentForgedMarkerValueIsRedactedWholly (0.00s)
+--- PASS: TestRedactionJSONAssignmentValuesNameTheTokenTheyHold (0.00s)
+--- PASS: TestRedactionJSONAssignmentPartialMatchRedactsTheWholeValue (0.00s)
+PASS
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	2.026s
+```
+
+Three disclosures. The value extension stops at a line break, a double or single quote, a comma, a
+semicolon or a closing parenthesis — the value's own end in text — so a forged prefix inside a quoted
+assignment (`token="[ccc:redacted nope"`) is rewritten without eating the closing quote. A value that
+opens with the marker this build emits is left to the marker clipping, so an already-redacted value is
+never re-marked. And `token` is now an assignment name in both the plaintext rule and the JSON key list
+because the review's second example was spelled that way; `\btoken` never matches a suffixed name
+(`my_token=` has no word boundary before `token`, and the test pins that arm), and the ordinary text
+cases the first test keeps (`token ` followed by a token, `Basic authentication` prose) answer what
+they answered before. A text block that is itself a JSON document is re-encoded only when the walk
+matched inside it, so such a block's own spacing is normalized while its values stay the tool's.
+
+## 8. Gate and race
 
 ```text
 $ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	99.035s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	57.311s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	109.064s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	63.154s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.736s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.076s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.737s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.968s
 
 $ env -u GOROOT python scripts/gate.py
 gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0012
 gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./internal/ccc/...
-  PASS     gofmt       3703 file(s) gofmt-clean
+  PASS     gofmt       3704 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: ... is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked
-  PASS     selftest    Ran 645 tests in 67.005s (rc=0)
+  PASS     selftest    Ran 645 tests in 58.178s (rc=0)
   PASS     parity      … | files seen by git: 5928 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   ... | docs/evidence/0012-citations.tsv: 45 row(s) verified | ...
+  PASS     citations   ... | docs/evidence/0012-citations.tsv: 49 row(s) verified | ...
   PASS     secrets     no leaks found in 355 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 
@@ -266,6 +333,6 @@ $ { git ls-files --eol; git ls-files --eol --others --exclude-standard; } | grep
 The portability SKIP is the host's pre-existing cached checkout at another revision, named by the
 checker itself; it is not a step this increment changed. Every required step (`parity`, `oraclelock`,
 `citations`, `selftest`) is `PASS`, the `test` step runs all four Go packages, the citation manifest
-verifies 45 rows for this increment, and the secrets scan finds no leak in the 355 project-owned files.
+verifies 49 rows for this increment, and the secrets scan finds no leak in the 355 project-owned files.
 The EOL command covers tracked and untracked project files and reports zero `i/crlf`; the tracked-only
 `git ls-files --eol` reports the same zero.
