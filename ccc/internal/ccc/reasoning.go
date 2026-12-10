@@ -277,18 +277,18 @@ func checkReasoningRegions(
 	return nil
 }
 
-// dropsTrace answers whether the transform clears this record's trace: the one predicate the redaction
-// pass and the transform share, so a trace one of them keeps is never a trace the other leaves
-// unscanned.
+// dropsTrace answers whether the transform clears this record's trace before lowering, so the redaction
+// pass scans every surviving trace and skips exactly the ones that emit nothing.
 func (settings reasoningSettings) dropsTrace(message Message) bool {
 	if settings.preserveSet && regionsName(settings.preserve, message.Ordinal) {
 		return false
 	}
+	eligible := !settings.regionsSet || regionsName(settings.regions, message.Ordinal)
 	switch settings.mode {
 	case ReasoningModeDrop:
-		return true
+		return eligible
 	case ReasoningModePreserve:
-		return settings.regionsSet && !regionsName(settings.regions, message.Ordinal)
+		return !eligible
 	default:
 		return false
 	}

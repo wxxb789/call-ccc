@@ -39,3 +39,8 @@ D3-fallback	TestReasoningZeroTraceIdentityFallbackKeepsTheUnflaggedBytes	./inter
 D3-preserve-identity	TestReasoningPreserveWithoutRegionsIsAnAuditedIdentityPass	./internal/ccc	zero-modification identity pass
 D4-routes	TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact	./internal/ccc	five-route lowering, no forged reasoning, source immutability
 D4-archive	TestReasoningRefusesAnArchiveReadBeforeAnyLowering	./internal/ccc	post-read refusal writes nothing
+D1-note-envelope	TestReasoningNoteSeparatesOnlyEstablishedDialogue	./internal/ccc	note envelope bytes when established dialogue is empty
+D1-note-budget	TestReasoningNoteBoundsMultiByteTracesAtRuneBoundaries	./internal/ccc	note byte budget, UTF-8 safety and truncation flag
+D3-losses-note	TestReasoningNoteTruncationIsCountedAsAnExcerptLoss	./internal/ccc	bounded note counted as reasoning_traces_excerpted
+D3-zero-leak-regions	TestReasoningDropScansTheTracesItsRegionsLeaveInPlace	./internal/ccc	region-scoped drop still scans every surviving trace
+D3-dispositions	TestReasoningDispositionNamesEveryExcludedRecord	./internal/ccc	excluded record reconciled as omitted

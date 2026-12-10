@@ -47,7 +47,7 @@ func reasoningAudit(
 		class := compactionClass(outcome.notApplicable)
 		report.NotApplicable = &class
 	}
-	return report, reasoningLosses(totals)
+	return report, reasoningLosses(outcome.traces, totals)
 }
 
 func reasoningDetail(totals ReasoningTotals) string {
@@ -67,7 +67,7 @@ func (totals ReasoningTotals) modified() bool {
 	return totals.TracesDropped > 0 || totals.TracesExcerpted > 0 || totals.TracesNoted > 0
 }
 
-func reasoningLosses(totals ReasoningTotals) []Loss {
+func reasoningLosses(traces []ReasoningTraceAudit, totals ReasoningTotals) []Loss {
 	var rows []Loss
 	if totals.TracesDropped > 0 {
 		rows = append(rows, Loss{
@@ -78,13 +78,21 @@ func reasoningLosses(totals ReasoningTotals) []Loss {
 				"conversion.reasoning",
 		})
 	}
-	if totals.TracesExcerpted > 0 {
+	// The goal's own count: a trace bounded by --reasoning excerpt, and one truncated under
+	// --reasoning note --reasoning-max-bytes, are the same narrowing.
+	bounded := totals.TracesExcerpted
+	for _, trace := range traces {
+		if trace.Action == ReasoningActionNoted && trace.Truncated {
+			bounded++
+		}
+	}
+	if bounded > 0 {
 		rows = append(rows, Loss{
 			Category: reasoningLossExcerpt, Disposition: DispositionNarrowed,
-			Count: totals.TracesExcerpted,
+			Count: bounded,
 			Detail: "these persisted reasoning traces are deterministic excerpts within " +
-				"--reasoning-max-bytes, not the source's own bytes; each carries a " +
-				"[ccc:reasoning mode=excerpt …] provenance header and is audited by ordinal",
+				"--reasoning-max-bytes (an excerpt, or a note body bounded by the same budget), not the " +
+				"source's own bytes; each is audited by ordinal with its truncated flag",
 		})
 	}
 	if totals.TracesNoted > 0 {

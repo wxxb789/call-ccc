@@ -102,10 +102,8 @@ func reasoningDisposition(result ContinueResult, ordinal int) (SelectionDisposit
 	return SelectionDisposition{}, false
 }
 
-// TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact is D4's end-to-end arm: the committed
-// reasoning fixtures are lowered on all five seam routes, the installed artifact is structurally
-// verified, dropped traces are absent, note and excerpt provenance appears where asked, no target without
-// a plaintext slot forges one, and the source files stay byte-identical.
+// TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact is D4's end-to-end arm: all five seam routes
+// lower the committed fixtures, verify structurally, and leave the source bytes untouched.
 func TestReasoningLowersEverySeamRouteAndKeepsTheSourceIntact(t *testing.T) {
 	stubOpenCodeImporter(t)
 	digests := map[string]string{}
@@ -271,9 +269,8 @@ func TestReasoningComposesWithSelectionRedactionCompactionAndSummary(t *testing.
 	}
 }
 
-// TestReasoningRedactsSurvivingTracesBeforeNoteAndExcerpt is the zero-leak invariant: when --redact and
-// --reasoning are both active, a secret inside a trace that survives is replaced before the trace is
-// excerpted, demoted or carried natively -- and a dropped trace is simply never emitted.
+// TestReasoningRedactsSurvivingTracesBeforeNoteAndExcerpt is the zero-leak invariant: with both flags
+// active, a secret inside a surviving trace is replaced before the trace is excerpted or demoted.
 func TestReasoningRedactsSurvivingTracesBeforeNoteAndExcerpt(t *testing.T) {
 	stubOpenCodeImporter(t)
 	cases := []struct {
@@ -454,5 +451,107 @@ func TestReasoningRefusesAnArchiveReadBeforeAnyLowering(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "archive") {
 		t.Errorf("the refusal does not name the read it refused: %v", err)
+	}
+}
+
+// TestReasoningDropScansTheTracesItsRegionsLeaveInPlace pins the zero-leak composition for a
+// region-scoped drop: an out-of-region trace survives the drop and is written natively, so the active
+// redaction matcher has to scan it like every other surviving trace.
+func TestReasoningDropScansTheTracesItsRegionsLeaveInPlace(t *testing.T) {
+	regions := "2"
+	run := runReasoningRoute(t, reasoningRouteCase{name: "claude-to-pi",
+		ref: claudeReasoningFixtureRef, target: TargetPi,
+		source: "claude/-home-user-code-reasoning/" + claudeReasoningFixtureRef.ID + ".jsonl",
+	}, func(options *ContinueOptions) {
+		options.Redact = new(RedactionCategorySecrets)
+		options.Reasoning = new(ReasoningModeDrop)
+		options.ReasoningRegions = &regions
+	})
+	if bytes.Contains(run.bytes, []byte(reasoningSecretValue)) {
+		t.Fatal("the target holds a secret from a trace the drop left in place")
+	}
+	actions := map[int]string{}
+	for _, trace := range run.result.Conversion.Reasoning.Traces {
+		actions[trace.Ordinal] = trace.Action
+	}
+	if actions[1] != ReasoningActionUnchanged || actions[2] != ReasoningActionDropped {
+		t.Errorf("region-scoped drop actions = %v, want 1 unchanged and 2 dropped", actions)
+	}
+	scanned, redacted := 0, 0
+	for _, span := range run.result.Conversion.Redaction.RedactedSpans {
+		if span.Kind != RedactionSpanReasoning {
+			continue
+		}
+		scanned++
+		if span.Ordinal == 1 {
+			redacted++
+		}
+	}
+	if scanned == 0 || redacted == 0 {
+		t.Errorf("reasoning_trace spans = %d (%d at ordinal 1), want the surviving trace scanned",
+			scanned, redacted)
+	}
+}
+
+// TestReasoningNoteTruncationIsCountedAsAnExcerptLoss pins the loss vocabulary: a note bounded by
+// --reasoning-max-bytes is a narrowing the report names, like an excerpt.
+func TestReasoningNoteTruncationIsCountedAsAnExcerptLoss(t *testing.T) {
+	budget := 64
+	run := runReasoningRoute(t, reasoningRouteCase{name: "claude-to-codex",
+		ref: claudeReasoningFixtureRef, target: TargetCodex,
+		source: "claude/-home-user-code-reasoning/" + claudeReasoningFixtureRef.ID + ".jsonl",
+	}, func(options *ContinueOptions) {
+		options.Reasoning = new(ReasoningModeNote)
+		options.ReasoningMaxBytes = &budget
+	})
+	report := run.result.Conversion.Reasoning
+	truncated := 0
+	for _, trace := range report.Traces {
+		if trace.Action == ReasoningActionNoted && trace.Truncated {
+			truncated++
+		}
+	}
+	if truncated == 0 {
+		t.Fatal("no noted trace was bounded by the 64-byte budget")
+	}
+	if report.Totals.TracesExcerpted != 0 {
+		t.Errorf("a note run counts excerpted traces: %+v", report.Totals)
+	}
+	count, present := reasoningLossCount(run.result, reasoningLossExcerpt)
+	if !present || count != truncated {
+		t.Errorf("reasoning_traces_excerpted = %d (present=%t), want %d truncated note(s)",
+			count, present, truncated)
+	}
+	for _, loss := range run.result.Conversion.Losses {
+		if loss.Category == reasoningLossExcerpt && loss.Disposition != DispositionNarrowed {
+			t.Errorf("the excerpt loss disposition = %q, want %s",
+				loss.Disposition, DispositionNarrowed)
+		}
+	}
+}
+
+// TestReasoningDispositionNamesEveryExcludedRecord pins the reconciled table: a record an explicit
+// selection left out is `omitted` on the reasoning column, exactly as it is on the redaction column.
+func TestReasoningDispositionNamesEveryExcludedRecord(t *testing.T) {
+	selection, mode := "1-4", ReasoningModeDrop
+	run := runReasoningRoute(t, reasoningRouteCase{name: "claude-to-codex",
+		ref: claudeReasoningFixtureRef, target: TargetCodex,
+		source: "claude/-home-user-code-reasoning/" + claudeReasoningFixtureRef.ID + ".jsonl",
+	}, func(options *ContinueOptions) {
+		options.Selection = &selection
+		options.Redact = new(RedactionCategorySecrets)
+		options.Reasoning = &mode
+	})
+	row, ok := reasoningDisposition(run.result, 0)
+	if !ok {
+		t.Fatal("the excluded record has no disposition row")
+	}
+	if row.Reasoning != ReasoningDispositionOmitted {
+		t.Errorf("the excluded record's reasoning column = %q, want %q",
+			row.Reasoning, ReasoningDispositionOmitted)
+	}
+	if row.Redaction != RedactionDispositionOmitted {
+		t.Errorf("the excluded record's redaction column = %q, want %q",
+			row.Redaction, RedactionDispositionOmitted)
 	}
 }

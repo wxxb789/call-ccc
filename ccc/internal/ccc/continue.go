@@ -70,9 +70,8 @@ type ContinueOptions struct {
 	RedactPatterns []string
 	RedactRegions  *string
 	RedactPreserve *string
-	// Reasoning enables the persisted reasoning-trace transform ("drop", "preserve", "excerpt" or
-	// "note"); the other three fields are its settings and require it. A nil Reasoning is the
-	// transform's absence, and an unflagged run stays byte-identical to its accepted baseline.
+	// Reasoning enables the persisted reasoning-trace transform; its three settings require it, and a nil
+	// Reasoning is the transform's absence (an unflagged run stays byte-identical to its baseline).
 	Reasoning         *string
 	ReasoningRegions  *string
 	ReasoningPreserve *string

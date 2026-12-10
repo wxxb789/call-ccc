@@ -18,6 +18,9 @@ and one reasoning-only).
 
 ```text
 $ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestReasoning(Drop|Preserve|Excerpt|Note|Skips|Report|Empty|AllDropped|IsDeterministic)' ./internal/ccc/
+--- PASS: TestReasoningPreserveWithoutRegionsIsAnAuditedIdentityPass (0.12s)
+--- PASS: TestReasoningDropScansTheTracesItsRegionsLeaveInPlace (0.06s)
+--- PASS: TestReasoningNoteTruncationIsCountedAsAnExcerptLoss (0.06s)
 --- PASS: TestReasoningDropClearsEveryCarriedTraceAndOmitsReasoningOnlyRecords (0.00s)
 --- PASS: TestReasoningPreserveKeepsTracesVerbatimAndDropsOutsideNamedRegions (0.00s)
 --- PASS: TestReasoningExcerptBoundsMultiByteTracesAtRuneBoundaries (0.00s)
@@ -27,6 +30,8 @@ $ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestReasoning(Drop|Preserve
 --- PASS: TestReasoningEmptySessionIsANoOpAndNamesItsEmptyOrdinalSpace (0.00s)
 --- PASS: TestReasoningAllDroppedRefusesAsUnrepresentable (0.00s)
 --- PASS: TestReasoningIsDeterministicAndKeepsTheReadBytes (0.00s)
+--- PASS: TestReasoningNoteSeparatesOnlyEstablishedDialogue (0.00s)
+--- PASS: TestReasoningNoteBoundsMultiByteTracesAtRuneBoundaries (0.00s)
 PASS
 ok  	go.kenn.io/agentsview/ccc/internal/ccc
 ```
@@ -37,6 +42,11 @@ valid UTF-8, at most the `64`-byte budget (separator included), carries
 `[ccc:reasoning mode=excerpt source=claude ordinal=1 orig_bytes=… sha256=…]`, and two runs answer the
 same bytes. `TestReasoningIsDeterministicAndKeepsTheReadBytes` compares the transformed document and the
 audit across two runs and re-checks that the input conversation did not move.
+
+`TestReasoningNoteBoundsMultiByteTracesAtRuneBoundaries` pins the same budget on the note half: a
+truncated note body is valid UTF-8, at most `--reasoning-max-bytes`, carries the head/tail separator and
+is audited `truncated`; `TestReasoningNoteSeparatesOnlyEstablishedDialogue` pins that a record whose
+established dialogue is empty carries the envelope alone (no dangling separator).
 
 The committed fixtures carry assistant dialogue+reasoning, a reasoning-only turn, a non-assistant trace,
 the multi-byte trace and the synthetic redactable assignment. A compaction boundary carrying a trace is
@@ -160,6 +170,18 @@ value in JSON stdout, stderr and the installed tree:
 every surviving trace, including the non-assistant one, and audit each rewritten record as one
 `redacted_reasoning` body.
 
+A region-scoped drop keeps the same invariant: `--reasoning-regions` limits which traces the drop
+clears, so an out-of-region assistant trace survives and is written natively.
+`TestReasoningDropScansTheTracesItsRegionsLeaveInPlace` converts the fixture to `pi` with
+`--redact secrets --reasoning drop --reasoning-regions 2`: ordinal 1's trace stays `unchanged`, its
+secret is replaced (a `reasoning_trace` span at ordinal 1, a `redacted_reasoning` loss), and the
+installed tree holds no synthetic value. A truncated note is likewise a narrowing the loss report must
+name: `TestReasoningNoteTruncationIsCountedAsAnExcerptLoss` runs `--reasoning note
+--reasoning-max-bytes 64` and requires `reasoning_traces_excerpted` (disposition `narrowed`) to count
+the three `noted`+`truncated` rows, while `totals.traces_excerpted` stays the action count.
+`TestReasoningDispositionNamesEveryExcludedRecord` requires an ordinal `--select` excluded to be
+`omitted` on `record_dispositions[].reasoning`, as it already is on the redaction column.
+
 ## 5. Five-route lowering and source immutability
 
 ```text
@@ -240,27 +262,27 @@ red), and the argument cases refuse `--reasoning-max-bytes` without `note`, with
 
 ```text
 $ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	135.055s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	90.204s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	141.367s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	77.300s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.991s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.141s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	2.258s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.755s
 ```
 
 ```text
 $ env -u GOROOT python scripts/gate.py
-  PASS     gofmt       3704 file(s) gofmt-clean
+  PASS     gofmt       3711 file(s) gofmt-clean
   PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability <host cache is not a clean checkout of the pin; not a required step>
-  PASS     selftest    Ran 659 tests in 63.763s (rc=0)
+  PASS     selftest    Ran 659 tests in 62.720s (rc=0)
   PASS     parity      <carry matches its pin; 5940 files seen by git>
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   … | docs/evidence/0013-citations.tsv: 27 row(s) verified | …
+  PASS     citations   … | docs/evidence/0013-citations.tsv: 32 row(s) verified | …
   PASS     secrets     no leaks found in 368 file(s) this repository owns
 GATE: PASS (partial: portability did not run — see reasons above)
 ```

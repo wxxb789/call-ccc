@@ -475,3 +475,67 @@ func TestReasoningIsDeterministicAndKeepsTheReadBytes(t *testing.T) {
 		t.Error("the transform mutated the conversation it was handed")
 	}
 }
+
+// TestReasoningNoteSeparatesOnlyEstablishedDialogue pins the envelope's own bytes: a record whose
+// established dialogue is empty carries the envelope alone, with no dangling separator.
+func TestReasoningNoteSeparatesOnlyEstablishedDialogue(t *testing.T) {
+	read := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "note-empty", Cwd: "/work"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", DialogueProjected: true, Dialogue: "go"},
+			{Ordinal: 1, Role: "assistant", DialogueProjected: true, Thinking: "a trace",
+				ToolCalls: []ToolCall{{ToolUseID: "toolu_1", Name: "Read", InputJSON: "{}"}}},
+		},
+	}
+	run := mustReasoningRun(t, read, reasoningTestOptions(TargetPi, ReasoningModeNote))
+	noted := run.outcome.conversation.Messages[1]
+	want := "[ccc:reasoning mode=note source=claude ordinal=1 orig_bytes=7 sha256=" +
+		fullSHA256("a trace")[:8] + "]\na trace\n[/ccc:reasoning]"
+	if noted.Dialogue != want {
+		t.Errorf("the noted record's dialogue = %q, want %q", noted.Dialogue, want)
+	}
+	if trace := run.report.Traces[0]; trace.OutputBytes != len(want) ||
+		trace.OutputSHA256 != fullSHA256(want) {
+		t.Errorf("the audit row = %+v, want the envelope's own bytes and digest", trace)
+	}
+}
+
+// TestReasoningNoteBoundsMultiByteTracesAtRuneBoundaries pins the note half of the byte budget: the
+// body snaps to rune boundaries, stays valid UTF-8 and never exceeds what the caller named.
+func TestReasoningNoteBoundsMultiByteTracesAtRuneBoundaries(t *testing.T) {
+	trace := strings.Repeat("重试预算🚀", 40)
+	read := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "note-budget", Cwd: "/work"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", DialogueProjected: true, Dialogue: "go"},
+			{Ordinal: 1, Role: "assistant", DialogueProjected: true, Dialogue: "done", Thinking: trace},
+		},
+	}
+	budget := 64
+	run := mustReasoningRun(t, read, ContinueOptions{Target: TargetPi,
+		Reasoning: new(ReasoningModeNote), ReasoningMaxBytes: &budget})
+	noted := run.outcome.conversation.Messages[1].Dialogue
+	header := reasoningHeader(ReasoningModeNote, claudeCodeProvider, 1, len(trace), fullSHA256(trace))
+	body, trimmed := strings.CutPrefix(noted, header+"\n")
+	if !trimmed {
+		t.Fatalf("the note does not start with its provenance header: %q", noted)
+	}
+	body, trimmed = strings.CutSuffix(body, "\n"+reasoningNoteClosingDelimiter+"\n\ndone")
+	if !trimmed {
+		t.Fatalf("the note does not close before the dialogue: %q", noted)
+	}
+	if !utf8.ValidString(body) {
+		t.Errorf("the note body is not valid UTF-8: %q", body)
+	}
+	if len(body) > budget {
+		t.Errorf("the note body is %d bytes, above the %d-byte budget", len(body), budget)
+	}
+	if !strings.Contains(body, reasoningExcerptSeparator) {
+		t.Errorf("a truncated note body carries no head/tail separator: %q", body)
+	}
+	if trace := run.report.Traces[0]; !trace.Truncated {
+		t.Errorf("the audit row is not marked truncated: %+v", trace)
+	}
+}

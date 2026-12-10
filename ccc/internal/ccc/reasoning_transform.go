@@ -90,9 +90,8 @@ func runReasoning(
 			return nil, err
 		}
 	} else {
-		// The unflagged conversion's own filters bound what an implicit request may touch; carrying the
-		// raw read into a closed selection would instead ask a writer to revive what it deliberately
-		// omits.
+		// The unflagged conversion's own filters bound an implicit request: carrying the raw read into a
+		// closed selection would ask a writer to revive what it deliberately omits.
 		binding = keepAll(read)
 		positions = allPositions(binding)
 		if positions, inactiveBranch, err = summaryLinePositions(binding, positions); err != nil {
@@ -223,9 +222,9 @@ func (plan *reasoningPlan) apply() (reasoningOutcome, error) {
 				(plan.settings.preserveSet && regionsName(plan.settings.preserve, message.Ordinal)) {
 				outcome.notApplicable = append(outcome.notApplicable, message.Ordinal)
 			}
-			if strings.TrimSpace(message.Thinking) != "" {
-				outcome.marks[position] = ReasoningDispositionOmitted
-			}
+			// An excluded record is omitted whatever it carries, as the redaction and compaction columns
+			// state it: the table answers every record a selection left out.
+			outcome.marks[position] = ReasoningDispositionOmitted
 			continue
 		}
 		if strings.TrimSpace(message.Thinking) == "" {
@@ -327,11 +326,17 @@ func (plan *reasoningPlan) note(message Message) (Message, string, bool, bool) {
 		fullSHA256(message.Thinking)) + "\n" + body + "\n" + reasoningNoteClosingDelimiter
 	next := frozenRecord(message)
 	next.Thinking = ""
+	// The separator only introduces text that follows it, so an empty established dialogue carries the
+	// envelope alone.
+	noted := envelope
+	if dialogue.Text != "" {
+		noted += "\n\n" + dialogue.Text
+	}
 	if reasoningOnlyRecord(message) {
 		next.Dialogue = envelope
 		next.DialogueProjected = true
 	} else {
-		applyDialogueText(&next, envelope+"\n\n"+dialogue.Text)
+		applyDialogueText(&next, noted)
 	}
 	return next, ReasoningActionNoted, truncated, false
 }

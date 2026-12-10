@@ -121,9 +121,8 @@ func runRedaction(
 		}
 		positions, withheld, err = summaryDeliverablePositions(
 			binding, binding.recordHandles(), positions,
-			// A reasoning request owns the reasoning-only rows from here: dropping leaves them omitted
-			// with an audit, and noting turns them into deliverable dialogue. Withholding them here
-			// would hide them from that transform and state the omission under the writer's own count.
+			// A reasoning request owns the reasoning-only rows from here: drop omits them with an audit
+			// and note turns them into dialogue, so withholding them here would hide them from it.
 			summaryDelivery{targeted: true,
 				withholdsReasoningOnly: route.WithholdsReasoningOnly && reasoning == nil})
 		if err != nil {
@@ -450,8 +449,8 @@ func redactionDetail(spans int, thinking, reasoningActive bool, reasoningScanned
 				"were scanned under the same rules before the reasoning transform; each rewritten trace "+
 				"is audited under kind %s", reasoningScanned, RedactionSpanReasoning))
 		} else {
-			parts = append(parts, "no persisted reasoning trace survives the --reasoning request on "+
-				"this run, so none was scanned")
+			parts = append(parts, "no persisted reasoning trace inside this run's redaction regions "+
+				"survives the --reasoning request, so none was scanned")
 		}
 	} else if thinking {
 		parts = append(parts, "Message.Thinking carries persisted reasoning outside this increment's "+
