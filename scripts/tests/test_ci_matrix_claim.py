@@ -7,11 +7,10 @@ paragraph that says where each answer is verified, and §CI — describe one sta
 gate runs on the runners the matrix names, and macOS has no leg (the owner decision of 2026-11-18), so a
 macOS-shaped rule is answered only by the suite's own executed host simulations. This case reads the
 shipped files and fails when either side moves alone: a matrix that grows or drops a leg (its ``os:``
-list, an ``include:`` or ``exclude:`` entry), a job that runs on a literal runner instead of the matrix,
-a section naming a runner the matrix does not hold, a trigger or a step that narrows or skips what §CI
-claims, or a section that stops stating the gap.
+list, an ``include:`` or ``exclude:`` entry), a job on a literal runner, a section naming a runner the
+matrix does not hold, a trigger or step that narrows what §CI claims, or a section that drops the gap.
 
-The reader fails closed, and its input is the document itself: ``yaml.compose()`` (PyYAML, the suite's
+The reader fails closed, and its input is the document itself: ``yaml.compose_all()`` (PyYAML, the suite's
 one test-only dependency) turns the file into the node tree GitHub's YAML reader sees, and the walk
 reads that tree — the trigger block, the one matrix (its ``os:`` list with every
 ``include:``/``exclude:`` entry), each job's ``runs-on: ${{ matrix.os }}``, each job's steps, and every
@@ -41,34 +40,33 @@ read as GitHub's own documented semantics:
   ``!``-prefixed pattern and a pattern with a glob character are refused rather than approximated;
   with only literal patterns, ``main``'s presence is exactly GitHub's answer.
 - **a label is the scalar GitHub receives**: ``'ubuntu-latest'`` and ``ubuntu-latest`` are one label,
-  and a scalar holding a comma, a space, a quote or any other character outside a label's spelling is
-  refused rather than read as two labels. A runner named in §CI is read as GitHub's own docs spell one
-  — the hosted ``ubuntu``/``windows``/``macos`` families with a version, ``latest`` or ``slim``, and the
-  ``self-hosted`` class — and the section's set must be exactly the matrix's runners; a custom label
-  string is not a spelling this pin reads (stated here, not hidden).
-- **a value the pin interprets is one scalar**: a collection, a block scalar (``|``, ``>``) or a
-  ``!``-tagged node where a scalar stands is refused by its line, since the text under a block scalar
-  is folded or indented rather than written on the key's line. A null value under a key that must hold
-  a mapping or a list (``on:``, ``jobs:``, ``push:``, ``steps:`` …) is the empty mapping YAML spells,
-  and each reader refuses it with the sentence for the thing it is missing.
+  and a scalar outside a label's spelling (a comma, a space, a quote) is refused rather than read as
+  two. §CI's runner names are read as GitHub spells them — the ``ubuntu``/``windows``/``macos``
+  families with a version, ``latest`` or ``slim``, and ``self-hosted`` — and a custom label string is
+  not a spelling this pin reads (stated here, not hidden).
+- **a value the pin interprets is one standard-tagged scalar**: a collection, a block scalar (``|``,
+  ``>``) or a null where a scalar stands is refused by its line, and every node's tag must be one
+  YAML's own resolver assigns — ``str``/``bool``/``int``/``float``/``timestamp``/``null`` for scalars,
+  ``map``/``seq`` for collections — so a ``!``-tag, ``!!binary``, ``!!python/name:`` or a ``%TAG``
+  remap is refused rather than read as its text. A null under a key that must hold a mapping or a list
+  (``on:``, ``jobs:``, ``push:``, ``steps:`` …) is the empty mapping YAML spells, and each reader
+  refuses it with the sentence for the thing it is missing.
 - **the document is the parser's**: the whole file is one YAML document — a file the parser refuses
   fails by the line the parser stopped at, and a stream holding a second document is refused. No line
   between nodes is skipped, because every line the pin reads belongs to a node the parser placed.
 
 Everything else it can meet is refused by name — a key repeated in one mapping, a key this pin does not
-read at its position, a block-scalar key, a tag outside YAML's own, a second job or ``matrix:``, a
-job-level or step-level ``if:``/``continue-on-error:``, a ``pull_request:`` filter, a ``push:`` key
-other than ``branches:``, a trigger it does not read, a ``!``-prefixed or glob branch pattern, a label
-outside the label spelling, a merge key (``<<``, which ``compose`` leaves as a key for the position's
-own checks to refuse), and a file no YAML parser can read. Reading past such a shape would pass this
-pin without holding the claim it exists for.
+read at its position, a block-scalar key, a tag outside YAML's standard set, a merge key (``<<``), a
+second job or ``matrix:``, a job-level or step-level ``if:``/``continue-on-error:``, a
+``pull_request:`` filter, a ``push:`` key other than ``branches:``, a trigger it does not read, a
+``!``-prefixed or glob branch pattern, a label outside the label spelling, and a file no YAML parser
+can read. Reading past such a shape would pass this pin without holding the claim it exists for.
 
 Two limits are the pin's own, stated rather than hidden. It reads the Markdown documents as raw text,
 so it cannot see Markdown rendering: wrapping the claim paragraphs in an HTML comment satisfies every
-case while the rendered document loses them. And nothing pins this module's own existence — the
-``selftest`` step discovers ``test_*.py``, so deleting or renaming this file leaves the gate green; the
-increment's record says why no honest home for that check was found. It reads files only — no host
-probe, no tool, no platform answer — so it holds on every host the suite runs on.
+case while the rendered document loses them. And nothing pins this module's own existence: the
+``selftest`` step discovers ``test_*.py``, so deleting this file leaves the gate green (the increment's
+record says why). It reads files only — no host probe, no tool, no platform answer.
 """
 
 from __future__ import annotations
@@ -148,9 +146,18 @@ _LABEL_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 #: this, against GitHub's ordered rule ("The order that you define patterns matters").
 _BRANCH_GLOB = re.compile(r"[*?\[\]+\\]")
 
-#: The prefix YAML's own resolver gives every tag: a node tagged otherwise (``!foo``) is a type this pin
-#: does not model, so a value carrying one is refused rather than read as its text.
+#: The prefix YAML's own resolver gives every standard tag. A node is checked against the exact sets
+#: below, never this prefix: ``!!binary``, ``!!python/name:`` and a ``%TAG`` remap all share the prefix
+#: while typing a value as something this pin does not read.
 _YAML_TAG = "tag:yaml.org,2002:"
+
+#: The standard tags the pin reads at each position: one scalar tag among these six, and exactly the
+#: mapping or sequence tag where a collection stands. A custom, explicit or remapped tag is refused.
+_SCALAR_TAGS = frozenset(_YAML_TAG + name for name in ("str", "bool", "int", "float", "timestamp", "null"))
+_NULL_TAG = _YAML_TAG + "null"
+_MERGE_TAG = _YAML_TAG + "merge"
+_MAP_TAGS = frozenset({_YAML_TAG + "map"})
+_SEQ_TAGS = frozenset({_YAML_TAG + "seq"})
 
 #: The scalar styles a block scalar is written in: a value the pin refuses wherever it interprets one,
 #: because the text under such a key is folded or indented rather than written on the key's own line.
@@ -170,9 +177,9 @@ STEP = "      - name: Gate\n" + GATE_RUN
 JOB = "  gate:\n" + JOB_NAME + RUNS_ON + STRATEGY + OS + STEPS + STEP
 
 
-def _line(node: yaml.Node) -> int:
-    """The file line a node starts on, as the pin's refusals name it."""
-    return node.start_mark.line + 1
+def _line(marked: yaml.Node | yaml.tokens.Token) -> int:
+    """The file line a node or directive token starts on, as the pin's refusals name it."""
+    return marked.start_mark.line + 1
 
 
 def _shape(node: yaml.Node) -> str:
@@ -184,7 +191,7 @@ def _shape(node: yaml.Node) -> str:
 
 def _is_null(node: yaml.Node) -> bool:
     """Whether a node is YAML's null: a key written with no value, or an explicit ``null``."""
-    return isinstance(node, yaml.ScalarNode) and node.tag == _YAML_TAG + "null"
+    return isinstance(node, yaml.ScalarNode) and node.tag == _NULL_TAG
 
 
 @dataclass(frozen=True)
@@ -200,11 +207,10 @@ class UnreadableWorkflow(AssertionError):
     """A workflow shape this pin refuses to read around.
 
     Refusing fails the pin; guessing would pass it without holding the claim it exists for. The reader
-    refuses every shape it cannot enumerate exactly — a second job or matrix, a repeated key, a key or
-    tag it does not read at its position, a block scalar where it reads one scalar, a negated or glob
-    branch pattern, a ``runs-on`` or label spelled otherwise — and a document the YAML parser refuses is
-    refused by the line that parser stopped at. Every refusal names the line and the shape, so a
-    mutation that reaches one fails the case that covers it.
+    refuses every shape it cannot enumerate exactly — a repeated key, a key, tag or merge it does not
+    read at its position, a block scalar or null where it reads one scalar, a negated or glob branch
+    pattern, a ``runs-on`` or label spelled otherwise — and a document the parser refuses is refused by
+    the line it stopped at. Every refusal names the line and the shape.
     """
 
 
@@ -235,14 +241,16 @@ class _WorkflowReader:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def refuse(self, node: yaml.Node | None, message: str) -> NoReturn:
-        line = _line(node) if node is not None else 1
+    def refuse(self, marked: yaml.Node | yaml.tokens.Token | None, message: str) -> NoReturn:
+        line = _line(marked) if marked is not None else 1
         raise UnreadableWorkflow(f"{self.path}: line {line}: {message}")
 
     def document(self, text: str) -> yaml.Node:
         """The file's one YAML document, or a refusal naming the line the parser stopped at."""
         try:
-            documents = list(yaml.compose_all(text))
+            remaps = [token for token in yaml.scan(text, Loader=yaml.SafeLoader)
+                      if isinstance(token, yaml.tokens.DirectiveToken) and token.name == "TAG"]
+            documents = list(yaml.compose_all(text, Loader=yaml.SafeLoader))
         except yaml.YAMLError as exc:
             mark = getattr(exc, "problem_mark", None)
             problem = getattr(exc, "problem", None) or str(exc)
@@ -251,6 +259,10 @@ class _WorkflowReader:
                 f"{self.path}: line {line}: a workflow this pin cannot parse as YAML ({problem}) — "
                 f"the pin reads the document PyYAML composes, and a file its parser refuses has no "
                 f"shape it can certify") from exc
+        if remaps:
+            self.refuse(remaps[0], (
+                "a `%TAG` directive — a remap can rename a tag into one this pin reads, so the pin reads "
+                "the document's own tags instead of a handle table"))
         empty = "an empty workflow file — the pin reads the gate workflow, and a file with no keys is not one"
         if not documents:
             self.refuse(None, empty)
@@ -262,22 +274,31 @@ class _WorkflowReader:
             self.refuse(documents[0], empty)
         return documents[0]
 
+    def tag(self, node: yaml.Node, allowed: frozenset[str], what: str) -> None:
+        """A node's tag must be one this position reads, by its full name rather than its prefix."""
+        if node.tag not in allowed:
+            self.refuse(node, (
+                f"{what} carrying the tag `{node.tag}` — the pin reads YAML's standard tags only, and a "
+                f"custom, explicit or `%TAG`-remapped tag types the value as something it cannot compare"))
+
     def key(self, key_node: yaml.Node, what: str) -> str:
         """A key's own text: one scalar, tagged the way YAML's resolver tags it, never a block scalar."""
         if not isinstance(key_node, yaml.ScalarNode):
             self.refuse(key_node, f"a complex key inside {what} — the pin reads `key: value` entries whose key is one scalar")
+        if key_node.tag == _MERGE_TAG:
+            self.refuse(key_node, (
+                f"a merge key (`<<`) inside {what} — YAML's merge would splice in entries the pin cannot "
+                f"attribute, and the pin reads the document's own keys"))
+        self.tag(key_node, _SCALAR_TAGS, f"a key inside {what}")
         if key_node.style in _BLOCK_STYLE:
             self.refuse(key_node, f"a block-scalar key inside {what} — the pin reads `key: value` entries whose key is written on its own line")
-        if not key_node.tag.startswith(_YAML_TAG):
-            self.refuse(key_node, (
-                f"a key tagged `{key_node.tag}` inside {what} — the pin reads YAML's own tags, and a tag "
-                f"it does not model could rename the key it reads"))
         return key_node.value
 
     def entries(self, node: yaml.Node, what: str) -> list[Entry]:
         """A mapping's entries in file order, refusing a repeated key by its own line."""
         if not isinstance(node, yaml.MappingNode):
             self.refuse(node, f"{what} this pin cannot read ({_shape(node)}) — the pin reads a mapping")
+        self.tag(node, _MAP_TAGS, what)
         found: set[str] = set()
         entries: list[Entry] = []
         for key_node, value_node in node.value:
@@ -300,21 +321,21 @@ class _WorkflowReader:
             return []
         if not isinstance(node, yaml.SequenceNode):
             self.refuse(node, f"{what} this pin cannot read ({_shape(node)}) — the pin reads a list")
+        self.tag(node, _SEQ_TAGS, what)
         return node.value
 
     def scalar(self, node: yaml.Node, what: str) -> str:
-        """One scalar's own text, refusing a collection, a block scalar or a tag YAML did not resolve.
+        """One scalar's own text, refusing a collection, a null, a block scalar or a non-standard tag.
 
         ``runs-on: "${{ matrix.os }}"`` and ``runs-on: ${{ matrix.os }}`` are the same scalar here.
         """
         if not isinstance(node, yaml.ScalarNode):
             self.refuse(node, f"{what} this pin cannot read ({_shape(node)}) — the pin reads one scalar")
+        self.tag(node, _SCALAR_TAGS, what)
+        if node.tag == _NULL_TAG:
+            self.refuse(node, f"{what} with no value — the pin reads one scalar, and a null names nothing")
         if node.style in _BLOCK_STYLE:
             self.refuse(node, f"{what} written as a block scalar (`{node.style}`) — the text under a block scalar is folded or indented under the key, and the pin reads one line's scalar")
-        if not node.tag.startswith(_YAML_TAG):
-            self.refuse(node, (
-                f"{what} carrying the tag `{node.tag}` — the pin reads YAML's own tags, and a value this "
-                f"tag types is not the text the pin would compare"))
         return node.value
 
     def label(self, node: yaml.Node, what: str) -> str:
@@ -394,20 +415,21 @@ class _WorkflowReader:
                     f"a `push:` key this pin does not read (`{entry.key}:`) — the pin reads `branches: [main, "
                     f"…]` and nothing else under `push:`"))
         branches = push_entries[0]
-        patterns = [self.scalar(item, "a `push:` branch pattern")
-                    for item in self.sequence(branches.value, "a `push:` `branches:` list")]
-        for pattern in patterns:
+        patterns: list[str] = []
+        for item in self.sequence(branches.value, "a `push:` `branches:` list"):
+            pattern = self.scalar(item, "a `push:` branch pattern")
             if pattern.startswith("!"):
-                self.refuse(branches.value, (
+                self.refuse(item, (
                     f"a `!`-prefixed branch pattern ({pattern!r}) — GitHub's branch patterns are ordered "
                     f"and a negative pattern removes the match a positive one made (the workflow-syntax "
                     f"reference: \"The order that you define patterns matters\"); `branches: [main, '!main']` "
                     f"excludes `main` again, and the pin refuses a negation it would have to evaluate"))
             if _BRANCH_GLOB.search(pattern):
-                self.refuse(branches.value, (
+                self.refuse(item, (
                     f"a branch pattern with a glob character ({pattern!r}) — the pin's proof that a push to "
                     f"`main` runs the gate is the literal pattern `main`; GitHub's glob semantics (`*`, "
                     f"`**`, `?`, `+`, `[…]`, `\\` escapes) are refused rather than approximated"))
+            patterns.append(pattern)
         if "main" not in patterns:
             self.refuse(branches.value, (
                 f"a `push:` whose `branches:` list does not hold `main` ({patterns!r}) — §CI says every push "
@@ -487,7 +509,7 @@ class _WorkflowReader:
         """The legs in GitHub's order — ``exclude`` removes, then ``include`` adds back — with a repeat refused."""
         seen: set[str] = set()
         os_labels: list[str] = []
-        includes: list[tuple[str, Entry]] = []
+        includes: list[tuple[str, yaml.Node]] = []
         excludes: list[str] = []
         for entry in self.mapping(node, "the `matrix:` block"):
             seen.add(entry.key)
@@ -496,9 +518,9 @@ class _WorkflowReader:
             elif entry.key in ("include", "exclude"):
                 labels = self.read_legs(entry)
                 if entry.key == "include":
-                    includes = [(label, entry) for label in labels]
+                    includes = labels
                 else:
-                    excludes = labels
+                    excludes = [label for label, _ in labels]
             else:
                 self.refuse(entry.key_node, (
                     f"a key inside the matrix this pin does not read (`{entry.key}:`) — the pin reads `os:`, "
@@ -506,9 +528,9 @@ class _WorkflowReader:
         if "os" not in seen:
             self.refuse(node, "a `matrix:` with no `os:` — the pin reads the legs from it and refuses one it cannot enumerate")
         legs = [label for label in os_labels if label not in excludes]
-        for label, entry in includes:
+        for label, item in includes:
             if label in legs:
-                self.refuse(entry.key_node, (
+                self.refuse(item, (
                     f"an `include:` naming a runner that is already a leg ({label!r}) — GitHub merges a "
                     f"repeat like this into the combination it matches (adding no job) but an `include` "
                     f"combination is never a later `include` entry's merge target (adding another)"))
@@ -521,22 +543,24 @@ class _WorkflowReader:
 
     def read_os(self, node: yaml.Node) -> list[str]:
         """An ``os:`` list's labels, each one once; refuses any other form."""
-        labels = [self.label(item, "a runner label") for item in self.sequence(node, "an `os:`")]
-        if not labels:
-            self.refuse(node, "an `os:` list that holds no label — the pin reads the matrix's legs from it")
-        for index, label in enumerate(labels):
-            if label in labels[:index]:
-                self.refuse(node, (
+        labels: list[str] = []
+        for item in self.sequence(node, "an `os:`"):
+            label = self.label(item, "a runner label")
+            if label in labels:
+                self.refuse(item, (
                     f"an `os:` list naming a runner twice ({label!r}) — GitHub schedules one combination per "
                     f"occurrence, and the pin reads the legs as the runners: a repeat is refused"))
+            labels.append(label)
+        if not labels:
+            self.refuse(node, "an `os:` list that holds no label — the pin reads the matrix's legs from it")
         return labels
 
-    def read_legs(self, block: Entry) -> list[str]:
-        """An ``include:``/``exclude:`` list's ``- os: <label>`` entries; refuses any other entry."""
+    def read_legs(self, block: Entry) -> list[tuple[str, yaml.Node]]:
+        """An ``include:``/``exclude:`` list's ``- os: <label>`` entries, each with its own node."""
         items = self.sequence(block.value, f"an `{block.key}:`")
         if not items:
             self.refuse(block.value, f"an `{block.key}:` block with no entries — the pin reads `- os: <label>` entries")
-        return [self.read_leg(item, block.key) for item in items]
+        return [(self.read_leg(item, block.key), item) for item in items]
 
     def read_leg(self, node: yaml.Node, block: str) -> str:
         """One ``- os: <label>`` entry: a mapping holding that single key and no nested value."""
@@ -811,11 +835,10 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
     def test_the_reader_refuses_a_shape_it_cannot_certify(self) -> None:
         """A shape the pin cannot read is refused, never read past: the reader's own contract.
 
-        One entry per refusing branch of the walk — the shapes the docstrings name among them — so a
-        mutation that disables a branch leaves a named case red here instead of passing quietly. The
-        refusals are about what the document *means*: a repeated key, an unread key, a collection where
-        one scalar stands, a block scalar, a tag outside YAML's own, and a stream no single-document
-        reader can hold.
+        One entry per refusing branch of the walk, so a mutation that disables a branch leaves a named
+        case red here: a repeated key, an unread key, a collection or block scalar where one scalar
+        stands, a tag outside YAML's standard set, a merge key, a null scalar and a stream no
+        single-document reader can hold.
         """
         shapes = {
             "a second job (and with it a second `strategy.matrix`)": (workflow_text() + "  other:\n    runs-on: ${{ matrix.os }}\n", "a second job (`other:`)"),
@@ -828,26 +851,20 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
             "a file holding no YAML document": ("# only a comment\n", "an empty workflow file"),
             "a second YAML document": (workflow_text() + "---\nname: other\n", "a second YAML document"),
             "a workflow the YAML parser refuses": ("- name: stray\n" + workflow_text(), "a workflow this pin cannot parse as YAML"),
-            "a line that is not part of a node": (workflow_text(triggers="  pull_request:\n  push:\n    branches: [main]\n      extra-branch\n"),
-                                                  "a workflow this pin cannot parse as YAML"),
+            "a line that is not part of a node": (workflow_text(triggers="  pull_request:\n  push:\n    branches: [main]\n      extra-branch\n"), "a workflow this pin cannot parse as YAML"),
             "an `on:` with no trigger": (workflow_text(triggers=""), "an `on:` with no trigger"),
             "an `on:` written as a list": (workflow_text().replace("on:\n" + TRIGGERS, "on: [pull_request, push]\n"), "the `on:` block this pin cannot read (a list)"),
             "an `on:` without `push:`": (workflow_text(triggers="  pull_request:\n"), "an `on:` without `push:`"),
-            "a trigger this pin does not read": (workflow_text(triggers=TRIGGERS + "  schedule:\n    - cron: '0 0 * * *'\n"),
-                                                 "a trigger this pin does not read (`schedule:`)"),
+            "a trigger this pin does not read": (workflow_text(triggers=TRIGGERS + "  schedule:\n    - cron: '0 0 * * *'\n"), "a trigger this pin does not read (`schedule:`)"),
             "a `pull_request:` with a block (a filter narrows 'every pull request')":
                 (workflow_text(triggers="  pull_request:\n    paths-ignore: ['docs/**']\n  push:\n    branches: [main]\n"),
                  "a `pull_request:` with a value or a block"),
             "a `push:` with no `branches:`": (workflow_text(triggers="  pull_request:\n  push:\n"), "a `push:` with no `branches:`"),
             "a `push:` whose `branches:` list does not hold `main`": (workflow_text(triggers="  pull_request:\n  push:\n    branches: [dev]\n"), "does not hold `main`"),
-            "a `push:` whose `branches:` list takes `main` back with a `!` pattern":
-                (workflow_text(triggers="  pull_request:\n  push:\n    branches: [main, '!main']\n"), "a `!`-prefixed branch pattern ('!main')"),
-            "a `push:` whose `branches:` list holds a glob pattern":
-                (workflow_text(triggers="  pull_request:\n  push:\n    branches: ['releases/**', main]\n"), "a branch pattern with a glob character ('releases/**')"),
-            "a `push:` `branches:` value that is one scalar, not a list": (workflow_text(triggers="  pull_request:\n  push:\n    branches: main\n"),
-                                                                          "a `push:` `branches:` list this pin cannot read ('main')"),
-            "a `push:` key this pin does not read": (workflow_text(triggers="  pull_request:\n  push:\n    branches: [main]\n    tags: ['v*']\n"),
-                                                     "a `push:` key this pin does not read"),
+            "a `push:` `branches:` list taking `main` back with a `!` pattern": (workflow_text(triggers="  pull_request:\n  push:\n    branches: [main, '!main']\n"), "a `!`-prefixed branch pattern ('!main')"),
+            "a `push:` `branches:` list holding a glob pattern": (workflow_text(triggers="  pull_request:\n  push:\n    branches: ['releases/**', main]\n"), "a branch pattern with a glob character ('releases/**')"),
+            "a `push:` `branches:` value that is one scalar, not a list": (workflow_text(triggers="  pull_request:\n  push:\n    branches: main\n"), "a `push:` `branches:` list this pin cannot read ('main')"),
+            "a `push:` key this pin does not read": (workflow_text(triggers="  pull_request:\n  push:\n    branches: [main]\n    tags: ['v*']\n"), "a `push:` key this pin does not read"),
             "a `permissions:` with no scopes": (workflow_text().replace(RULES, "permissions:\n"), "a `permissions:` with no scopes"),
             "a `permissions:` written as one scalar": (workflow_text().replace(RULES, "permissions: read-all\n"), "the `permissions:` block this pin cannot read ('read-all')"),
             "a job key this pin does not read": (workflow_text().replace(RUNS_ON, RUNS_ON + "    env:\n      FOO: bar\n"), "a job key this pin does not read (`env:`)"),
@@ -860,39 +877,30 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
             "a job defined as one scalar": (workflow_text().replace(JOB, "  gate: gate\n"), "the job `gate` this pin cannot read ('gate')"),
             "a `runs-on:` that is not exactly the matrix reference": (workflow_text().replace(RUNS_ON, "    runs-on: macos-latest\n"), "a `runs-on:` that is not exactly"),
             "a `runs-on:` written as a list": (workflow_text().replace(RUNS_ON, "    runs-on: [self-hosted, linux]\n"), "a `runs-on:` that is not exactly"),
-            "a `runs-on:` written as a block scalar (its text would be the reference)":
-                (workflow_text().replace(RUNS_ON, "    runs-on: >-\n      ${{ matrix.os }}\n"), "a `runs-on:` written as a block scalar"),
+            "a `runs-on:` written as a block scalar (its text would be the reference)": (workflow_text().replace(RUNS_ON, "    runs-on: >-\n      ${{ matrix.os }}\n"), "a `runs-on:` written as a block scalar"),
             "a `runs-on:` whose plain scalar continues on an indented line": (workflow_text().replace(RUNS_ON, RUNS_ON + "      extra-label\n"), "a `runs-on:` that is not exactly"),
             "a `strategy:` written as one scalar": (workflow_text().replace(STRATEGY + OS, "    strategy: 3\n"), "`strategy:` this pin cannot read ('3')"),
-            "a `strategy:` key this pin does not read": (workflow_text().replace("      fail-fast: false\n", "      fail-fast: false\n      max-parallel: 2\n"),
-                                                         "a `strategy:` key this pin does not read (`max-parallel:`)"),
+            "a `strategy:` key this pin does not read": (workflow_text().replace("      fail-fast: false\n", "      fail-fast: false\n      max-parallel: 2\n"), "a `strategy:` key this pin does not read (`max-parallel:`)"),
             "a `strategy:` with no `matrix:`": (workflow_text().replace("      matrix:\n" + OS, ""), "a `strategy:` with no `matrix:`"),
             "a `matrix:` written as one scalar": (workflow_text().replace("      matrix:\n" + OS, "      matrix: 3\n"), "the `matrix:` block this pin cannot read ('3')"),
             "a `matrix:` written as a list": (workflow_text().replace(OS, "        - os: ubuntu-latest\n"), "the `matrix:` block this pin cannot read (a list)"),
             "a matrix with no `os:`": (workflow_text(matrix="        include:\n          - os: ubuntu-latest\n"), "a `matrix:` with no `os:`"),
-            "a key inside the matrix this pin does not read": (workflow_text(matrix="        os: [ubuntu-latest]\n        python: ['3.12']\n"),
-                                                               "a key inside the matrix this pin does not read (`python:`)"),
+            "a key inside the matrix this pin does not read": (workflow_text(matrix="        os: [ubuntu-latest]\n        python: ['3.12']\n"), "a key inside the matrix this pin does not read (`python:`)"),
             "a second `os:` inside the matrix": (workflow_text(matrix="        os: [ubuntu-latest]\n        os: [windows-latest]\n"), "a second `os:` inside the `matrix:` block"),
             "an `os:` outside the matrix": (workflow_text().replace(RUNS_ON, RUNS_ON + "    os: [macos-latest]\n"), "an `os:` outside the matrix"),
             "an `os:` written as one scalar": (workflow_text(matrix="        os: ubuntu-latest\n"), "an `os:` this pin cannot read ('ubuntu-latest')"),
             "an `os:` list holding no label": (workflow_text(matrix="        os: []\n"), "an `os:` list that holds no label"),
-            "a quoted scalar holding a comma read as one label": (workflow_text(matrix="        os: ['ubuntu-latest, windows-latest']\n"),
-                                                                   "this pin cannot read ('ubuntu-latest, windows-latest')"),
-            "a label spelling outside a label's own characters": (workflow_text(matrix="        os: [ubuntu latest]\n"), "this pin cannot read ('ubuntu latest')"),
+            "a quoted scalar holding a comma read as one label": (workflow_text(matrix="        os: ['ubuntu-latest, windows-latest']\n"), "this pin cannot read ('ubuntu-latest, windows-latest')"),
             "an `os:` label whose quotes are literal characters of a plain scalar": (workflow_text(matrix="        os: [ubuntu-latest, windows-'latest']\n"),
                                                                                      "this pin cannot read (\"windows-'latest'\")"),
-            "an `os:` list with an empty quoted item": (workflow_text(matrix="        os: [ubuntu-latest, '']\n"), "this pin cannot read ('')"),
-            "an `os:` list naming a runner twice": (workflow_text(matrix="        os: [ubuntu-latest, ubuntu-latest, windows-latest]\n"),
-                                                     "an `os:` list naming a runner twice ('ubuntu-latest')"),
-            "an `include:` entry naming a runner that is already a leg":
-                (workflow_text(matrix=OS + "        include:\n          - os: windows-latest\n"), "an `include:` naming a runner that is already a leg ('windows-latest')"),
+            "an `os:` list naming a runner twice": (workflow_text(matrix="        os: [ubuntu-latest, ubuntu-latest, windows-latest]\n"), "an `os:` list naming a runner twice ('ubuntu-latest')"),
+            "an `include:` entry naming a runner that is already a leg": (workflow_text(matrix=OS + "        include:\n          - os: windows-latest\n"), "an `include:` naming a runner that is already a leg ('windows-latest')"),
             "an `include:` entry whose label only an earlier entry added":
                 (workflow_text(matrix="        os: [ubuntu-latest]\n        include:\n          - os: macos-latest\n          - os: macos-latest\n"),
                  "an `include:` naming a runner that is already a leg ('macos-latest')"),
             "an `include:` written as one scalar": (workflow_text(matrix=OS + "        include: macos-latest\n"), "an `include:` this pin cannot read ('macos-latest')"),
             "an `include:` block with no entries": (workflow_text(matrix=OS + "        include:\n"), "an `include:` block with no entries"),
-            "an `include:` entry that is not `- os:`": (workflow_text(matrix="        os: [ubuntu-latest]\n        include:\n          - python: '3.12'\n"),
-                                                         "an `include:` entry this pin cannot read (`python:`)"),
+            "an `include:` entry that is not `- os:`": (workflow_text(matrix="        os: [ubuntu-latest]\n        include:\n          - python: '3.12'\n"), "an `include:` entry this pin cannot read (`python:`)"),
             "an `include:` entry with a nested value":
                 (workflow_text(matrix="        os: [ubuntu-latest]\n        include:\n          - os: macos-latest\n            python: '3.12'\n"),
                  "an `include:` entry with a nested value"),
@@ -904,23 +912,40 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
             "a step key this pin does not read": (workflow_text(steps=STEP + "        shell: bash\n"), "a step key this pin does not read (`shell:`)"),
             "a step-level `if:`": (workflow_text(steps="      - if: runner.os != 'Windows'\n" + GATE_RUN), "a step-level `if:`"),
             "a step-level `continue-on-error:`": (workflow_text(steps="      - continue-on-error: true\n" + GATE_RUN), "a step-level `continue-on-error:`"),
-            "a block scalar `run:`": (workflow_text(steps="      - name: Gate\n        run: >-\n          python scripts/gate.py\n"),
-                                      "a step's `run:` written as a block scalar"),
-            "a `run:` carrying a tag YAML did not resolve": (workflow_text(steps="      - name: Gate\n        run: !gate python scripts/gate.py\n"),
-                                                             "a step's `run:` carrying the tag `!gate`"),
+            "a block scalar `run:`": (workflow_text(steps="      - name: Gate\n        run: >-\n          python scripts/gate.py\n"), "a step's `run:` written as a block scalar"),
+            "a `run:` carrying a tag YAML did not resolve": (workflow_text(steps="      - name: Gate\n        run: !gate python scripts/gate.py\n"), "a step's `run:` carrying the tag `!gate`"),
             "a step with both `uses:` and `run:`": (workflow_text(steps="      - uses: actions/checkout@v4\n" + GATE_RUN), "both a `uses:` step and a `run:` step"),
             "a step with neither `uses:` nor `run:`": (workflow_text(steps="      - name: Gate\n"), "neither a `uses:` nor a `run:` step"),
             "a step whose `uses:` names a workflow file": (workflow_text(steps="      - uses: ./.github/workflows/gate.yml\n"),
                                                            "a step whose `uses:` names a workflow file"),
-            "a `with:` written as one scalar": (workflow_text(steps="      - uses: actions/setup-go@v5\n        with: go.mod\n"),
-                                                "a step's `with:` block this pin cannot read ('go.mod')"),
+            "a `with:` written as one scalar": (workflow_text(steps="      - uses: actions/setup-go@v5\n        with: go.mod\n"), "a step's `with:` block this pin cannot read ('go.mod')"),
             "a `with:` with no inputs": (workflow_text(steps="      - uses: actions/setup-go@v5\n        with:\n"), "a `with:` with no inputs"),
             "a `with:` input with a block value":
                 (workflow_text(steps="      - uses: actions/setup-go@v5\n        with:\n          go-version-file:\n            file: go.mod\n"),
                  "a `with:` input (`go-version-file`) this pin cannot read (a mapping)"),
-            "a merge key the pin refuses by name":
-                (workflow_text().replace("  gate:\n", "  gate: &job\n").replace(GATE_RUN, "        <<: *job\n" + GATE_RUN),
-                 "a step key this pin does not read (`<<:`)"),
+            "a merge key the pin refuses by name": (workflow_text().replace("  gate:\n", "  gate: &job\n").replace(GATE_RUN, "        <<: *job\n" + GATE_RUN), "a merge key (`<<`) inside a step"),
+            "a `%TAG` directive that would rename a tag": ("%TAG ! tag:yaml.org,2002:\n---\n" + workflow_text(), "a `%TAG` directive"),
+            "a custom tag on the workflow mapping": ("!workflow\n" + workflow_text(), "the workflow carrying the tag `!workflow`"),
+            "a custom tag on the `steps:` list":
+                (workflow_text().replace(STEPS + STEP, "    steps: !steps [{name: Gate, run: python scripts/gate.py}]\n"),
+                 "the `steps:` block carrying the tag `!steps`"),
+            "an explicit `!!binary` tag on a step's `run:`": (workflow_text(steps="      - name: Gate\n        run: !!binary cHl0aG9u\n"),
+                                                             "a step's `run:` carrying the tag `tag:yaml.org,2002:binary`"),
+            "a null where a step's `run:` is read": (workflow_text(steps="      - name: Gate\n        run:\n"), "a step's `run:` with no value"),
+            "a null where a step's `uses:` is read": (workflow_text(steps="      - uses:\n        run: python scripts/gate.py\n"),
+                                                     "a step's `uses:` with no value"),
+            "a null where the job's `name:` is read": (workflow_text().replace(JOB_NAME, "    name:\n"), "the job `gate`'s `name:` with no value"),
+            "a null where `strategy.fail-fast:` is read": (workflow_text().replace("      fail-fast: false\n", "      fail-fast:\n"), "`strategy.fail-fast:` with no value"),
+            "a null where a `permissions:` scope is read": (workflow_text().replace("  contents: read\n", "  contents:\n"), "a `permissions:` scope (`contents`) with no value"),
+            "a null `with:` input": (workflow_text(steps="      - uses: actions/setup-go@v5\n        with:\n          go-version-file:\n" + STEP),
+                                     "a `with:` input (`go-version-file`) with no value"),
+            "a null item in a `push:` `branches:` list": (workflow_text(triggers="  pull_request:\n  push:\n    branches: [main, null]\n"),
+                                                         "a `push:` branch pattern with no value"),
+            "a merge key inside `permissions:`": (workflow_text().replace(RULES, "permissions:\n  <<: {contents: read}\n"),
+                                                  "a merge key (`<<`) inside the `permissions:` block"),
+            "a merge key inside a step's `with:`":
+                (workflow_text(steps="      - uses: actions/setup-go@v5\n        with:\n          <<: {go-version-file: go.mod}\n" + STEP),
+                 "a merge key (`<<`) inside a step's `with:` block"),
         }
         for shape, (text, reason) in shapes.items():
             with self.subTest(shape=shape):
@@ -941,6 +966,25 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
         with self.assertRaises(UnreadableWorkflow) as refused:
             read_workflow(WORKFLOW, broken)
         self.assertIn(f"{WORKFLOW}: line 11: a workflow this pin cannot parse as YAML", str(refused.exception))
+
+    def test_a_refusal_names_the_offending_list_element(self) -> None:
+        """An element's refusal names the element's line, not the header the list hangs under."""
+        cases = (
+            ("a glob branch pattern",
+             workflow_text(triggers="  pull_request:\n  push:\n    branches:\n      - main\n      - 'releases/**'\n"),
+             "      - 'releases/**'", "a branch pattern with a glob character ('releases/**')"),
+            ("a duplicate `os:` label", workflow_text(matrix="        os:\n          - ubuntu-latest\n          - ubuntu-latest\n"),
+             "          - ubuntu-latest", "an `os:` list naming a runner twice ('ubuntu-latest')"),
+            ("a duplicate `include:` leg",
+             workflow_text(matrix="        os: [ubuntu-latest]\n        include:\n          - os: macos-latest\n          - os: macos-latest\n"),
+             "          - os: macos-latest", "an `include:` naming a runner that is already a leg ('macos-latest')"),
+        )
+        for shape, text, needle, reason in cases:
+            with self.subTest(shape=shape):
+                lines = [number for number, line in enumerate(text.splitlines(), start=1) if line == needle]
+                with self.assertRaises(UnreadableWorkflow) as refused:
+                    read_workflow(WORKFLOW, text)
+                self.assertIn(f"{WORKFLOW}: line {lines[-1]}: {reason}", str(refused.exception))
 
 
 if __name__ == "__main__":

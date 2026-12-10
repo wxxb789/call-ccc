@@ -135,6 +135,7 @@ def third_party_imports(path: Path, tests: Path = TESTS) -> set[str]:
     ``upstream_manifest`` that way), and the suite's declared test-only parsers are allowed under
     ``tests`` alone.
     """
+    path, tests = path.resolve(), tests.resolve()
     allowed = {module.stem for module in path.parent.glob("*.py")}
     if tests in path.parents:
         allowed |= TEST_ONLY_MODULES
