@@ -1,7 +1,7 @@
 # 0012 — Minimize unnecessary sensitive details in transferable context
 
-**Status:** Ready  
-**Prerequisite:** [0009d — Codex lowering and native acceptance](archive/0009d-codex-lowering.md) and the four selection-seam route increments ([0018 Pi](archive/0018-pi-selection-seam.md), [0019 OMP](archive/0019-omp-selection-seam.md), [0020 OpenCode](archive/0020-opencode-selection-seam.md), [0021 Codex source](archive/0021-codex-source-selection-seam.md)) — all accepted on `main`. Independent of [0010](archive/0010-selective-compaction.md) and [0011](archive/0011-context-summaries.md).
+**Status:** Accepted: archived 2026-12-10 in its squash-merge PR onto `main` (implementation branch `wxxb789/call-ccc-0012`).  
+**Prerequisite:** [0009d — Codex lowering and native acceptance](0009d-codex-lowering.md) and the four selection-seam route increments ([0018 Pi](0018-pi-selection-seam.md), [0019 OMP](0019-omp-selection-seam.md), [0020 OpenCode](0020-opencode-selection-seam.md), [0021 Codex source](0021-codex-source-selection-seam.md)) — all accepted on `main`. Independent of [0010](0010-selective-compaction.md) and [0011](0011-context-summaries.md).
 
 ## Intended advance
 
@@ -23,7 +23,7 @@ Redaction is **pure, offline, deterministic, and strictly opt-in** (zero externa
    - When redaction matches zero spans on a standalone `--redact` run (with no `--select`, `--compact`, or `--summary`), the conversion takes the ordinary identity path (matching Goal 0010's zero-span fallback) so output stays byte-identical to an unflagged conversion while still emitting the empty `conversion.redaction` audit and `record_dispositions`.
 5. **Minimal, context-preserving, structurally valid markers:** Every matched span is replaced in place with a deterministic minimal marker `[ccc:redacted category=<category> sha256=<8-hex>]` (never dropping surrounding prose, never turning a non-empty dialogue or tool result into empty/whitespace-only text, never splitting a UTF-8 rune, and never breaking JSON syntax when redacting inside JSON-encoded tool inputs or tool results).
 6. **Fresh identity & strict source immutability:** Redaction acts solely on the transient `Conversation` / `closedSelection` document in memory. Source files, OpenCode/AgentsView databases, and existing target sessions are never modified.
-7. **Material bounds (Core Design §6):** Redaction does not promise to bypass downstream provider safety/moderation filters, does not falsify tool outcomes or status words (`completed`/`error`/unrecorded), and does not silently strip or rewrite `Message.Thinking` (which belongs to [0013](0013-persisted-reasoning-traces.md); persisted reasoning traces stay untouched by Goal 0012 and any unredacted reasoning carried by a target writer is explicitly disclosed in `conversion.redaction.detail` when present).
+7. **Material bounds (Core Design §6):** Redaction does not promise to bypass downstream provider safety/moderation filters, does not falsify tool outcomes or status words (`completed`/`error`/unrecorded), and does not silently strip or rewrite `Message.Thinking` (which belongs to [0013](../0013-persisted-reasoning-traces.md); persisted reasoning traces stay untouched by Goal 0012 and any unredacted reasoning carried by a target writer is explicitly disclosed in `conversion.redaction.detail` when present).
 
 ## Built-in Redaction Categories & Rules
 
@@ -145,8 +145,8 @@ Sentinel errors (mirroring `selection_gate.go`, `compaction.go`, and `summary.go
 
 ## Non-Goals (Explicit Exclusions)
 
-- **No editing, redaction, or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](0013-persisted-reasoning-traces.md), which remains untouched.
-- **No GitHub Copilot CLI work** — [0015](0015-github-copilot-cli-continuation.md) remains deferred and untouched.
+- **No editing, redaction, or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](../0013-persisted-reasoning-traces.md), which remains untouched.
+- **No GitHub Copilot CLI work** — [0015](../0015-github-copilot-cli-continuation.md) remains deferred and untouched.
 - **No LLM / external model calls, network calls, or ML/NER classifiers** — redaction is pure, deterministic, offline Go standard-library RE2 + JSON structural rewriting.
 - **No promise to bypass downstream provider safety/moderation controls** — Core Design §6.
 - **No edits to carried `agentsview/` files** — upstream parity (`scripts/upstream-parity.py`) remains strictly unmodified.

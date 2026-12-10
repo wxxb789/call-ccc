@@ -1,6 +1,6 @@
 # Plan — 0012 Minimal Content Redaction
 
-**Goal:** `docs/goals/0012-minimal-content-redaction.md` (refined to `Ready` at `328f267`).
+**Goal:** `docs/goals/archive/0012-minimal-content-redaction.md` (refined to `Ready` at `328f267`).
 
 ## Outcome
 

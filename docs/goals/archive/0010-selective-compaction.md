@@ -128,7 +128,7 @@ Given identical source bytes, `ContinueOptions` (same policy, regions, threshold
 ## Non-Goals (Explicit Exclusions)
 
 - **No LLM / model-backed summarization** — belongs to [0011](0011-context-summaries.md).
-- **No sensitive-data / secret / PII redaction** — belongs to [0012](../0012-minimal-content-redaction.md).
+- **No sensitive-data / secret / PII redaction** — belongs to [0012](0012-minimal-content-redaction.md).
 - **No editing or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](../0013-persisted-reasoning-traces.md); reasoning traces keep their existing route handling.
 - **No GitHub Copilot CLI work** — [0015](../0015-github-copilot-cli-continuation.md) remains deferred and untouched.
 - **No edits to carried `agentsview/` files** — upstream parity (`scripts/upstream-parity.py`) remains strictly unmodified.

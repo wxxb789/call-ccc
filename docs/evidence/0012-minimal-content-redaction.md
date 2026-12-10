@@ -1,6 +1,6 @@
 # Evidence — 0012 Minimal Content Redaction
 
-**Goal:** [`docs/goals/0012-minimal-content-redaction.md`](../goals/0012-minimal-content-redaction.md)  
+**Goal:** [`docs/goals/archive/0012-minimal-content-redaction.md`](../goals/archive/0012-minimal-content-redaction.md)  
 **Plan:** [`docs/plans/0012-minimal-content-redaction.md`](../plans/0012-minimal-content-redaction.md)  
 **Citations:** [`0012-citations.tsv`](0012-citations.tsv)
 
