@@ -94,7 +94,8 @@ func runRedaction(
 	var positions []int
 	var withheld []Message
 	inactiveBranch, unresolvedParents := 0, 0
-	if selection != nil {
+	explicitSelect := selectWasExplicit(opts) && selection != nil
+	if explicitSelect {
 		source = selection
 		binding = selection.binding
 		if positions, err = carriedPositions(binding, selection); err != nil {
@@ -108,26 +109,19 @@ func runRedaction(
 		if routeErr != nil {
 			return nil, routeErr
 		}
-		binding = keepAll(read)
-		positions = allPositions(binding)
-		if positions, inactiveBranch, err = summaryLinePositions(binding, positions); err != nil {
-			return nil, err
-		}
-		if route.Name == TargetCodex || route.Name == TargetOpenCode {
-			var linearInactive int
-			positions, linearInactive, unresolvedParents = summaryLinearInactivePositions(
-				read, binding, positions)
-			inactiveBranch += linearInactive
-		}
-		positions, withheld, err = summaryDeliverablePositions(
-			binding, binding.recordHandles(), positions,
+		implicit, streamErr := implicitStreamOf(read, route, summaryDelivery{
+			targeted: true,
 			// A reasoning request owns the reasoning-only rows from here: drop omits them with an audit
-			// and note turns them into dialogue, so withholding them here would hide them from it.
-			summaryDelivery{targeted: true,
-				withholdsReasoningOnly: route.WithholdsReasoningOnly && reasoning == nil})
-		if err != nil {
-			return nil, err
+			// and note turns them into dialogue, so withholding one here would hide it from it.
+			withholdsReasoningOnly: route.WithholdsReasoningOnly && reasoning == nil,
+			reasoningOwnsTraces:    reasoning != nil,
+		})
+		if streamErr != nil {
+			return nil, streamErr
 		}
+		binding, positions = implicit.binding, implicit.positions
+		withheld = implicit.withheld
+		inactiveBranch, unresolvedParents = implicit.inactiveBranch, implicit.unresolvedParents
 	}
 	plan := newRedactionPlan(read, binding, positions, settings, matcher, reasoning)
 	outcome, err := plan.apply()
@@ -135,7 +129,7 @@ func runRedaction(
 		return nil, err
 	}
 	run := &redactionRun{
-		outcome: outcome, settings: settings, implicit: selection == nil,
+		outcome: outcome, settings: settings, implicit: !explicitSelect,
 		reasoningActive: reasoning != nil,
 	}
 	if len(outcome.spans) == 0 {

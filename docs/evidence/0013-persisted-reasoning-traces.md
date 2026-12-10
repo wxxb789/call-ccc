@@ -262,14 +262,14 @@ red), and the argument cases refuse `--reasoning-max-bytes` without `note`, with
 
 ```text
 $ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	141.367s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	77.300s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	112.859s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	66.794s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.141s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	3.148s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.755s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.883s
 ```
 
 ```text
@@ -279,24 +279,109 @@ $ env -u GOROOT python scripts/gate.py
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability <host cache is not a clean checkout of the pin; not a required step>
-  PASS     selftest    Ran 659 tests in 62.720s (rc=0)
+  PASS     selftest    Ran 662 tests in 80.059s (rc=0)
   PASS     parity      <carry matches its pin; 5940 files seen by git>
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   … | docs/evidence/0013-citations.tsv: 32 row(s) verified | …
+  PASS     citations   … | docs/evidence/0013-citations.tsv: 42 row(s) verified | …
   PASS     secrets     no leaks found in 368 file(s) this repository owns
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
 
 All four required steps (`parity`, `oraclelock`, `citations`, `selftest`) passed; `portability` is the
 one optional step and it reported the host's cached upstream checkout is not the pin, so it could not
-run. `git ls-files --eol` reports zero `i/crlf` files. The touched Go files carry only 1–2 line why-notes for
-hazards, external formats and contracts; no declaration-restating doc comment or phase comment was
+run. `git ls-files --eol` reports zero `i/crlf` files. The touched Go files carry only 1-2 line why-notes
+for hazards, external formats and contracts; no declaration-restating doc comment or phase comment was
 added. Goal 0015 and the carried `agentsview/` tree are untouched; `scripts/oracle-lock.txt` and its
 frozen baseline are unmodified.
 
-## 8. Decisions recorded
+## 8. Review fix round R1
 
-`docs/decisions/OPEN-QUESTIONS.md` Q-0013-01–04 record the region/eligibility precedence, the
-redaction superset scan, omission of a non-assistant reasoning-only row a drop empties, and redaction
-leaving reasoning-only delivery to an active reasoning request. Each is reversible without changing the
-wire contract.
+Independent SOTA review R1 (`ghc/gemini-4-neon:high`) at `68cd158` named eight actionable findings.
+Each fix below carries the test that now pins it; the red arm is the same test run against `68cd158` in a
+detached worktree, which failed on every one of them but the composition guard.
+
+```text
+$ git worktree add --detach <scratch>/0013-red 68cd158
+$ env -u GOROOT go test -count=1 -tags fts5 -run '<the nine cases below>' ./internal/ccc/
+    continue_reasoning_test.go:625: ordinal 6 was audited: map[1:noted 2:noted 4:noted 5:skipped_non_assistant 6:noted]
+    continue_reasoning_test.go:637: ordinal 6 was noted and its envelope present = false
+    continue_reasoning_test.go:645: 3 note(s) written against reasoning_traces_demoted_to_note = 4
+    continue_reasoning_test.go:674: ordinal 5's surviving trace was not scanned
+    continue_reasoning_test.go:681: redacted_reasoning = 3, want the four surviving traces
+    continue_reasoning_test.go:702: reasoning_traces_dropped = 5, want four
+    reasoning_test.go:583: ordinal 6 was audited, want a record the unflagged walk never delivers
+    reasoning_test.go:586: ordinal 6's trace was rewritten: ""
+    reasoning_test.go:632: the emptied record's dialogue = 0, want unestablished
+    reasoning_test.go:673: the rendering-only record's dialogue = ""
+    reasoning_test.go:702: the audit row = {… OutputBytes:115 …}, want the 103-byte envelope alone
+    reasoning_test.go:725: the sanitized trace is not valid UTF-8: "short \xff trace"
+    reasoning_test.go:753: a run whose caller named no --select answered an explicit selection
+--- FAIL: TestReasoningWithholdsSidechainAndOffLineRowsBeforeTheTransform
+--- FAIL: TestReasoningKeepsTheUnflaggedLossesForWithheldAndOffLineRows
+--- FAIL: TestReasoningDropKeepsUnestablishedDialogueAndItsLoss
+--- FAIL: TestReasoningNoteEstablishesRenderingAndWhitespaceDialogue
+--- FAIL: TestReasoningAuditMeasuresTheNoteEnvelopeAlone
+--- FAIL: TestReasoningExcerptSanitizesShortTracesAndBoundsAShortBudget
+--- FAIL: TestReasoningRedactsEveryTraceTheTargetsHoldNoNativeSlotFor
+--- FAIL: TestReasoningTreatsAMintedSelectionAsNoSelection
+--- FAIL: TestReasoningRecomputesUnpairedOverTheRecordsItDelivers
+```
+
+1. **P1-1 — withholding order and the implicit handoff.** `continue.go` and the four stream stages now
+   answer one `selectWasExplicit` (`selection.go`) instead of `selection == nil`, so a closure an earlier
+   stage minted is never read as a specification. `implicitStreamOf` composes the unflagged delivered set
+   once (line membership, a linear target's off-line records, the delivery withholding) and `runRedaction`
+   and `runReasoning` both call it *before* any trace is read: a sidechain turn or an off-line record is
+   neither rewritten nor audited, and the note count matches the notes written.
+   `summaryDelivery.reasoningOwnsTraces` hands every reasoning-only row to an active reasoning request.
+   Pinned by `TestReasoningWithholdsSidechainAndOffLineRowsBeforeTheTransform` and
+   `TestReasoningKeepsTheUnflaggedLossesForWithheldAndOffLineRows`.
+2. **P1-2 — `reasoningCleared` and `note()` on unresolved dialogue.** A cleared rendering no longer turns
+   into an established empty dialogue or into published words: `Message.ContentRendersClearedThinking`
+   keeps `dialogueOf` answering `dialogueUnestablished`, so `unresolved_dialogue` stays counted and
+   `Content` is neither rewritten nor deleted. `note()` establishes the envelope as the record's whole
+   dialogue for a record whose Content was the reader's own rendering, and never appends a separator
+   before whitespace that is not dialogue. Pinned by
+   `TestReasoningDropKeepsUnestablishedDialogueAndItsLoss` and
+   `TestReasoningNoteEstablishesRenderingAndWhitespaceDialogue`.
+3. **P2-1 — `dropsTrace` aligned with the transform.** One predicate (`reasoningSettings.traceAction`)
+   answers the per-record decision for both `runReasoning`'s transform and the redaction pass's scan, so
+   the traces scanned are exactly the traces that survive, including non-assistant and compaction-boundary
+   records. Pinned by `TestReasoningRedactsEveryTraceTheTargetsHoldNoNativeSlotFor` (four surviving traces
+   scanned under `note`, none under `drop`) with the region-scoped arm in
+   `TestReasoningDropScansTheTracesItsRegionsLeaveInPlace`.
+4. **P2-2 — composition and `reasoning.implicit`.** `reasoningRun.implicit` is `!explicitSelect`;
+   `summaryDispositionRows` composes over the rows the earlier stages reconciled instead of rebuilding
+   from the writer's, so a column an earlier stage wrote survives (a record no writer row reaches keeps
+   the compaction column the compaction stage measured). Pinned by
+   `TestReasoningComposedWithRedactionAndSummaryKeepsEveryDispositionColumn` (implicit and explicit arms)
+   and `TestReasoningTreatsAMintedSelectionAsNoSelection`.
+5. **P2-3 — rebinding keeps the closure's omissions.** `unpaired` is the delivered set's own count
+   (recomputed by `closeDeliveredStream`) rather than the source closure's; `withheld`,
+   `inactiveBranch` and `unresolvedParents` stay the closure's. Pinned by
+   `TestReasoningRecomputesUnpairedOverTheRecordsItDelivers`.
+6. **P2-4 — the note audit's own bytes.** `newReasoningAudit` measures the text the action produced (the
+   note envelope, an excerpt, or the trace it kept), never the record's dialogue with the envelope in
+   front of it. Pinned by `TestReasoningAuditMeasuresTheNoteEnvelopeAlone`.
+7. **P2-5 — short budgets and short invalid traces.** `reasoningExcerptBody` spends a budget smaller than
+   the head/tail separator on the head alone, and `excerpt` writes the sanitized trace back whenever the
+   source held invalid UTF-8, even when the budget bound nothing. Pinned by
+   `TestReasoningExcerptSanitizesShortTracesAndBoundsAShortBudget`.
+8. **P2-6 — the native check's excerpt loss.** `reasoning_checks` now requires
+   `reasoning_traces_excerpted` with a `narrowed` disposition and exactly the count of excerpted plus
+   truncated-note traces, and stays red for a bounded trace that reports none and for a count with no
+   bounded trace behind it. Pinned by `test_a_truncated_note_reports_its_excerpt_loss`,
+   `test_a_truncated_note_without_its_excerpt_loss_is_red` and
+   `test_an_excerpt_loss_without_a_bounded_trace_is_red` in
+   `scripts/tests/test_codex_selected_native_check.py`.
+
+Decisions taken in this round are `docs/decisions/OPEN-QUESTIONS.md` Q-0013-05 (keeping a cleared
+rendering unestablished) and Q-0013-06 (one unflagged delivered set for every stage).
+
+## 9. Decisions recorded
+
+`docs/decisions/OPEN-QUESTIONS.md` Q-0013-01–06 record the region/eligibility precedence, the
+redaction superset scan, omission of a non-assistant reasoning-only row a drop empties, redaction leaving
+reasoning-only delivery to an active reasoning request, keeping a cleared rendering unestablished, and
+the one unflagged delivered set every stage composes. Each is reversible without changing the wire
+contract.

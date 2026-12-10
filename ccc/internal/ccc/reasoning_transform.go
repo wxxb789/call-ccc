@@ -3,8 +3,6 @@ package ccc
 import (
 	"fmt"
 	"strings"
-
-	"go.kenn.io/agentsview/internal/parser"
 )
 
 type reasoningRun struct {
@@ -84,32 +82,35 @@ func runReasoning(
 	var positions []int
 	var withheld []Message
 	inactiveBranch, unresolvedParents := 0, 0
-	if selection != nil {
+	explicitSelect := selectWasExplicit(opts) && selection != nil
+	if explicitSelect {
 		binding = selection.binding
 		if positions, err = carriedPositions(binding, selection); err != nil {
 			return nil, err
 		}
 	} else {
-		// The unflagged conversion's own filters bound an implicit request: carrying the raw read into a
-		// closed selection would ask a writer to revive what it deliberately omits.
-		binding = keepAll(read)
-		positions = allPositions(binding)
-		if positions, inactiveBranch, err = summaryLinePositions(binding, positions); err != nil {
-			return nil, err
+		// The unflagged conversion's own filters bound an implicit request before any trace is read: a
+		// record it withholds (a sidechain turn) or leaves off a linear target's line is not this
+		// transform's to rewrite or audit, and the losses the writer reports for it stay the unflagged
+		// walk's own. A closed selection minted over the raw read would instead revive what the writer
+		// deliberately omits.
+		implicit, streamErr := implicitStreamOf(read, route, summaryDelivery{
+			targeted:            true,
+			reasoningOwnsTraces: true,
+		})
+		if streamErr != nil {
+			return nil, streamErr
 		}
-		if route.Name == TargetCodex || route.Name == TargetOpenCode {
-			var linearInactive int
-			positions, linearInactive, unresolvedParents = summaryLinearInactivePositions(
-				read, binding, positions)
-			inactiveBranch += linearInactive
-		}
+		binding, positions = implicit.binding, implicit.positions
+		withheld = implicit.withheld
+		inactiveBranch, unresolvedParents = implicit.inactiveBranch, implicit.unresolvedParents
 	}
 	plan := newReasoningPlan(read, binding, positions, settings)
 	outcome, err := plan.apply()
 	if err != nil {
 		return nil, err
 	}
-	run := &reasoningRun{outcome: outcome, implicit: selection == nil, ordinals: ordinals}
+	run := &reasoningRun{outcome: outcome, implicit: !explicitSelect, ordinals: ordinals}
 	run.report, run.losses = reasoningAudit(outcome, settings, !route.WithholdsReasoningOnly)
 	if !run.report.Totals.modified() {
 		return run, nil
@@ -127,18 +128,23 @@ func runReasoning(
 				"conversion refuses rather than install an empty session", ErrUnrepresentableSelection)
 	}
 	delivered := live
-	if selection == nil {
+	if !explicitSelect {
 		next := keepAll(outcome.conversation)
 		handles := next.recordHandles()
 		if err := carrySourceFacts(&next, handles,
 			identityPositions(len(outcome.conversation.Messages)), binding); err != nil {
 			return nil, err
 		}
-		delivered, withheld, err = summaryDeliverablePositions(next, handles, live,
+		// A record a trace drop emptied is withheld here, exactly as the unflagged walk withholds a record
+		// with nothing to hold, so the writer states its omission under the category it states for that
+		// record's shape.
+		var emptied []Message
+		delivered, emptied, err = summaryDeliverablePositions(next, handles, live,
 			summaryDelivery{targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly})
 		if err != nil {
 			return nil, err
 		}
+		withheld = append(withheld, emptied...)
 		if len(delivered) == 0 {
 			return nil, fmt.Errorf(
 				"%w: after the reasoning transform no delivered record has a truthful target record; "+
@@ -148,7 +154,7 @@ func runReasoning(
 	}
 
 	var product closedSelection
-	if selection != nil && len(outcome.omitted) == 0 {
+	if explicitSelect && len(outcome.omitted) == 0 {
 		// The rewrite preserves record, call and result counts and order, so the original closure's own
 		// pairing answers are re-bound rather than re-derived.
 		product, err = rebindSelection(*selection, outcome.conversation)
@@ -160,12 +166,11 @@ func runReasoning(
 	if err != nil {
 		return nil, err
 	}
-	if selection != nil {
+	if explicitSelect {
 		applyReasoningRequirements(&product, *selection)
 		product.withheld = selection.withheld
 		product.inactiveBranch = selection.inactiveBranch
 		product.unresolvedParents = selection.unresolvedParents
-		product.unpaired = selection.unpaired
 	} else {
 		product.withheld = withheld
 		product.inactiveBranch = inactiveBranch
@@ -244,15 +249,14 @@ func (plan *reasoningPlan) apply() (reasoningOutcome, error) {
 			}
 			linkedResult = linkedResult || facts.Linked
 		}
-		next, action, truncated, omitted := plan.transform(position, message, linkedResult)
-		outcome.conversation.Messages[position] = next
-		outcome.traces = append(outcome.traces,
-			newReasoningAudit(position, message, next, action, truncated, omitted))
-		outcome.marks[position] = reasoningMark(action)
+		result := plan.transform(message, linkedResult)
+		outcome.conversation.Messages[position] = result.message
+		outcome.traces = append(outcome.traces, newReasoningAudit(position, message, result))
+		outcome.marks[position] = reasoningMark(result.action)
 		// Only drop empties a record, so an omitted row is always a dropped one.
-		switch action {
+		switch result.action {
 		case ReasoningActionDropped, ReasoningActionExcerpted, ReasoningActionNoted:
-			if omitted {
+			if result.omitted {
 				outcome.omitted[position] = true
 			}
 			outcome.affected = append(outcome.affected, message.Ordinal)
@@ -261,64 +265,58 @@ func (plan *reasoningPlan) apply() (reasoningOutcome, error) {
 	return outcome, nil
 }
 
-func (plan *reasoningPlan) transform(
-	position int, message Message, linkedResult bool,
-) (Message, string, bool, bool) {
-	if plan.preserved[position] {
-		return message, ReasoningActionPreserved, false, false
-	}
-	if !plan.eligible[position] {
-		if plan.settings.mode != ReasoningModePreserve {
-			return message, ReasoningActionUnchanged, false, false
-		}
+// reasoningTransform is one record's own answer: the record the writer receives, the action the audit
+// states, and the text that action produced (the trace it kept, the excerpt it wrote, or the note
+// envelope), which is what output_bytes and output_sha256 describe.
+type reasoningTransform struct {
+	message   Message
+	action    string
+	output    string
+	truncated bool
+	omitted   bool
+}
+
+func (plan *reasoningPlan) transform(message Message, linkedResult bool) reasoningTransform {
+	switch action := plan.settings.traceAction(message); action {
+	case ReasoningActionDropped:
 		cleared := reasoningCleared(message)
-		return cleared, ReasoningActionDropped, false,
-			reasoningEmptied(message, cleared, linkedResult)
-	}
-	if message.IsCompactBoundary {
-		if plan.settings.mode != ReasoningModeDrop {
-			return message, ReasoningActionSkippedCompactBoundary, false, false
-		}
-		return reasoningCleared(message), ReasoningActionDropped, false, false
-	}
-	if parser.RoleType(message.Role) != parser.RoleAssistant {
-		if plan.settings.mode != ReasoningModeDrop {
-			return message, ReasoningActionSkippedNonAssistant, false, false
-		}
-		cleared := reasoningCleared(message)
-		return cleared, ReasoningActionDropped, false,
-			reasoningEmptied(message, cleared, linkedResult)
-	}
-	switch plan.settings.mode {
-	case ReasoningModeDrop:
-		cleared := reasoningCleared(message)
-		return cleared, ReasoningActionDropped, false,
-			reasoningEmptied(message, cleared, linkedResult)
-	case ReasoningModePreserve:
-		return message, ReasoningActionPreserved, false, false
-	case ReasoningModeExcerpt:
+		return reasoningTransform{message: cleared, action: action,
+			omitted: reasoningEmptied(message, cleared, linkedResult)}
+	case ReasoningActionExcerpted:
 		return plan.excerpt(message)
-	default:
+	case ReasoningActionNoted:
 		return plan.note(message)
+	default:
+		return reasoningTransform{message: message, action: action, output: message.Thinking}
 	}
 }
 
-func (plan *reasoningPlan) excerpt(message Message) (Message, string, bool, bool) {
-	valid := strings.ToValidUTF8(message.Thinking, "\uFFFD")
+func (plan *reasoningPlan) excerpt(message Message) reasoningTransform {
+	valid := reasoningValidText(message.Thinking)
 	if len(valid) <= plan.settings.maxBytes {
-		return message, ReasoningActionUnchanged, false, false
+		if valid == message.Thinking {
+			return reasoningTransform{message: message, action: ReasoningActionUnchanged,
+				output: message.Thinking}
+		}
+		// The budget bound nothing, but the trace holds bytes no target can read as text: the sanitized
+		// trace is the one written, so the row is the mode's own rewrite rather than an identity pass.
+		sanitized := frozenRecord(message)
+		sanitized.Thinking = valid
+		return reasoningTransform{message: sanitized, action: ReasoningActionExcerpted, output: valid}
 	}
 	excerpted := frozenRecord(message)
 	excerpted.Thinking = reasoningHeader(
 		ReasoningModeExcerpt, plan.provider, message.Ordinal, len(message.Thinking),
 		fullSHA256(message.Thinking)) + "\n" + reasoningExcerptBody(valid, plan.settings.maxBytes)
-	return excerpted, ReasoningActionExcerpted, true, false
+	return reasoningTransform{message: excerpted, action: ReasoningActionExcerpted,
+		output: excerpted.Thinking, truncated: true}
 }
 
-func (plan *reasoningPlan) note(message Message) (Message, string, bool, bool) {
+func (plan *reasoningPlan) note(message Message) reasoningTransform {
 	dialogue := dialogueOf(message)
 	if dialogue.State == dialogueUnestablished {
-		return message, ReasoningActionSkippedUnresolved, false, false
+		return reasoningTransform{message: message, action: ReasoningActionSkippedUnresolved,
+			output: message.Thinking}
 	}
 	body, truncated := reasoningNoteBody(message.Thinking, plan.settings)
 	envelope := reasoningHeader(
@@ -326,34 +324,51 @@ func (plan *reasoningPlan) note(message Message) (Message, string, bool, bool) {
 		fullSHA256(message.Thinking)) + "\n" + body + "\n" + reasoningNoteClosingDelimiter
 	next := frozenRecord(message)
 	next.Thinking = ""
-	// The separator only introduces text that follows it, so an empty established dialogue carries the
-	// envelope alone.
-	noted := envelope
-	if dialogue.Text != "" {
-		noted += "\n\n" + dialogue.Text
-	}
-	if reasoningOnlyRecord(message) {
+	switch {
+	case reasoningOnlyRecord(message), dialogue.State == dialogueRenderingOnly:
+		// Content held the trace or the reader's rendering of it and nothing else, so the envelope is the
+		// record's whole dialogue, and the transform establishes it rather than leaving the read's silence.
 		next.Dialogue = envelope
 		next.DialogueProjected = true
-	} else {
-		applyDialogueText(&next, noted)
+	default:
+		applyDialogueText(&next, reasoningNoted(dialogue, envelope))
 	}
-	return next, ReasoningActionNoted, truncated, false
+	return reasoningTransform{message: next, action: ReasoningActionNoted, output: envelope,
+		truncated: truncated}
+}
+
+// reasoningNoted places the envelope before established dialogue; whitespace the read recorded as the
+// record's own bytes is not dialogue any writer lowers, so the envelope stands alone rather than
+// trailing a separator no text follows.
+func reasoningNoted(dialogue recordDialogue, envelope string) string {
+	if strings.TrimSpace(dialogue.Text) == "" {
+		return envelope
+	}
+	return envelope + "\n\n" + dialogue.Text
 }
 
 func reasoningCleared(message Message) Message {
 	cleared := frozenRecord(message)
 	cleared.Thinking = ""
 	dialogue := dialogueOf(message)
-	// The record's only content was the reader's rendering of its own trace: with the trace gone,
-	// publishing Content as dialogue would state the dropped bytes as the model's words.
-	if dialogue.Text == "" && (dialogue.State == dialogueRenderingOnly ||
-		(dialogue.State == dialogueUnestablished &&
-			len(message.ToolCalls) == 0 && len(message.ToolResults) == 0)) {
+	switch {
+	case dialogue.Text == "" && dialogue.State == dialogueRenderingOnly:
+		// The record's only content was the reader's rendering of its own trace: with the trace gone,
+		// publishing Content as dialogue would state the dropped bytes as the model's words, and the read
+		// answered that the record carries no dialogue.
 		cleared.Dialogue = ""
 		cleared.DialogueProjected = true
+	case dialogue.State == dialogueUnestablished && message.ContentRendersThinking:
+		// The rendering stays in Content with no trace to hold it. The record keeps the answer the read
+		// gave -- no text established, unresolved_dialogue counted -- instead of publishing those bytes as
+		// the model's words.
+		cleared.ContentRendersClearedThinking = true
 	}
 	return cleared
+}
+
+func reasoningValidText(text string) string {
+	return strings.ToValidUTF8(text, "\uFFFD")
 }
 
 func reasoningEmptied(original, cleared Message, linkedResult bool) bool {
@@ -361,6 +376,11 @@ func reasoningEmptied(original, cleared Message, linkedResult bool) bool {
 }
 
 func reasoningExcerptBody(text string, limit int) string {
+	// A budget that cannot hold the separator is spent on the head alone: the body stays within what the
+	// caller named instead of emitting a separator it had no room for.
+	if limit <= len(reasoningExcerptSeparator) {
+		return utf8Prefix(text, limit)
+	}
 	// The separator is part of the budget too, so the emitted body never exceeds what the caller named.
 	head := compactionHeadBudget(limit - len(reasoningExcerptSeparator))
 	return utf8Prefix(text, head) + reasoningExcerptSeparator +
@@ -368,7 +388,7 @@ func reasoningExcerptBody(text string, limit int) string {
 }
 
 func reasoningNoteBody(thinking string, settings reasoningSettings) (string, bool) {
-	valid := strings.ToValidUTF8(thinking, "\uFFFD")
+	valid := reasoningValidText(thinking)
 	if !settings.maxBytesSet || len(valid) <= settings.maxBytes {
 		return valid, false
 	}
@@ -380,36 +400,24 @@ func reasoningHeader(mode, provider string, ordinal, originalBytes int, digest s
 		mode, provider, ordinal, originalBytes, digest[:8])
 }
 
-func newReasoningAudit(
-	position int, original, next Message, action string, truncated, omitted bool,
-) ReasoningTraceAudit {
+func newReasoningAudit(position int, original Message, result reasoningTransform) ReasoningTraceAudit {
 	audit := ReasoningTraceAudit{
 		Ordinal:        original.Ordinal,
 		Position:       position,
 		Role:           original.Role,
 		ReasoningOnly:  assistantReasoningOnlyRecord(original),
-		Action:         action,
-		RecordOmitted:  omitted,
-		Truncated:      truncated,
+		Action:         result.action,
+		RecordOmitted:  result.omitted,
+		Truncated:      result.truncated,
 		OriginalBytes:  len(original.Thinking),
 		OriginalSHA256: fullSHA256(original.Thinking),
 	}
-	switch action {
-	case ReasoningActionDropped:
+	if result.action == ReasoningActionDropped {
 		return audit
-	case ReasoningActionNoted:
-		audit.OutputBytes = len(next.Dialogue)
-		if next.Dialogue == "" {
-			audit.OutputBytes = len(next.Content)
-			audit.OutputSHA256 = fullSHA256(next.Content)
-			return audit
-		}
-		audit.OutputSHA256 = fullSHA256(next.Dialogue)
-	default:
-		audit.OutputBytes = len(next.Thinking)
-		if audit.OutputBytes > 0 {
-			audit.OutputSHA256 = fullSHA256(next.Thinking)
-		}
+	}
+	audit.OutputBytes = len(result.output)
+	if audit.OutputBytes > 0 {
+		audit.OutputSHA256 = fullSHA256(result.output)
 	}
 	return audit
 }

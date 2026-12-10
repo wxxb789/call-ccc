@@ -426,12 +426,26 @@ def reasoning_checks(document: dict, mode: str, max_bytes: int | None) -> bool:
     record("the reasoning losses name what the transform did", losses_ok,
            f"dropped={losses.get('reasoning_traces_dropped')}, "
            f"demoted={losses.get('reasoning_traces_demoted_to_note')}")
+    # A trace the budget bounded is the mode's own narrowing: an excerpt, and a note truncated by
+    # --reasoning-max-bytes, are the same row, and the row states every bounded trace once.
+    bounded = counts["excerpted"] + sum(
+        1 for trace in traces
+        if trace.get("action") == "noted" and trace.get("truncated") is True)
+    excerpted = losses.get("reasoning_traces_excerpted") or {}
+    if bounded:
+        excerpt_ok = (excerpted.get("disposition") == "narrowed"
+                      and int(excerpted.get("count") or 0) == bounded)
+    else:
+        excerpt_ok = not excerpted.get("count")
+    record("the excerpt loss counts every trace the budget bounded", excerpt_ok,
+           f"excerpted={excerpted}, expected={bounded}")
     route_reasoning = losses.get("reasoning_text") or {}
     expected_route = counts["skipped_non_assistant"] + counts["skipped_unresolved_dialogue"]
     target_ok = int(route_reasoning.get("count") or 0) == expected_route
     record("the target's reasoning_text count is exactly the skipped non-assistant traces",
            target_ok, f"reasoning_text={route_reasoning}, expected={expected_route}")
-    return ok and budget_ok and lists and rows_ok and reconciled and covered and losses_ok and target_ok
+    return (ok and budget_ok and lists and rows_ok and reconciled and covered and losses_ok
+            and excerpt_ok and target_ok)
 
 
 def summary_checks(

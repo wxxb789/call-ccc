@@ -4,9 +4,11 @@
 #
 # Deliberately left out of this manifest:
 # D5-*  the native Codex load arms are not Go tests: their re-derivation is
-#       scripts/codex-selected-native-check.py --reasoning drop|note,
-#       driven by cases in scripts/tests/test_codex_selected_native_check.py,
-#       run by the selftest step.
+#       scripts/codex-selected-native-check.py --reasoning drop|note
+#       [--reasoning-max-bytes N], whose report checks now also require
+#       reasoning_traces_excerpted for every bounded trace, driven by cases in
+#       scripts/tests/test_codex_selected_native_check.py and run by the
+#       selftest step.
 # D6-race, D6-gate  command transcripts, not test functions:
 #       docs/evidence/0013-persisted-reasoning-traces.md records the real
 #       `go test -race` and `scripts/gate.py` output.
@@ -44,3 +46,13 @@ D1-note-budget	TestReasoningNoteBoundsMultiByteTracesAtRuneBoundaries	./internal
 D3-losses-note	TestReasoningNoteTruncationIsCountedAsAnExcerptLoss	./internal/ccc	bounded note counted as reasoning_traces_excerpted
 D3-zero-leak-regions	TestReasoningDropScansTheTracesItsRegionsLeaveInPlace	./internal/ccc	region-scoped drop still scans every surviving trace
 D3-dispositions	TestReasoningDispositionNamesEveryExcludedRecord	./internal/ccc	excluded record reconciled as omitted
+D1-withheld-order	TestReasoningWithholdsSidechainAndOffLineRowsBeforeTheTransform	./internal/ccc	sidechain and off-line rows are neither rewritten nor audited
+D1-loss-parity	TestReasoningKeepsTheUnflaggedLossesForWithheldAndOffLineRows	./internal/ccc	withheld/inactive losses and note counts match the unflagged walk
+D1-unresolved-drop	TestReasoningDropKeepsUnestablishedDialogueAndItsLoss	./internal/ccc	a cleared rendering stays unestablished and publishes nothing
+D1-note-shapes	TestReasoningNoteEstablishesRenderingAndWhitespaceDialogue	./internal/ccc	note on rendering-only and whitespace dialogue
+D1-excerpt-sanitize	TestReasoningExcerptSanitizesShortTracesAndBoundsAShortBudget	./internal/ccc	short invalid-UTF-8 trace sanitized and a short budget bounded
+D3-zero-leak-reasoning-only	TestReasoningRedactsEveryTraceTheTargetsHoldNoNativeSlotFor	./internal/ccc	reasoning-only rows scanned under note and unscanned under drop
+D3-audit-note-bytes	TestReasoningAuditMeasuresTheNoteEnvelopeAlone	./internal/ccc	output_bytes/output_sha256 describe the note envelope
+D3-implicit-selection	TestReasoningTreatsAMintedSelectionAsNoSelection	./internal/ccc	a minted closure is not read as a specification
+D3-unpaired	TestReasoningRecomputesUnpairedOverTheRecordsItDelivers	./internal/ccc	unpaired recomputed over the delivered records, other omissions preserved
+D3-compose-columns	TestReasoningComposedWithRedactionAndSummaryKeepsEveryDispositionColumn	./internal/ccc	every stage states its own disposition column

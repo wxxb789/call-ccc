@@ -261,6 +261,49 @@ func invocationUnit(record boundRecord, call int) callOccurrence {
 	return callOccurrence{Record: record.id, Call: call}
 }
 
+// selectWasExplicit answers whether --select named the carried records. A closed selection minted by an
+// earlier stage of the same run is the unflagged lowering's own, so a later stage reads that stage's
+// document without treating its selection as a specification: no requirement column, no exclusion the
+// caller never asked for, and the same losses the unflagged walk reports.
+func selectWasExplicit(opts ContinueOptions) bool {
+	return opts.Selection != nil
+}
+
+// implicitStream is the unflagged run's own delivered set, which every transform that runs without
+// --select reproduces: the records the read's line carries, the ones a linear target lowers on that line,
+// and none a target holds no record for. Every such transform composes this same set, so no stage's
+// closure can depend on which stage ran before it and each reports the losses the unflagged walk reports.
+type implicitStream struct {
+	binding           boundSource
+	positions         []int
+	withheld          []Message
+	inactiveBranch    int
+	unresolvedParents int
+}
+
+func implicitStreamOf(
+	stream Conversation, route targetRoute, delivery summaryDelivery,
+) (implicitStream, error) {
+	implicit := implicitStream{binding: keepAll(stream)}
+	positions := allPositions(implicit.binding)
+	var err error
+	if positions, implicit.inactiveBranch, err = summaryLinePositions(implicit.binding, positions); err != nil {
+		return implicitStream{}, err
+	}
+	if route.Name == TargetCodex || route.Name == TargetOpenCode {
+		var linear int
+		positions, linear, implicit.unresolvedParents = summaryLinearInactivePositions(
+			stream, implicit.binding, positions)
+		implicit.inactiveBranch += linear
+	}
+	if positions, implicit.withheld, err = summaryDeliverablePositions(
+		implicit.binding, implicit.binding.recordHandles(), positions, delivery); err != nil {
+		return implicitStream{}, err
+	}
+	implicit.positions = positions
+	return implicit, nil
+}
+
 // selectFrom applies one selection specification to a read conversation: it runs the keep-all pass over
 // the document, resolves the specification against the ordinal values the read supplied, and answers the
 // closed selection and its report, or a refusal. It is pure -- no I/O, no clock, no globals -- and

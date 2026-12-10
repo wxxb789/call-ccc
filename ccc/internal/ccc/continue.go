@@ -324,8 +324,8 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		report := summary.report
 		summaryReport = &report
 		losses = append(losses, summary.losses...)
-		dispositions = summaryDispositionRows(session.Dispositions, summary, conversation, compaction,
-			opts.Selection != nil)
+		dispositions = summaryDispositionRows(dispositions, session.Dispositions, summary, conversation,
+			compaction, selectWasExplicit(opts))
 	}
 	var redactionReport *RedactionReport
 	if redaction != nil {

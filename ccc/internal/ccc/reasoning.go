@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 const (
@@ -277,19 +279,43 @@ func checkReasoningRegions(
 	return nil
 }
 
+// traceAction answers what the settings alone do to one record's trace, which is the one predicate both
+// the transform and the redaction pass read: the traces redaction scans are exactly the traces the
+// transform leaves in place, whatever the record's role or whether it is a compaction boundary.
+func (settings reasoningSettings) traceAction(message Message) string {
+	if settings.preserveSet && regionsName(settings.preserve, message.Ordinal) {
+		return ReasoningActionPreserved
+	}
+	eligible := !settings.regionsSet || regionsName(settings.regions, message.Ordinal)
+	if !eligible {
+		if settings.mode == ReasoningModePreserve {
+			return ReasoningActionDropped
+		}
+		return ReasoningActionUnchanged
+	}
+	if message.IsCompactBoundary || parser.RoleType(message.Role) != parser.RoleAssistant {
+		if settings.mode == ReasoningModeDrop {
+			return ReasoningActionDropped
+		}
+		if message.IsCompactBoundary {
+			return ReasoningActionSkippedCompactBoundary
+		}
+		return ReasoningActionSkippedNonAssistant
+	}
+	switch settings.mode {
+	case ReasoningModeDrop:
+		return ReasoningActionDropped
+	case ReasoningModePreserve:
+		return ReasoningActionPreserved
+	case ReasoningModeExcerpt:
+		return ReasoningActionExcerpted
+	default:
+		return ReasoningActionNoted
+	}
+}
+
 // dropsTrace answers whether the transform clears this record's trace before lowering, so the redaction
 // pass scans every surviving trace and skips exactly the ones that emit nothing.
 func (settings reasoningSettings) dropsTrace(message Message) bool {
-	if settings.preserveSet && regionsName(settings.preserve, message.Ordinal) {
-		return false
-	}
-	eligible := !settings.regionsSet || regionsName(settings.regions, message.Ordinal)
-	switch settings.mode {
-	case ReasoningModeDrop:
-		return eligible
-	case ReasoningModePreserve:
-		return !eligible
-	default:
-		return false
-	}
+	return settings.traceAction(message) == ReasoningActionDropped
 }

@@ -506,7 +506,7 @@ class RedactionArmArguments(unittest.TestCase):
         self.assertEqual(refusal.exception.code, 2)
 
 
-def reasoning_document(mode: str = "drop") -> dict:
+def reasoning_document(mode: str = "drop", truncated: int = 0, max_bytes: int = 0) -> dict:
     """One reasoning arm's report in the shape the CLI writes, for Codex."""
     noted = mode == "note"
     traces = [
@@ -527,6 +527,8 @@ def reasoning_document(mode: str = "drop") -> dict:
          "original_bytes": 1920, "output_bytes": 300 if noted else 0,
          "original_sha256": "f" * 64, **({"output_sha256": "0" * 64} if noted else {})},
     ]
+    for trace in [trace for trace in traces if trace["action"] == "noted"][:truncated]:
+        trace["truncated"] = True
     actions = [trace["action"] for trace in traces]
     totals = {
         "records_inspected": 5,
@@ -549,6 +551,11 @@ def reasoning_document(mode: str = "drop") -> dict:
         losses.append({"category": "reasoning_traces_demoted_to_note",
                        "disposition": "carried-with-caveat",
                        "count": totals["traces_noted"], "detail": "moved"})
+        narrowed = sum(1 for trace in traces
+                       if trace["action"] == "noted" and trace["truncated"])
+        if narrowed:
+            losses.append({"category": "reasoning_traces_excerpted",
+                           "disposition": "narrowed", "count": narrowed, "detail": "bounded"})
     else:
         losses.append({"category": "reasoning_traces_dropped", "disposition": "omitted",
                        "count": totals["traces_dropped"], "detail": "cleared"})
@@ -557,7 +564,7 @@ def reasoning_document(mode: str = "drop") -> dict:
             "state": "converted",
             "reasoning": {
                 "mode": mode,
-                "max_bytes": 0,
+                "max_bytes": max_bytes,
                 "target_native_reasoning": False,
                 "eligible_regions": ["0-4"],
                 "preserved_regions": {"count": 0, "regions": []},
@@ -576,11 +583,12 @@ def reasoning_document(mode: str = "drop") -> dict:
 
 
 class ReasoningChecks(unittest.TestCase):
-    def run_checks(self, subject: dict, mode: str = "drop") -> bool:
+    def run_checks(self, subject: dict, mode: str = "drop",
+                   max_bytes: int | None = None) -> bool:
         saved = list(NATIVE_CHECK.RESULTS)
         NATIVE_CHECK.RESULTS.clear()
         try:
-            return NATIVE_CHECK.reasoning_checks(subject, mode, None)
+            return NATIVE_CHECK.reasoning_checks(subject, mode, max_bytes)
         finally:
             NATIVE_CHECK.RESULTS[:] = saved
 
@@ -627,6 +635,23 @@ class ReasoningChecks(unittest.TestCase):
         subject = reasoning_document("note")
         subject["conversion"]["losses"].append(
             {"category": "reasoning_traces_dropped", "disposition": "omitted", "count": 1})
+        self.assertFalse(self.run_checks(subject, "note"))
+
+    def test_a_truncated_note_reports_its_excerpt_loss(self) -> None:
+        self.assertTrue(self.run_checks(
+            reasoning_document("note", truncated=2, max_bytes=128), "note", 128))
+
+    def test_a_truncated_note_without_its_excerpt_loss_is_red(self) -> None:
+        subject = reasoning_document("note", truncated=2, max_bytes=128)
+        subject["conversion"]["losses"] = [
+            loss for loss in subject["conversion"]["losses"]
+            if loss["category"] != "reasoning_traces_excerpted"]
+        self.assertFalse(self.run_checks(subject, "note", 128))
+
+    def test_an_excerpt_loss_without_a_bounded_trace_is_red(self) -> None:
+        subject = reasoning_document("note")
+        subject["conversion"]["losses"].append(
+            {"category": "reasoning_traces_excerpted", "disposition": "narrowed", "count": 1})
         self.assertFalse(self.run_checks(subject, "note"))
 
     def test_a_route_reasoning_text_count_is_red(self) -> None:

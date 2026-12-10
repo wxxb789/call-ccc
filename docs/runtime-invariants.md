@@ -84,6 +84,9 @@ Every target writer reads message text through `dialogueOf`.
      record carrying calls whose renderings may be inlined): nothing is written and nothing is
      deleted. Tool evidence and recorded reasoning still travel; the record is counted as
      `unresolved_dialogue` (omitted).
+     A transform that clears the trace a reader rendered keeps this state:
+     `Message.ContentRendersClearedThinking` says the rendering is still in `Content` with no trace to
+     hold it, so those bytes are neither published as words nor deleted and the loss stays counted.
   3. `Content` is byte-for-byte the reader's rendering of the record's whole trace: the record has no
      dialogue and the trace is not double-carried.
 - Upstream updates that add a trace-rendering reader must add every label it serves to

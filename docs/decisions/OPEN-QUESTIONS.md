@@ -4227,3 +4227,41 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Reversal:** have the reasoning transform re-admit withheld rows it demoted, and reconcile the two
   omission counts.
 - **Settled by:** `TestReasoningComposesWithSelectionRedactionCompactionAndSummary`.
+
+## Q-0013-05 — A drop keeps a reader's rendering unestablished instead of deleting or publishing it
+
+- **Status:** resolved (default taken by the 0013 fix stage R1, 2026-12-10)
+- **Question:** A record whose dialogue the read did not establish may hold Content the reader built from
+  its own trace (`ContentRendersThinking`, `dialogueUnestablished`). `--reasoning drop` clears the trace;
+  the rendering stays in Content and can no longer be attributed to a trace that is gone. Publishing it
+  would state the dropped bytes as the model's words, and deleting it would remove words the reader
+  flattened into the same string by inference.
+- **Options:** (a) promote the record to an established empty dialogue (the pre-R1 answer), which erases
+  the read's `unresolved_dialogue` count; (b) leave Content and the projection untouched and accept that
+  `dialogueOf` then answers from Content, publishing the rendering; (c) record that the rendering's trace
+  was cleared (`Message.ContentRendersClearedThinking`) so `dialogueOf` keeps answering
+  `dialogueUnestablished` for a record that renders one.
+- **Default taken:** (c). Content is never rewritten or deleted, the record publishes no text, and the
+  `unresolved_dialogue` loss the read reported stays counted. Rows whose dialogue the read established
+  (`dialogueProjected`) and rows whose Content was exactly the reader's rendering
+  (`dialogueRenderingOnly`) are unaffected.
+- **Reversal:** clear `ContentRendersClearedThinking` and state the omission from the transform's own
+  report instead of the writer's dialogue loss.
+- **Settled by:** `TestReasoningDropKeepsUnestablishedDialogueAndItsLoss`.
+
+## Q-0013-06 — One unflagged delivered set, composed by every transform in the run
+
+- **Status:** resolved (default taken by the 0013 fix stage R1, 2026-12-10)
+- **Question:** With no `--select`, each stage used to compose its own implicit closure from the document
+  it was handed, and a closed selection minted by an earlier stage was indistinguishable from a
+  specification the caller named. A sidechain or off-line row could therefore be rewritten and audited
+  by a later stage, and a later stage's disposition rows could claim an explicit requirement.
+- **Options:** (a) keep per-stage composition; (b) one `implicitStreamOf` builder (line membership,
+  linear-target off-line records, delivery withholding) composed by every stage, and one
+  `selectWasExplicit` answer that a minted closure is never read as a specification.
+- **Default taken:** (b). Every stage reports the losses the unflagged walk reports, no stage rewrites a
+  record another stage withheld, and an unflagged run's rows carry no requirement.
+- **Reversal:** re-derive a stage's own closure and reconcile the two counts in the report.
+- **Settled by:** `TestReasoningWithholdsSidechainAndOffLineRowsBeforeTheTransform`,
+  `TestReasoningKeepsTheUnflaggedLossesForWithheldAndOffLineRows`,
+  `TestReasoningTreatsAMintedSelectionAsNoSelection`.

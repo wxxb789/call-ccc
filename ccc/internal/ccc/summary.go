@@ -258,7 +258,7 @@ func runSummaryWithBinding(
 	if err != nil {
 		return nil, err
 	}
-	explicitSelect := opts.Selection != nil && selection != nil
+	explicitSelect := selectWasExplicit(opts) && selection != nil
 	if explicitSelect {
 		if positions, err = carriedPositions(binding, selection); err != nil {
 			return nil, err
@@ -460,10 +460,25 @@ func summaryLinearInactivePositions(
 	return carried, inactive, line.unresolved
 }
 
+// The table is composed over the rows the stages before the summary already reconciled: a column those
+// stages wrote (compaction's) and a plan they answered survive the summary's own mark, because the summary
+// states its column and the plan a replaced or omitted record answers, never what another stage
+// established about the same record.
 func summaryDispositionRows(
-	writerRows []SelectionDisposition, run *summaryRun, read Conversation, compaction *compactionRun,
-	selected bool,
+	incoming, writerRows []SelectionDisposition, run *summaryRun, read Conversation,
+	compaction *compactionRun, explicitSelect bool,
 ) []SelectionDisposition {
+	priorByPosition := make(map[int]SelectionDisposition, len(incoming))
+	for _, row := range incoming {
+		priorByPosition[row.Position] = row
+	}
+	if compaction != nil {
+		for _, row := range compaction.outcome.dispositions {
+			if _, carried := priorByPosition[row.Position]; !carried {
+				priorByPosition[row.Position] = row
+			}
+		}
+	}
 	writerBySource := make(map[int]SelectionDisposition, len(writerRows))
 	for _, row := range writerRows {
 		if row.Position < 0 || row.Position >= len(run.originPositions) {
@@ -476,28 +491,21 @@ func summaryDispositionRows(
 		row.Position = source
 		writerBySource[source] = row
 	}
-	compactionBySource := make(map[int]SelectionDisposition)
-	if compaction != nil {
-		for _, row := range compaction.outcome.dispositions {
-			compactionBySource[row.Position] = row
-		}
-	}
 	rows := make([]SelectionDisposition, 0, len(read.Messages))
 	for position, message := range read.Messages {
-		row := SelectionDisposition{
-			Position: position, Ordinal: message.Ordinal, Requirement: "not-required",
-			Planned: planName(planOmit), Disposition: "omitted", PulledBy: -1,
-		}
-		base, compacted := compactionBySource[position]
-		if compacted {
-			row = base
-			row.Position = position
+		row, placed := priorByPosition[position]
+		if !placed {
+			row = SelectionDisposition{
+				Position: position, Ordinal: message.Ordinal, Requirement: "not-required",
+				Planned: planName(planOmit), Disposition: "omitted", PulledBy: -1,
+			}
 		}
 		if writer, ok := writerBySource[position]; ok {
+			// The writer's own plan for the stream the summary lowered is this row's plan; the columns an
+			// earlier stage wrote stay its own.
+			compaction := row.Compaction
 			row = writer
-		}
-		if compacted {
-			row.Compaction = base.Compaction
+			row.Compaction = compaction
 		}
 		mark := run.dispositions[position]
 		row.Summary = mark
@@ -512,7 +520,8 @@ func summaryDispositionRows(
 				row.Requirement = "not-required"
 			}
 		}
-		if !selected {
+		if !explicitSelect {
+			// No specification named these records: the writer's plan columns stand (Q-0010-06).
 			row.Requirement = ""
 		}
 		rows = append(rows, row)
@@ -531,12 +540,17 @@ type summaryDelivery struct {
 	// withholdsReasoningOnly says the target's format records reasoning only as its provider's own
 	// artifact: even an assistant reasoning-only row has no record there.
 	withholdsReasoningOnly bool
+	// reasoningOwnsTraces says a --reasoning request is about to transform every reasoning-only row
+	// itself (drop omits it with an audit, note turns it into visible dialogue), so the delivery rule
+	// hands them all over: withholding one here would hide it from the transform that owns it, and the
+	// redaction pass would scan neither the trace nor its rewrite.
+	reasoningOwnsTraces bool
 }
 
 // withholdsReasoning answers the delivery rule for a reasoning-only row: no target holds another role's
 // trace, and only the routes that persist a plaintext trace hold an assistant row's.
 func (d summaryDelivery) withholdsReasoning(message Message) bool {
-	if !d.targeted || !reasoningOnlyRecord(message) {
+	if !d.targeted || !reasoningOnlyRecord(message) || d.reasoningOwnsTraces {
 		return false
 	}
 	return d.withholdsReasoningOnly || !assistantReasoningOnlyRecord(message)
@@ -645,7 +659,7 @@ func (d summaryDelivery) withholdsNoTargetHistory(message Message, linkedResult 
 		return true
 	}
 	hasThinking := strings.TrimSpace(message.Thinking) != ""
-	if role == parser.RoleAssistant && hasThinking && !d.withholdsReasoningOnly {
+	if role == parser.RoleAssistant && hasThinking && (d.reasoningOwnsTraces || !d.withholdsReasoningOnly) {
 		return false
 	}
 	dialogue := dialogueOf(message)

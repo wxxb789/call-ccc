@@ -539,3 +539,275 @@ func TestReasoningNoteBoundsMultiByteTracesAtRuneBoundaries(t *testing.T) {
 		t.Errorf("the audit row is not marked truncated: %+v", trace)
 	}
 }
+
+// reasoningBranchConversation is the shape a linear target's walk leaves records off: one sidechain turn
+// (the subagent's) and one record on a branch the conversation left, both carrying a trace, beside the
+// records on the read's own line. Every trace names itself so a case can assert which ones were written.
+func reasoningBranchConversation() Conversation {
+	trace := func(name string) string {
+		return name + ` api_key = "` + reasoningSecretValue + `"`
+	}
+	read := testConversation(
+		Message{Ordinal: 0, Role: "user", Dialogue: "go", DialogueProjected: true, SourceUUID: "u0"},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "the answer", DialogueProjected: true,
+			Thinking: trace("live trace"), SourceUUID: "a1", SourceParentUUID: "u0"},
+		Message{Ordinal: 2, Role: "assistant", Thinking: trace("only trace"),
+			SourceUUID: "a2", SourceParentUUID: "a1"},
+		Message{Ordinal: 3, Role: "assistant", Dialogue: "stale answer", DialogueProjected: true,
+			Thinking: trace("abandoned trace"), SourceUUID: "a3", SourceParentUUID: "a2"},
+		Message{Ordinal: 4, Role: "assistant", Dialogue: "done", DialogueProjected: true,
+			Thinking: trace("second trace"), SourceUUID: "a4", SourceParentUUID: "a2"},
+		Message{Ordinal: 5, Role: "user", Thinking: trace("user trace"),
+			SourceUUID: "u5", SourceParentUUID: "a4"},
+		Message{Ordinal: 6, Role: "assistant", IsSidechain: true, Dialogue: "sidechain answer",
+			DialogueProjected: true, Thinking: trace("sidechain trace"),
+			SourceUUID: "a6", SourceParentUUID: "u5"},
+	)
+	read.Source.Provider = claudeCodeProvider
+	return read
+}
+
+// TestReasoningWithholdsSidechainAndOffLineRowsBeforeTheTransform pins P1-1's ordering on the unflagged
+// run: a record the writer withholds or leaves off a linear target's line is not this transform's to
+// rewrite or audit, whatever trace it carries.
+func TestReasoningWithholdsSidechainAndOffLineRowsBeforeTheTransform(t *testing.T) {
+	read := reasoningBranchConversation()
+	before := append([]Message(nil), read.Messages...)
+	run := mustReasoningRun(t, read, reasoningTestOptions(TargetCodex, ReasoningModeNote))
+	audited := map[int]bool{}
+	for _, trace := range run.report.Traces {
+		audited[trace.Ordinal] = true
+	}
+	for _, ordinal := range []int{3, 6} {
+		if audited[ordinal] {
+			t.Errorf("ordinal %d was audited, want a record the unflagged walk never delivers", ordinal)
+		}
+		if run.outcome.conversation.Messages[ordinal].Thinking != before[ordinal].Thinking {
+			t.Errorf("ordinal %d's trace was rewritten: %q", ordinal,
+				run.outcome.conversation.Messages[ordinal].Thinking)
+		}
+	}
+	for _, ordinal := range []int{1, 2, 4, 5} {
+		if !audited[ordinal] {
+			t.Errorf("ordinal %d is on the read's line and was not audited", ordinal)
+		}
+	}
+	if run.report.Totals.TracesNoted != 3 || run.report.Totals.TracesSkipped != 1 {
+		t.Errorf("totals = %+v, want three noted traces and one skipped", run.report.Totals)
+	}
+}
+
+// TestReasoningDropKeepsUnestablishedDialogueAndItsLoss pins P1-2's first half: clearing a trace the
+// reader rendered into Content must not turn that rendering into the record's own words, and must not
+// replace the read's "no dialogue established" answer with an established empty one -- the
+// unresolved_dialogue loss stays the writer's to report.
+func TestReasoningDropKeepsUnestablishedDialogueAndItsLoss(t *testing.T) {
+	trace := "the rendered trace"
+	rendered := "[Thinking]\n" + trace + "\n[/Thinking]\n"
+	read := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "unestablished", Cwd: "/work"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Dialogue: "go", DialogueProjected: true, SourceUUID: "u0"},
+			{Ordinal: 1, Role: "assistant", ContentRendersThinking: true, Thinking: trace,
+				Content: rendered + "words beside it", SourceUUID: "a1", SourceParentUUID: "u0",
+				ToolCalls: []ToolCall{{ToolUseID: "toolu_1", Name: "Read", InputJSON: `{}`}}},
+			{Ordinal: 2, Role: "assistant", ContentRendersThinking: true, Thinking: trace,
+				Content: rendered + "nothing else", SourceUUID: "a2", SourceParentUUID: "a1"},
+		},
+	}
+	run := mustReasoningRun(t, read, reasoningTestOptions(TargetCodex, ReasoningModeDrop))
+	delivered := run.outcome.conversation.Messages[1]
+	if delivered.Thinking != "" {
+		t.Errorf("the delivered record keeps its trace: %q", delivered.Thinking)
+	}
+	if dialogueOf(delivered).State != dialogueUnestablished {
+		t.Errorf("the delivered record's dialogue = %v, want unestablished", dialogueOf(delivered).State)
+	}
+	if run.outcome.omitted[1] {
+		t.Error("a record carrying a call was omitted")
+	}
+	emptied := run.outcome.conversation.Messages[2]
+	if dialogueOf(emptied).State != dialogueUnestablished {
+		t.Errorf("the emptied record's dialogue = %v, want unestablished", dialogueOf(emptied).State)
+	}
+	if !run.outcome.omitted[2] {
+		t.Error("a record whose whole content was the trace was not omitted")
+	}
+	if delivered.Content != rendered+"words beside it" {
+		t.Errorf("the read's own Content was rewritten: %q", delivered.Content)
+	}
+	if dialogueOf(delivered).Text != "" {
+		t.Errorf("the dropped trace's rendering was published: %q", dialogueOf(delivered).Text)
+	}
+}
+
+// TestReasoningNoteEstablishesRenderingAndWhitespaceDialogue pins P1-2's second half: a note answers a
+// record whose Content was only the reader's rendering with the envelope alone, and one whose Content was
+// whitespace with no separator trailing text that is not dialogue.
+func TestReasoningNoteEstablishesRenderingAndWhitespaceDialogue(t *testing.T) {
+	trace := "rendered"
+	read := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "note-shapes", Cwd: "/work"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Dialogue: "go", DialogueProjected: true, SourceUUID: "u0"},
+			{Ordinal: 1, Role: "assistant", ContentRendersThinking: true, Thinking: trace,
+				Content: "[Thinking]\n" + trace + "\n[/Thinking]", SourceUUID: "a1",
+				SourceParentUUID: "u0",
+				ToolCalls:        []ToolCall{{ToolUseID: "toolu_1", Name: "Read", InputJSON: `{}`}}},
+			{Ordinal: 2, Role: "assistant", Thinking: "spaced", Content: "  \n ",
+				SourceUUID: "a2", SourceParentUUID: "a1"},
+			{Ordinal: 3, Role: "assistant", Thinking: "worded", Content: "words",
+				SourceUUID: "a3", SourceParentUUID: "a2"},
+		},
+	}
+	run := mustReasoningRun(t, read, reasoningTestOptions(TargetCodex, ReasoningModeNote))
+	envelope := func(ordinal, bytes int, digest, body string) string {
+		return reasoningHeader(ReasoningModeNote, claudeCodeProvider, ordinal, bytes, digest) +
+			"\n" + body + "\n" + reasoningNoteClosingDelimiter
+	}
+	rendered := run.outcome.conversation.Messages[1]
+	if !rendered.DialogueProjected ||
+		rendered.Dialogue != envelope(1, len(trace), fullSHA256(trace), trace) {
+		t.Errorf("the rendering-only record's dialogue = %q", rendered.Dialogue)
+	}
+	spaced := run.outcome.conversation.Messages[2]
+	if got := dialogueOf(spaced).Text; got != envelope(2, len("spaced"), fullSHA256("spaced"), "spaced") {
+		t.Errorf("the whitespace record's dialogue = %q", got)
+	}
+	worded := run.outcome.conversation.Messages[3]
+	if got := dialogueOf(worded).Text; !strings.HasSuffix(got, "\n[/ccc:reasoning]\n\nwords") {
+		t.Errorf("the record with words lost them or their separator: %q", got)
+	}
+}
+
+// TestReasoningAuditMeasuresTheNoteEnvelopeAlone pins P2-4: output_bytes and output_sha256 describe the
+// note the trace produced, not the record's dialogue with it.
+func TestReasoningAuditMeasuresTheNoteEnvelopeAlone(t *testing.T) {
+	read := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "note-audit", Cwd: "/work"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Dialogue: "go", DialogueProjected: true},
+			{Ordinal: 1, Role: "assistant", Dialogue: "the answer", DialogueProjected: true,
+				Thinking: "a trace"},
+		},
+	}
+	run := mustReasoningRun(t, read, reasoningTestOptions(TargetCodex, ReasoningModeNote))
+	envelope := reasoningHeader(ReasoningModeNote, claudeCodeProvider, 1, len("a trace"),
+		fullSHA256("a trace")) + "\na trace\n" + reasoningNoteClosingDelimiter
+	audit := run.report.Traces[0]
+	if audit.OutputBytes != len(envelope) || audit.OutputSHA256 != fullSHA256(envelope) {
+		t.Errorf("the audit row = %+v, want the %d-byte envelope alone", audit, len(envelope))
+	}
+	if got := dialogueOf(run.outcome.conversation.Messages[1]).Text; got != envelope+"\n\nthe answer" {
+		t.Errorf("the noted dialogue = %q", got)
+	}
+}
+
+// TestReasoningExcerptSanitizesShortTracesAndBoundsAShortBudget pins P2-5: a trace within the budget is
+// still written back as valid UTF-8 when the source held bytes no reader can decode, and a budget too
+// small for the head/tail separator never emits more than it was given.
+func TestReasoningExcerptSanitizesShortTracesAndBoundsAShortBudget(t *testing.T) {
+	raw := "short \xff trace"
+	read := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "excerpt-short", Cwd: "/work"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Dialogue: "go", DialogueProjected: true},
+			{Ordinal: 1, Role: "assistant", Dialogue: "done", DialogueProjected: true, Thinking: raw},
+		},
+	}
+	run := mustReasoningRun(t, read, reasoningTestOptions(TargetPi, ReasoningModeExcerpt))
+	excerpted := run.outcome.conversation.Messages[1].Thinking
+	if !utf8.ValidString(excerpted) {
+		t.Fatalf("the sanitized trace is not valid UTF-8: %q", excerpted)
+	}
+	if excerpted != strings.ToValidUTF8(raw, "\uFFFD") {
+		t.Errorf("the short trace = %q, want the sanitized bytes", excerpted)
+	}
+	if audit := run.report.Traces[0]; audit.Truncated || audit.Action != ReasoningActionExcerpted {
+		t.Errorf("the audit row = %+v, want an untruncated excerpt", audit)
+	}
+	if body := reasoningExcerptBody("abcdefghij", 3); len(body) > 3 || !utf8.ValidString(body) {
+		t.Errorf("a 3-byte budget emitted %q (%d bytes)", body, len(body))
+	}
+}
+
+// TestReasoningTreatsAMintedSelectionAsNoSelection pins P2-2's flag: a closed selection an earlier stage
+// minted is the unflagged lowering's own, so this run's rows answer the plan's own columns rather than a
+// specification's requirement.
+func TestReasoningTreatsAMintedSelectionAsNoSelection(t *testing.T) {
+	read := reasoningSyntheticConversation()
+	minted, _, err := selectFrom(read, "0-6", false)
+	if err != nil {
+		t.Fatalf("minting the earlier stage's closure: %v", err)
+	}
+	options := reasoningTestOptions(TargetCodex, ReasoningModeDrop)
+	run, err := runReasoning(read, &minted, options)
+	if err != nil {
+		t.Fatalf("running the reasoning transform over a minted closure: %v", err)
+	}
+	if !run.implicit {
+		t.Error("a run whose caller named no --select answered an explicit selection")
+	}
+	writerRows := []SelectionDisposition{
+		{Position: 1, Ordinal: 1, Requirement: requirementName(requirementSelected),
+			Planned: planName(planEmit), Disposition: "emitted", PulledBy: -1},
+	}
+	rows := run.dispositionsWithReasoning(writerRows)
+	if len(rows) != 1 || rows[0].Requirement != "" {
+		t.Errorf("rows = %+v, want the plan's own columns with no requirement", rows)
+	}
+	if rows[0].Reasoning != ReasoningActionDropped {
+		t.Errorf("the row's reasoning column = %q", rows[0].Reasoning)
+	}
+}
+
+// TestReasoningRecomputesUnpairedOverTheRecordsItDelivers pins P2-3: omitting a record also omits the
+// unpaired results it carried, so the count states what the writer receives rather than what the earlier
+// closure held, while the omissions that closure already stated stay reported.
+func TestReasoningRecomputesUnpairedOverTheRecordsItDelivers(t *testing.T) {
+	trace := "the rendered trace"
+	read := Conversation{
+		Source:   SourceIdentity{Provider: claudeCodeProvider, SessionID: "unpaired", Cwd: "/work"},
+		Fidelity: Fidelity{ReadFrom: transcriptRead},
+		Messages: []Message{
+			{Ordinal: 0, Role: "user", Dialogue: "go", DialogueProjected: true, SourceUUID: "u0"},
+			{Ordinal: 1, Role: "assistant", ContentRendersThinking: true, Thinking: trace,
+				Content: "[Thinking]\n" + trace + "\n[/Thinking]\nbeside", SourceUUID: "a1",
+				SourceParentUUID: "u0",
+				ToolResults:      []ToolResult{{ToolUseID: "call-nobody-made", ContentRaw: "output"}}},
+			{Ordinal: 2, Role: "assistant", Dialogue: "kept", DialogueProjected: true,
+				SourceUUID: "a2", SourceParentUUID: "a1"},
+		},
+	}
+	selection, report, err := selectFrom(read, "0-2", false)
+	if err != nil {
+		t.Fatalf("selecting the read: %v", err)
+	}
+	if report.UnpairedToolResults.Count != 1 {
+		t.Fatalf("the read's unpaired results = %+v, want one", report.UnpairedToolResults)
+	}
+	selection.withheld = []Message{{Ordinal: 9, Role: "assistant", IsSidechain: true}}
+	selection.inactiveBranch, selection.unresolvedParents = 2, 3
+	spec := "0-2"
+	run, err := runReasoning(read, &selection, ContinueOptions{
+		Target: TargetCodex, Selection: &spec, Reasoning: new(ReasoningModeDrop),
+	})
+	if err != nil {
+		t.Fatalf("running the transform over the selection: %v", err)
+	}
+	if !run.outcome.omitted[1] {
+		t.Fatalf("omitted = %v, want the emptied record", run.outcome.omitted)
+	}
+	product := run.selection
+	if product.unpaired != 0 {
+		t.Errorf("unpaired = %d, want the delivered records' own count", product.unpaired)
+	}
+	if len(product.withheld) != 1 || product.inactiveBranch != 2 || product.unresolvedParents != 3 {
+		t.Errorf("the closures' omissions = %d/%d/%d, want 1/2/3", len(product.withheld),
+			product.inactiveBranch, product.unresolvedParents)
+	}
+}

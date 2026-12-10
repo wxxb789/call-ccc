@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -82,6 +83,15 @@ func runReasoningRoute(
 
 func reasoningModeOptions(mode string) func(*ContinueOptions) {
 	return func(options *ContinueOptions) { options.Reasoning = new(mode) }
+}
+
+func encodedReport(t *testing.T, result ContinueResult) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("encoding the conversion report: %v", err)
+	}
+	return encoded
 }
 
 func reasoningLossCount(result ContinueResult, category string) (int, bool) {
@@ -553,5 +563,201 @@ func TestReasoningDispositionNamesEveryExcludedRecord(t *testing.T) {
 	if row.Redaction != RedactionDispositionOmitted {
 		t.Errorf("the excluded record's redaction column = %q, want %q",
 			row.Redaction, RedactionDispositionOmitted)
+	}
+}
+
+// runReasoningSyntheticRoute converts a document a case builds by hand, through the real pipeline and a
+// fake reader: the run keeps every stage's own answers rather than a fixture's, and the source bytes it
+// measures are a file the case wrote.
+func runReasoningSyntheticRoute(
+	t *testing.T, read Conversation, mutate func(*ContinueOptions),
+) reasoningRouteRun {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatalf("writing the source bytes: %v", err)
+	}
+	read.Source.SourcePath = path
+	options := ContinueOptions{
+		Ref: Ref{Provider: read.Source.Provider, ID: read.Source.SessionID}, Target: TargetCodex,
+		Config: fixtureConfig(t), Reader: &summaryFakeReader{conversation: read},
+		TargetHome: t.TempDir(), TargetBinary: missingTargetBinary, Verify: VerifyNone,
+	}
+	if mutate != nil {
+		mutate(&options)
+	}
+	result, err := Continue(context.Background(), options)
+	if err != nil {
+		t.Fatalf("continuing the synthetic session: %v", err)
+	}
+	data, err := os.ReadFile(result.TargetSession.Path)
+	if err != nil {
+		t.Fatalf("reading the installed session: %v", err)
+	}
+	return reasoningRouteRun{result: result, bytes: data}
+}
+
+// TestReasoningKeepsTheUnflaggedLossesForWithheldAndOffLineRows is P1-1's end-to-end arm: records the
+// unflagged walk withholds or leaves off a linear target's line are never rewritten or audited, so the
+// losses the writer reports for them, and the count of notes it writes, stay the unflagged answers.
+func TestReasoningKeepsTheUnflaggedLossesForWithheldAndOffLineRows(t *testing.T) {
+	baseline := runReasoningSyntheticRoute(t, reasoningBranchConversation(), nil)
+	for _, category := range []string{"sidechain_messages", "inactive_branch_records"} {
+		if count, present := reasoningLossCount(baseline.result, category); !present || count == 0 {
+			t.Fatalf("the unflagged run reports %s = %d (present=%t)", category, count, present)
+		}
+	}
+	flagged := runReasoningSyntheticRoute(t, reasoningBranchConversation(),
+		reasoningModeOptions(ReasoningModeNote))
+	for _, category := range []string{"sidechain_messages", "inactive_branch_records"} {
+		want, _ := reasoningLossCount(baseline.result, category)
+		got, present := reasoningLossCount(flagged.result, category)
+		if !present || got != want {
+			t.Errorf("%s = %d (present=%t), want the unflagged %d", category, got, present, want)
+		}
+	}
+	audited := map[int]string{}
+	for _, trace := range flagged.result.Conversion.Reasoning.Traces {
+		audited[trace.Ordinal] = trace.Action
+	}
+	for _, ordinal := range []int{3, 6} {
+		if _, present := audited[ordinal]; present {
+			t.Errorf("ordinal %d was audited: %v", ordinal, audited)
+		}
+	}
+	if audited[5] != ReasoningActionSkippedNonAssistant {
+		t.Errorf("ordinal 5's action = %q, want the non-assistant skip", audited[5])
+	}
+	demoted, _ := reasoningLossCount(flagged.result, reasoningLossDemoted)
+	written := 0
+	for _, trace := range flagged.result.Conversion.Reasoning.Traces {
+		envelope := "mode=note source=claude ordinal=" + strconv.Itoa(trace.Ordinal) + " orig_bytes="
+		present := bytes.Contains(flagged.bytes, []byte(envelope))
+		if present != (trace.Action == ReasoningActionNoted) {
+			t.Errorf("ordinal %d was %s and its envelope present = %t", trace.Ordinal,
+				trace.Action, present)
+		}
+		if present {
+			written++
+		}
+	}
+	if written != demoted {
+		t.Errorf("%d note(s) written against reasoning_traces_demoted_to_note = %d", written, demoted)
+	}
+	for _, absent := range []string{"abandoned trace", "sidechain trace"} {
+		if bytes.Contains(flagged.bytes, []byte(absent)) {
+			t.Errorf("the target holds %q from a record the unflagged walk never delivers", absent)
+		}
+	}
+}
+
+// TestReasoningRedactsEveryTraceTheTargetsHoldNoNativeSlotFor is P1-1's zero-leak arm and P2-1's scan
+// arm: a reasoning-only row the target has no native slot for is handed to the transform rather than
+// withheld before it, so its trace is redacted first and the transform's own action and the redaction's
+// span are both reported.
+func TestReasoningRedactsEveryTraceTheTargetsHoldNoNativeSlotFor(t *testing.T) {
+	soaked := func(mode string) func(*ContinueOptions) {
+		return func(options *ContinueOptions) {
+			options.Redact = new(RedactionCategorySecrets)
+			options.Reasoning = new(mode)
+		}
+	}
+	noted := runReasoningSyntheticRoute(t, reasoningBranchConversation(), soaked(ReasoningModeNote))
+	spans := map[int]bool{}
+	for _, span := range noted.result.Conversion.Redaction.RedactedSpans {
+		if span.Kind == RedactionSpanReasoning {
+			spans[span.Ordinal] = true
+		}
+	}
+	for _, ordinal := range []int{1, 2, 4, 5} {
+		if !spans[ordinal] {
+			t.Errorf("ordinal %d's surviving trace was not scanned", ordinal)
+		}
+	}
+	if spans[3] || spans[6] {
+		t.Errorf("a record the unflagged walk never delivers was scanned: %v", spans)
+	}
+	if count, _ := reasoningLossCount(noted.result, redactionLossReasoning); count != 4 {
+		t.Errorf("redacted_reasoning = %d, want the four surviving traces", count)
+	}
+	if count, _ := reasoningLossCount(noted.result, reasoningLossDemoted); count != 3 {
+		t.Errorf("reasoning_traces_demoted_to_note = %d, want three", count)
+	}
+	if payload := encodedReport(t, noted.result); bytes.Contains(payload, []byte(reasoningSecretValue)) {
+		t.Error("the report holds the secret")
+	}
+	if !bytes.Contains(noted.bytes, []byte("[ccc:reasoning mode=note")) {
+		t.Error("the noted run wrote no envelope")
+	}
+	if bytes.Contains(noted.bytes, []byte(reasoningSecretValue)) {
+		t.Error("the target holds the secret")
+	}
+	dropped := runReasoningSyntheticRoute(t, reasoningBranchConversation(), soaked(ReasoningModeDrop))
+	for _, span := range dropped.result.Conversion.Redaction.RedactedSpans {
+		if span.Kind == RedactionSpanReasoning {
+			t.Errorf("a dropped trace was scanned: ordinal %d", span.Ordinal)
+		}
+	}
+	if count, _ := reasoningLossCount(dropped.result, reasoningLossDropped); count != 4 {
+		t.Errorf("reasoning_traces_dropped = %d, want four", count)
+	}
+	if count, present := reasoningLossCount(dropped.result, reasoningLossDemoted); present && count != 0 {
+		t.Errorf("a drop run reports %d demoted traces", count)
+	}
+	if bytes.Contains(dropped.bytes, []byte(reasoningSecretValue)) ||
+		bytes.Contains(encodedReport(t, dropped.result), []byte(reasoningSecretValue)) {
+		t.Error("the drop run leaked the secret")
+	}
+	if bytes.Contains(dropped.bytes, []byte("[ccc:reasoning mode=note")) {
+		t.Error("the drop run wrote a note")
+	}
+}
+
+// TestReasoningComposedWithRedactionAndSummaryKeepsEveryDispositionColumn pins P2-2's table: every stage
+// states its own column on every record, and a run that named no --select states no requirement.
+func TestReasoningComposedWithRedactionAndSummaryKeepsEveryDispositionColumn(t *testing.T) {
+	style, policy := SummaryStyleBrief, CompactionPolicyLight
+	light := 512
+	compose := func(selection *string) func(*ContinueOptions) {
+		return func(options *ContinueOptions) {
+			options.Redact = new(RedactionCategorySecrets)
+			options.Reasoning = new(ReasoningModeNote)
+			options.Compact = &policy
+			options.CompactMaxBytes = &light
+			options.ProtectRecent = new(0)
+			options.Summary = &style
+			options.Selection = selection
+		}
+	}
+	for _, arm := range []struct {
+		name      string
+		selection *string
+	}{
+		{name: "implicit"},
+		{name: "explicit", selection: new("0-4")},
+	} {
+		t.Run(arm.name, func(t *testing.T) {
+			run := runReasoningSyntheticRoute(t, reasoningBranchConversation(), compose(arm.selection))
+			rows := run.result.Conversion.Dispositions
+			if len(rows) == 0 {
+				t.Fatal("the composed run reports no disposition table")
+			}
+			for _, row := range rows {
+				if row.Redaction == "" || row.Reasoning == "" || row.Compaction == "" ||
+					row.Summary == "" {
+					t.Errorf("row %d does not reconcile every column: %+v", row.Position, row)
+				}
+				if arm.selection == nil && row.Requirement != "" {
+					t.Errorf("row %d states requirement %q on a run that named none",
+						row.Position, row.Requirement)
+				}
+				if arm.selection != nil && row.Requirement == "" {
+					t.Errorf("row %d states no requirement under --select", row.Position)
+				}
+			}
+			if arm.selection == nil && run.result.Conversion.Selection != nil {
+				t.Error("a run that named no --select reported a selection")
+			}
+		})
 	}
 }
