@@ -12,7 +12,7 @@ import (
 )
 
 func testRedactionOptions(categories string, patterns ...string) ContinueOptions {
-	options := ContinueOptions{}
+	options := ContinueOptions{Target: TargetCodex}
 	if categories != "" {
 		options.Redact = new(categories)
 	}
@@ -212,7 +212,10 @@ func TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets(t *testing.T) 
 	raw := `{"endpoint":"https:\/\/svc:hunter2hunter2@example.invalid\/v1",` +
 		`"note":"api\u005fkey = \"abcabcabcabcabcabc\"",` +
 		`"nested":["redaction.fixture@example.invalid","CCC-CUSTOM-7f3a9c"],"credentials":{"api_key":"abcabcabcabcabcabc"},"count":2}`
-	next, facts := redactJSONText(raw, matcher)
+	next, facts, err := redactJSONText(raw, matcher)
+	if err != nil {
+		t.Fatalf("redacting the payload: %v", err)
+	}
 	if len(facts) == 0 {
 		t.Fatal("the escaped payload answered no redaction")
 	}
@@ -250,18 +253,22 @@ func TestRedactionJSONToolPayloadsStayValidAndCatchEscapedSecrets(t *testing.T) 
 func TestRedactionJSONLeavesAPayloadWithoutMatchesByteIdentical(t *testing.T) {
 	matcher := mustRedactionMatcher(t, testRedactionOptions(RedactionCategorySecrets))
 	raw := `{"file_path":"/home/user/code/redaction/.env","limit":400}`
-	next, facts := redactJSONText(raw, matcher)
+	next, facts, err := redactJSONText(raw, matcher)
+	if err != nil {
+		t.Fatalf("redacting the payload: %v", err)
+	}
 	if next != raw || len(facts) != 0 {
 		t.Errorf("a payload without matches changed: %q -> %q", raw, next)
 	}
 	short := `{"password":"hunter2"}`
-	if next, facts := redactJSONText(short, matcher); next != short || len(facts) != 0 {
+	if next, facts, err := redactJSONText(short, matcher); err != nil || next != short || len(facts) != 0 {
 		t.Errorf("a short assignment value was redacted: %q (%d fact(s))", next, len(facts))
 	}
 }
 
 func TestRedactionCustomPatternsAreStandaloneAndAuditedByIndex(t *testing.T) {
-	options := ContinueOptions{RedactPatterns: []string{`ONE-[0-9]{2}`, `TWO-[a-z]{3}`}}
+	options := ContinueOptions{Target: TargetCodex,
+		RedactPatterns: []string{`ONE-[0-9]{2}`, `TWO-[a-z]{3}`}}
 	settings, err := newRedactionSettings(options)
 	if err != nil {
 		t.Fatalf("building the settings: %v", err)
@@ -506,7 +513,8 @@ func TestRedactionPreserveAndRegionClassesReconcile(t *testing.T) {
 	conversation := redactionTestConversation()
 	preserve := "0"
 	run := mustRedactionRun(t, conversation,
-		ContinueOptions{Redact: new(RedactionCategorySecrets + "," + RedactionCategoryPII),
+		ContinueOptions{Target: TargetCodex,
+			Redact:         new(RedactionCategorySecrets + "," + RedactionCategoryPII),
 			RedactPreserve: &preserve})
 	run.finalize(nil, false)
 	if run.report.PreservedRegions.Count != 1 ||

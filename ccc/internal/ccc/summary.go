@@ -329,7 +329,7 @@ func runSummaryWithBinding(
 		if redactor != nil {
 			next, facts := redactor.redactText(body)
 			body = next
-			redactionSpans = redactionSpansFor(-1, -1, RedactionSpanSummaryBody, "", facts)
+			redactionSpans = redactionSpansFor(-1, -1, -1, RedactionSpanSummaryBody, "", facts)
 		}
 	} else {
 		body, truncated = boundSummaryBody(renderSummaryBody(artifact, span), settings.maxBytes)
@@ -969,7 +969,18 @@ func summaryHandoffPlace(stream Conversation, retained []int) (insert, boundary 
 func closeSummaryStream(
 	combined Conversation, origin []int, source boundSource,
 ) (closedSelection, error) {
-	binding := keepAll(combined)
+	return closeDeliveredStream(combined, origin, identityPositions(len(combined.Messages)), source)
+}
+
+// closeDeliveredStream closes the records a caller delivers over the document it is about to write. Every
+// record of that document keeps a decision -- a writer requires one per handle -- while only the delivered
+// positions become carried records and units. Origin answers, per document position, the source record
+// whose facts the read established: the identity for a rewrite that keeps every record, the summary's own
+// mapping for the stream it reduced.
+func closeDeliveredStream(
+	stream Conversation, origin, delivered []int, source boundSource,
+) (closedSelection, error) {
+	binding := keepAll(stream)
 	handles := binding.recordHandles()
 	if len(origin) != len(handles) {
 		return closedSelection{}, errBindingGap
@@ -980,6 +991,13 @@ func closeSummaryStream(
 	bounds := make([]boundRecord, len(handles))
 	positionOf := make(map[recordHandle]int, len(handles))
 	ordinalOf := make(map[recordHandle]int, len(handles))
+	carried := make([]bool, len(handles))
+	for _, position := range delivered {
+		if position < 0 || position >= len(handles) {
+			return closedSelection{}, errBindingGap
+		}
+		carried[position] = true
+	}
 	for index, handle := range handles {
 		bound, held := binding.record(handle)
 		if !held {
@@ -990,24 +1008,32 @@ func closeSummaryStream(
 		ordinalOf[handle] = bound.message.Ordinal
 	}
 	product := closedSelection{binding: binding}
-	product.records = make([]closedRecord, 0, len(handles))
-	for index, handle := range handles {
-		bound := bounds[index]
+	product.records = make([]closedRecord, 0, len(delivered))
+	for index, bound := range bounds {
+		if !carried[index] {
+			continue
+		}
 		product.records = append(product.records, closedRecord{
-			id: handle, message: bound.message, requirement: requirementSelected, pulledBy: -1,
+			id: handles[index], message: bound.message, requirement: requirementSelected, pulledBy: -1,
 		})
+	}
+	for index, bound := range bounds {
+		requirement, planned := requirementNotRequired, planOmit
+		if carried[index] {
+			requirement, planned = requirementSelected, planEmit
+		}
 		product.decisions = append(product.decisions, selectionDecision{
-			kind: occurrenceRecord, record: handle, ordinal: bound.message.Ordinal,
-			required: requirementSelected, planned: planEmit,
+			kind: occurrenceRecord, record: handles[index], ordinal: bound.message.Ordinal,
+			required: requirement, planned: planned,
 		})
 		for callIndex := range bound.message.ToolCalls {
-			planned := planEmit
+			callPlan := planned
 			if invocationUnit(bound, callIndex).Call != callIndex {
-				planned = planOmit
+				callPlan = planOmit
 			}
 			product.decisions = append(product.decisions, selectionDecision{
-				kind: occurrenceCall, record: handle, call: callIndex, ordinal: bound.message.Ordinal,
-				required: requirementSelected, planned: planned,
+				kind: occurrenceCall, record: handles[index], call: callIndex, ordinal: bound.message.Ordinal,
+				required: requirement, planned: callPlan,
 			})
 		}
 		for _, result := range bound.results {
@@ -1015,34 +1041,41 @@ func closeSummaryStream(
 			if !held {
 				return closedSelection{}, errBindingGap
 			}
-			planned := planOmit
-			if facts.Linked {
-				planned = planEmit
-				if callPosition, placed := positionOf[facts.Call.Record]; !placed ||
-					callPosition > index {
+			resultPlan := planOmit
+			if carried[index] && facts.Linked {
+				callPosition, placed := positionOf[facts.Call.Record]
+				if !placed || callPosition > index {
 					return closedSelection{}, fmt.Errorf(
 						"%w: the tool call recorded at ordinal %d and the result recorded at ordinal %d "+
 							"that answers it would be carried with the result first",
 						ErrUnrepresentableOrder, ordinalOf[facts.Call.Record], bound.message.Ordinal)
 				}
+				if carried[callPosition] {
+					resultPlan = planEmit
+				}
 			}
 			product.decisions = append(product.decisions, selectionDecision{
-				kind: occurrenceResult, record: handle, result: result, ordinal: bound.message.Ordinal,
-				required: requirementSelected, planned: planned,
+				kind: occurrenceResult, record: handles[index], result: result,
+				ordinal: bound.message.Ordinal, required: requirement, planned: resultPlan,
 			})
 		}
 	}
-	for _, bound := range bounds {
+	for index, bound := range bounds {
 		for _, result := range bound.results {
 			facts, held := binding.result(result)
 			if !held {
 				return closedSelection{}, errBindingGap
 			}
 			if facts.Linked {
-				product.units = append(product.units, closedUnit{call: facts.Call, result: result})
+				if callPosition, placed := positionOf[facts.Call.Record]; carried[index] && placed &&
+					carried[callPosition] {
+					product.units = append(product.units, closedUnit{call: facts.Call, result: result})
+				}
 				continue
 			}
-			product.unpaired++
+			if carried[index] {
+				product.unpaired++
+			}
 		}
 	}
 	return product, nil

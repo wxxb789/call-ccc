@@ -75,10 +75,14 @@ var piiRedactionRules = []redactionRule{
 		expr: regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`)},
 	{id: "pii:ssn", category: RedactionCategoryPII,
 		expr: regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`)},
+	// Both phone rules take the number's own group out of a match whose first byte is the separator
+	// before it: RE2 has no look-behind, and a number that continues an identifier is not a number.
 	{id: "pii:phone", category: RedactionCategoryPII,
-		expr: regexp.MustCompile(`\b(?:\+1[-. ]?)?\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b`)},
-	{id: "pii:phone_intl", category: RedactionCategoryPII,
-		expr: regexp.MustCompile(`\+\d{1,3}[ .-]\d{2,4}[ .-]\d{3,4}[ .-]\d{3,4}\b`)},
+		group: 1,
+		expr: regexp.MustCompile(
+			`(?:^|[^0-9A-Za-z])((?:\+1[-. ]?)?(?:\(\d{3}\)[-. ]?|\d{3}[-. ])\d{3}[-. ]\d{4}\b)`)},
+	{id: "pii:phone_intl", category: RedactionCategoryPII, group: 1,
+		expr: regexp.MustCompile(`(?:^|[^A-Za-z0-9])(\+\d{1,3}[ .-]\d{2,4}[ .-]\d{3,4}[ .-]\d{3,4}\b)`)},
 	{id: "pii:payment_card", category: RedactionCategoryPII,
 		expr:     regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`),
 		validate: redactionCardValid},
@@ -115,18 +119,7 @@ func (m *redactionMatcher) redactText(text string) (string, []redactionSpanFact)
 	if len(candidates) == 0 {
 		return text, nil
 	}
-	markers := redactionMarkerRanges(text)
-	accepted := make([]redactionMatch, 0, len(candidates))
-	lastEnd := 0
-	for _, candidate := range candidates {
-		for _, piece := range redactionUnmarkedPieces(candidate, markers) {
-			if piece.start < lastEnd {
-				continue
-			}
-			accepted = append(accepted, piece)
-			lastEnd = piece.end
-		}
-	}
+	accepted := redactionAcceptedSpans(candidates, redactionMarkerRanges(text))
 	if len(accepted) == 0 {
 		return text, nil
 	}
@@ -157,20 +150,23 @@ func (m *redactionMatcher) candidates(text string) []redactionMatch {
 	// Leftmost start wins; ties break on the longest span, then the fixed category priority, then the
 	// rule's own order, so two runs over one document answer the same set.
 	sort.SliceStable(matches, func(left, right int) bool {
-		a, b := matches[left], matches[right]
-		if a.start != b.start {
-			return a.start < b.start
-		}
-		if a.end != b.end {
-			return a.end > b.end
-		}
-		if priorityA, priorityB := redactionCategoryPriority(a.category),
-			redactionCategoryPriority(b.category); priorityA != priorityB {
-			return priorityA < priorityB
-		}
-		return a.order < b.order
+		return redactionEarlierMatch(matches[left], matches[right])
 	})
 	return matches
+}
+
+func redactionEarlierMatch(a, b redactionMatch) bool {
+	if a.start != b.start {
+		return a.start < b.start
+	}
+	if a.end != b.end {
+		return a.end > b.end
+	}
+	if priorityA, priorityB := redactionCategoryPriority(a.category),
+		redactionCategoryPriority(b.category); priorityA != priorityB {
+		return priorityA < priorityB
+	}
+	return a.order < b.order
 }
 
 func (rule redactionRule) find(text string) [][2]int {
@@ -229,26 +225,51 @@ func redactionAssignmentKey(key string) bool {
 	return false
 }
 
+// The one text this build treats as already redacted: the marker newRedactionFact writes, and nothing
+// else. A forged `[ccc:redacted <secret>]` in untrusted text therefore shields no bytes at all.
+var redactionMarkerExpr = regexp.MustCompile(
+	`\[ccc:redacted category=(?:secrets|pii|custom) sha256=[0-9a-f]{8}\]`)
+
 func redactionMarkerRanges(text string) [][2]int {
-	const prefix = "[ccc:redacted "
-	var ranges [][2]int
-	for offset := 0; offset < len(text); {
-		start := strings.Index(text[offset:], prefix)
-		if start < 0 {
-			break
-		}
-		start += offset
-		end := strings.IndexByte(text[start:], ']')
-		if end < 0 {
-			// An unterminated prefix is not a marker; it must not hide the markers after it.
-			offset = start + len(prefix)
-			continue
-		}
-		end += start + 1
-		ranges = append(ranges, [2]int{start, end})
-		offset = end
+	indexes := redactionMarkerExpr.FindAllStringIndex(text, -1)
+	ranges := make([][2]int, 0, len(indexes))
+	for _, index := range indexes {
+		ranges = append(ranges, [2]int{index[0], index[1]})
 	}
 	return ranges
+}
+
+func redactionCanonicalMarker(text string) bool {
+	index := redactionMarkerExpr.FindStringIndex(text)
+	return index != nil && index[0] == 0 && index[1] == len(text)
+}
+
+// redactionAcceptedSpans answers the non-overlapping spans to rewrite: every candidate is first clipped
+// against the text's own canonical markers, and the pieces of all candidates are then resolved together.
+// Splitting per candidate before resolving let a later piece stand before an earlier accepted one and be
+// dropped with bytes no other span held.
+func redactionAcceptedSpans(candidates []redactionMatch, markers [][2]int) []redactionMatch {
+	pieces := make([]redactionMatch, 0, len(candidates))
+	for _, candidate := range candidates {
+		pieces = append(pieces, redactionUnmarkedPieces(candidate, markers)...)
+	}
+	sort.SliceStable(pieces, func(left, right int) bool {
+		return redactionEarlierMatch(pieces[left], pieces[right])
+	})
+	accepted := make([]redactionMatch, 0, len(pieces))
+	lastEnd := 0
+	for _, piece := range pieces {
+		if piece.end <= lastEnd {
+			continue
+		}
+		if piece.start < lastEnd {
+			// The head is covered by a span already accepted, and the tail's bytes are still matched ones.
+			piece.start = lastEnd
+		}
+		accepted = append(accepted, piece)
+		lastEnd = piece.end
+	}
+	return accepted
 }
 
 // redactionUnmarkedPieces answers the ranges of one candidate the text's existing markers do not hold,
@@ -288,6 +309,16 @@ func redactionPlaceholder(value string) bool {
 	text := strings.Trim(value, "\"'")
 	if text == "" || strings.HasPrefix(text, "[ccc:redacted ") {
 		return true
+	}
+	return redactionPlaceholderName(text)
+}
+
+// redactionPlaceholderName answers the named stand-ins alone. The reserved marker prefix is not one: a
+// value that merely starts with it can still carry the bytes the marker was written in place of.
+func redactionPlaceholderName(text string) bool {
+	text = strings.Trim(text, "\"'")
+	if text == "" {
+		return false
 	}
 	if strings.ContainsAny(text, "<>${}") {
 		return true

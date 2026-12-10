@@ -12,6 +12,9 @@ type redactionRun struct {
 	settings  redactionSettings
 	report    RedactionReport
 	losses    []Loss
+	// implicit says no --select named the carried records, so the disposition rows answer the plan's own
+	// requirement rather than a specification's.
+	implicit bool
 }
 
 type redactionOutcome struct {
@@ -73,10 +76,11 @@ func runRedaction(
 		}
 	}
 
-	var implicitErr error
 	var source *closedSelection
 	var binding boundSource
 	var positions []int
+	var withheld []Message
+	inactiveBranch, unresolvedParents := 0, 0
 	if selection != nil {
 		source = selection
 		binding = selection.binding
@@ -84,17 +88,29 @@ func runRedaction(
 			return nil, err
 		}
 	} else {
-		var whole closedSelection
-		whole, implicitErr = wholeReadSelection(read)
-		if implicitErr == nil {
-			source = &whole
-			binding = whole.binding
-			if positions, err = carriedPositions(binding, source); err != nil {
-				return nil, err
-			}
-		} else {
-			binding = keepAll(read)
-			positions = allPositions(binding)
+		// An unflagged conversion lowers the read's own line and omits what no target holds; carrying the
+		// raw read into a closed selection would instead ask a writer to revive it (or refuse the whole
+		// run), so the delivered set is the summary's own filtering, applied to the same read.
+		route, routeErr := targetRouteFor(strings.ToLower(strings.TrimSpace(opts.Target)))
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		binding = keepAll(read)
+		positions = allPositions(binding)
+		if positions, inactiveBranch, err = summaryLinePositions(binding, positions); err != nil {
+			return nil, err
+		}
+		if route.Name == TargetCodex || route.Name == TargetOpenCode {
+			var linearInactive int
+			positions, linearInactive, unresolvedParents = summaryLinearInactivePositions(
+				read, binding, positions)
+			inactiveBranch += linearInactive
+		}
+		positions, withheld, err = summaryDeliverablePositions(
+			binding, binding.recordHandles(), positions,
+			summaryDelivery{targeted: true, withholdsReasoningOnly: route.WithholdsReasoningOnly})
+		if err != nil {
+			return nil, err
 		}
 	}
 	plan := newRedactionPlan(read, binding, positions, settings, matcher)
@@ -102,20 +118,26 @@ func runRedaction(
 	if err != nil {
 		return nil, err
 	}
-	run := &redactionRun{outcome: outcome, settings: settings}
+	run := &redactionRun{outcome: outcome, settings: settings, implicit: selection == nil}
 	if len(outcome.spans) == 0 {
 		return run, nil
 	}
-	if source == nil {
-		return nil, implicitErr
+	var product closedSelection
+	if source != nil {
+		// Redaction preserves record, call and result counts and order, so the original closure's own
+		// pairing answers are re-bound over the redacted document rather than re-derived.
+		product, err = rebindSelection(*source, outcome.conversation)
+	} else {
+		product, err = closeDeliveredStream(
+			outcome.conversation, identityPositions(len(outcome.conversation.Messages)), positions, binding)
 	}
-	// Redaction preserves record, call and result counts and order, so the original closure's own
-	// pairing answers are re-bound over the redacted document rather than re-derived.
-	rebound, err := rebindSelection(*source, outcome.conversation)
 	if err != nil {
 		return nil, err
 	}
-	run.selection = &rebound
+	product.withheld = withheld
+	product.inactiveBranch = inactiveBranch
+	product.unresolvedParents = unresolvedParents
+	run.selection = &product
 	return run, nil
 }
 
@@ -150,7 +172,9 @@ func newRedactionPlan(
 		if plan.carried[position] {
 			continue
 		}
-		if settings.regionsSet && regionsName(settings.regions, message.Ordinal) {
+		named := (settings.regionsSet && regionsName(settings.regions, message.Ordinal)) ||
+			(settings.preserveSet && regionsName(settings.preserve, message.Ordinal))
+		if named {
 			plan.notApplicable = append(plan.notApplicable, message.Ordinal)
 		}
 	}
@@ -193,8 +217,10 @@ func (plan *redactionPlan) apply() (redactionOutcome, error) {
 		rows[position] = row
 	}
 	outcome.dispositions = rows
-	for position := range plan.eligible {
-		outcome.eligible = append(outcome.eligible, plan.read.Messages[position].Ordinal)
+	for position := range plan.read.Messages {
+		if plan.eligible[position] {
+			outcome.eligible = append(outcome.eligible, plan.read.Messages[position].Ordinal)
+		}
 	}
 	for position := range plan.carried {
 		if strings.TrimSpace(plan.read.Messages[position].Thinking) != "" {
@@ -215,28 +241,44 @@ func (plan *redactionPlan) redactRecord(
 		if len(facts) > 0 {
 			applyDialogueText(&redacted, next)
 			spans = append(spans, redactionSpansFor(
-				message.Ordinal, position, RedactionSpanDialogue, "", facts)...)
+				message.Ordinal, position, -1, RedactionSpanDialogue, "", facts)...)
 		}
 	}
 	bound, held := plan.binding.record(plan.handles[position])
 	if !held {
 		return Message{}, nil, errBindingGap
 	}
+	written := make(map[int]string, len(redacted.ToolCalls))
 	for index := range redacted.ToolCalls {
-		if invocationUnit(bound, index).Call != index {
+		call := &redacted.ToolCalls[index]
+		// The path is the call's own evidence and never part of the argument object, so a target's
+		// summary of it is redacted exactly where the call is.
+		path, pathFacts := plan.matcher.redactText(call.FilePath)
+		if len(pathFacts) > 0 {
+			call.FilePath = path
+			spans = append(spans, redactionSpansFor(
+				message.Ordinal, position, index, RedactionSpanToolInput, call.ToolUseID, pathFacts)...)
+		}
+		if unit := invocationUnit(bound, index); unit.Call != index {
 			// A later row of one invocation the read projected across several (a Codex multi-file
-			// apply_patch): the writer coalesces the group to its head, so redacting a later copy would
-			// add a duplicate audit row for bytes the target does not carry twice.
+			// apply_patch): the writer coalesces the group to its head, so the row carries the head's
+			// rewritten input while the unit's spans stay counted once.
+			if head, applied := written[unit.Call]; applied {
+				call.InputJSON = head
+			}
 			continue
 		}
-		call := &redacted.ToolCalls[index]
-		next, facts := redactJSONText(call.InputJSON, plan.matcher)
+		next, facts, err := redactJSONText(call.InputJSON, plan.matcher)
+		if err != nil {
+			return Message{}, nil, err
+		}
+		written[index] = next
 		if len(facts) == 0 {
 			continue
 		}
 		call.InputJSON = next
 		spans = append(spans, redactionSpansFor(
-			message.Ordinal, position, RedactionSpanToolInput, call.ToolUseID, facts)...)
+			message.Ordinal, position, index, RedactionSpanToolInput, call.ToolUseID, facts)...)
 	}
 	for index := range redacted.ToolResults {
 		result := &redacted.ToolResults[index]
@@ -252,15 +294,35 @@ func (plan *redactionPlan) redactRecord(
 			continue
 		}
 		text, blocks := resultText(*result)
-		if blocks > 0 || text == "" || strings.TrimSpace(text) == "" {
+		if blocks > 0 {
+			// A mixed text + image payload holds text no target reads as its content: the text blocks are
+			// rewritten in place and every block that is not text stays byte-identical.
+			next, matches, err := redactResultBlocks(result.ContentRaw, plan.matcher)
+			if err != nil {
+				return Message{}, nil, err
+			}
+			if len(matches) == 0 {
+				continue
+			}
+			spans = append(spans, redactionSpansFor(
+				message.Ordinal, position, index, RedactionSpanToolResult, result.ToolUseID, matches)...)
+			result.ContentRaw = next
+			result.ContentDecoded = false
+			result.ContentSize = len(next)
 			continue
 		}
-		next, matches := redactJSONText(text, plan.matcher)
+		if text == "" || strings.TrimSpace(text) == "" {
+			continue
+		}
+		next, matches, err := redactJSONText(text, plan.matcher)
+		if err != nil {
+			return Message{}, nil, err
+		}
 		if len(matches) == 0 {
 			continue
 		}
 		spans = append(spans, redactionSpansFor(
-			message.Ordinal, position, RedactionSpanToolResult, result.ToolUseID, matches)...)
+			message.Ordinal, position, index, RedactionSpanToolResult, result.ToolUseID, matches)...)
 		result.ContentRaw = next
 		result.ContentDecoded = true
 		result.ContentSize = len(next)
@@ -269,12 +331,12 @@ func (plan *redactionPlan) redactRecord(
 }
 
 func redactionSpansFor(
-	ordinal, position int, kind, toolUseID string, facts []redactionSpanFact,
+	ordinal, position, slot int, kind, toolUseID string, facts []redactionSpanFact,
 ) []RedactionSpan {
 	spans := make([]RedactionSpan, 0, len(facts))
 	for _, fact := range facts {
 		spans = append(spans, RedactionSpan{
-			Ordinal: ordinal, Position: position, Kind: kind, ToolUseID: toolUseID,
+			Ordinal: ordinal, Position: position, slot: slot, Kind: kind, ToolUseID: toolUseID,
 			Category: fact.category, RuleID: fact.ruleID, OriginalBytes: fact.originalBytes,
 			ReplacementBytes: fact.replacementBytes, RedactedSHA256: fact.sha256, Marker: fact.marker,
 		})
@@ -363,10 +425,9 @@ func redactionLosses(spans []RedactionSpan, summaryBody bool) []Loss {
 	// dialogue are one redacted body.
 	modified := map[string]map[string]bool{}
 	for _, span := range spans {
-		key := strconv.Itoa(span.Position)
-		if span.Kind != RedactionSpanDialogue {
-			key += "|" + span.ToolUseID
-		}
+		// The occurrence slot, not the tool id: two id-less calls on one record are two bodies, and a
+		// record's path and its argument object are two bodies of the same call.
+		key := strconv.Itoa(span.Position) + ":" + strconv.Itoa(span.slot)
 		if modified[span.Kind] == nil {
 			modified[span.Kind] = map[string]bool{}
 		}
@@ -416,6 +477,10 @@ func (run *redactionRun) dispositionsWithRedaction(
 	copy(rows, writerRows)
 	for index := range rows {
 		rows[index].Redaction = marks[rows[index].Position]
+		if run.implicit {
+			// No specification named these records: the writer's plan columns stand (Q-0010-06).
+			rows[index].Requirement = ""
+		}
 	}
 	return rows
 }

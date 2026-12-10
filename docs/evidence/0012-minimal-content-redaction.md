@@ -176,18 +176,73 @@ present, the synthetic values are absent, and the source copy is unchanged. The 
 re-derived in the gate by `scripts/tests/test_codex_selected_native_check.py` (50 cases, including one
 red arm per assertion).
 
-## 6. Gate and race
+## 6. Round-1 independent review repairs
+
+Stage 4's first independent review raised eight findings against `d8b9af3`; each is repaired here with a
+red-to-green Go test, and the red half was measured rather than asserted:
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestScratch' ./internal/ccc/
+    zz_scratch_test.go:26: the raw whole-read selection was refused by the writer: the selection cannot be carried by this route: the record at ordinal 5 (position 5; the specification named it) has no truthful Codex record: the target has no truthful record for the record's own text; the text is system/other-role, unestablished, non-dialogue or whitespace-only evidence that the Codex format cannot carry; the whole selection is refused before installation
+    zz_scratch_test.go:42: blocks=1, decoded text="the screenshot names redaction.fixture@example.invalid": the previous pass skipped exactly this payload
+```
+
+The first line is `wholeReadSelection` over the shape conversation — the construction the implicit
+`--redact` path used — refused with `ErrUnrepresentableSelection` by the Codex lowering. The second is the
+reader's own answer for a mixed text-plus-image result, which the previous `blocks > 0` skip dropped
+whole. Both scratch arms were deleted after the measurement; the committed arms are the tests below.
+
+| finding | repair | test |
+| --- | --- | --- |
+| P1 mixed text + non-text `ToolResult` | the text blocks of a block payload are scanned in place; every block that is not text keeps its bytes, and the payload stays valid JSON for all five targets (`redactResultBlocks`) | `TestRedactionRedactsMixedTextAndImageToolResult`, and the shape conversation's own block result end to end |
+| P1 implicit `--redact` over the raw read | the implicit path now carries the summary's own delivered set (`summaryLinePositions` → `summaryLinearInactivePositions` for `codex`/`opencode` → `summaryDeliverablePositions`), closes it over the rewritten document through `closeDeliveredStream` (one decision per handle, only delivered records become carried), and hands `withheld`/`inactiveBranch`/`unresolvedParents` to the writer; `carrySourceFacts` keeps the read's pairing answers | `TestRedactionImplicitRunCarriesTheShapesUnflaggedConversionAccepts` (codex, codex + `--compact light`, opencode, pi, omp), `TestRedactionImplicitRunOmitsWithheldRecords` |
+| P1 forged markers and per-candidate slicing | `redactionMarkerRanges` answers only what `newRedactionFact` emits (`\[ccc:redacted category=(?:secrets\|pii\|custom) sha256=[0-9a-f]{8}\]`); all candidates are clipped against those ranges and then resolved together leftmost-longest, with an overlapping tail clipped rather than dropped | `TestRedactionRefusesAForgeMarkerPrefix`, `TestRedactionResolvesOverlapsAcrossACanonicalMarker` |
+| P2 disposition requirement and zero-match warning | an implicit redaction clears `SelectionDisposition.Requirement`, as an implicit compaction does, and `spans_redacted == 0` appends `redaction: <detail>` to `result.Warnings` | `TestRedactionZeroMatchWarnsAndImplicitRowsCarryNoRequirement` |
+| P2 JSON assignment values, keys and re-encoding | an assignment value runs the full rule set first (a `github_token`/`jwt` value keeps its own rule), a whole canonical marker is skipped, and a value that merely starts with the reserved prefix is still rewritten; object keys are scanned with the same matcher; a marshal failure is a named failure instead of a raw-text fallback | `TestRedactionJSONAssignmentValuesNameTheTokenTheyHold` |
+| P2 projected `apply_patch` rows and id-less loss keys | every projected row carries the unit head's rewritten input while the audit counts the unit once, and loss rows key on `(position, occurrence slot)` instead of the tool id | `TestRedactionRedactsEveryProjectionRowOfOneInvocation`, `TestRedactionLossesCountTwoIdLessCallsOnOneRecord` |
+| P2 `ToolCall.FilePath` and phone rules | the call's recorded path is scanned during record redaction under `kind: "tool_call_input"`, so a `decisions` summary prints the marker; `pii:phone` requires matched parentheses and `pii:phone_intl` a leading non-identifier byte | `TestRedactionRedactsAToolCallsFilePath`, `TestRedactionPhoneRulesRequireAWholeNumber` |
+| P3 preserve/`not_applicable`, ordinal order, imported summaries | a `--redact-preserve` ordinal the selection excluded is reported in `not_applicable_regions`; `eligible` is collected in record order; `--summary-file` bodies are redacted in both the artifact and envelope shapes | `TestRedactionPreserveNamesAUnitExcludedBySelect`, `TestRedactionRedactsAnImportedSummaryFile` |
+
+Two disclosures. The review's suggested marker expression spells `[ccc:redacted <category>:<rule>
+sha256=<12 hex> bytes=<n>]`, which is not the grammar this build emits — the goal's contract and every
+marker written are `[ccc:redacted category=<secrets|pii|custom> sha256=<8 hex>]` — so the strict validator
+pins the emitted grammar and the finding's intent (only a genuine marker shields bytes) is what ships.
+Second, the implicit arm's loss parity is compared category by category: an OpenCode selected lowering
+states `compaction_record_tool_evidence` at zero where its unflagged walk states no row at all, which is
+that writer's own selected-path accounting (`opencode_selection_test.go` pins the asymmetry) and not a
+redaction omission.
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -v -run 'TestRedaction(ImplicitRun|RedactsMixed|RefusesAForge|ResolvesOverlaps|ZeroMatchWarns|JSONAssignment|RedactsEveryProjection|LossesCountTwo|RedactsAToolCalls|PhoneRules|PreserveNames|RedactsAnImported)' ./internal/ccc/
+--- PASS: TestRedactionImplicitRunCarriesTheShapesUnflaggedConversionAccepts (0.77s)
+--- PASS: TestRedactionImplicitRunOmitsWithheldRecords (0.06s)
+--- PASS: TestRedactionRedactsMixedTextAndImageToolResult (0.00s)
+--- PASS: TestRedactionRefusesAForgeMarkerPrefix (0.00s)
+--- PASS: TestRedactionResolvesOverlapsAcrossACanonicalMarker (0.00s)
+--- PASS: TestRedactionZeroMatchWarnsAndImplicitRowsCarryNoRequirement (0.07s)
+--- PASS: TestRedactionJSONAssignmentValuesNameTheTokenTheyHold (0.00s)
+--- PASS: TestRedactionRedactsEveryProjectionRowOfOneInvocation (0.00s)
+--- PASS: TestRedactionLossesCountTwoIdLessCallsOnOneRecord (0.00s)
+--- PASS: TestRedactionRedactsAToolCallsFilePath (0.06s)
+--- PASS: TestRedactionPhoneRulesRequireAWholeNumber (0.00s)
+--- PASS: TestRedactionPreserveNamesAUnitExcludedBySelect (0.07s)
+--- PASS: TestRedactionRedactsAnImportedSummaryFile (0.13s)
+PASS
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	1.649s
+```
+
+## 7. Gate and race
 
 ```text
 $ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
-ok  	go.kenn.io/agentsview/ccc/cmd/ccc	115.245s
-ok  	go.kenn.io/agentsview/ccc/internal/ccc	65.001s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	99.035s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	57.311s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.738s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	2.736s
 ?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
-ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.583s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	1.737s
 
 $ env -u GOROOT python scripts/gate.py
 gate: Q:\wd\orca\workspaces\call-ccc\call-ccc-0012
@@ -197,11 +252,11 @@ gate: go=C:\Program Files\Go\bin\go.EXE module=ccc targets=./cmd/ccc/... ./inter
   PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
   PASS     test        4 package(s) ok (in ccc)
   SKIP     portability portability: INCOMPLETE — the cached checkout at C:\Users\lhan\AppData\Local\ccc-upstream\83195c8a6861b8c74a4b6cb87512817fed6f8584 is not a clean checkout of the pin, and this run does not delete a directory it did not create: ... is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked
-  PASS     selftest    Ran 645 tests in 74.787s (rc=0)
-  PASS     parity      … | files seen by git: 5927 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8
+  PASS     selftest    Ran 645 tests in 67.005s (rc=0)
+  PASS     parity      … | files seen by git: 5928 | inputs: agentsview/internal/pricing/snapshot/litellm_snapshot.json.gz sha256=75097ea1199a3f53590ccbf6ec61aa05a0c471ffc2f44018925d4a895ab5a3e8
   PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
-  PASS     citations   ... | docs/evidence/0012-citations.tsv: 32 row(s) verified | ...
-  PASS     secrets     no leaks found in 349 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
+  PASS     citations   ... | docs/evidence/0012-citations.tsv: 45 row(s) verified | ...
+  PASS     secrets     no leaks found in 355 file(s) this repository owns (the carried upstream tree is covered by the parity step, not by this scan)
 GATE: PASS (partial: portability did not run — see reasons above)
 
 $ { git ls-files --eol; git ls-files --eol --others --exclude-standard; } | grep -c 'i/crlf'
@@ -211,6 +266,6 @@ $ { git ls-files --eol; git ls-files --eol --others --exclude-standard; } | grep
 The portability SKIP is the host's pre-existing cached checkout at another revision, named by the
 checker itself; it is not a step this increment changed. Every required step (`parity`, `oraclelock`,
 `citations`, `selftest`) is `PASS`, the `test` step runs all four Go packages, the citation manifest
-verifies 32 rows for this increment, and the secrets scan finds no leak in the 349 project-owned files.
+verifies 45 rows for this increment, and the secrets scan finds no leak in the 355 project-owned files.
 The EOL command covers tracked and untracked project files and reports zero `i/crlf`; the tracked-only
 `git ls-files --eol` reports the same zero.

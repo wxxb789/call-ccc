@@ -1,6 +1,6 @@
 # Obligation citations — goal 0012 minimal content redaction.
 # Columns: rule_id, test, package, artifact (the matrix section the pair comes from).
-# This manifest discharges D1–D4 with gate-runnable Go tests.
+# This manifest discharges D1–D4 and their Round-1 review repairs with gate-runnable Go tests.
 #
 # Deliberately left out of this manifest:
 # D5-*  the native Codex load arm is not a Go test: its re-derivation is
@@ -42,3 +42,17 @@ D3-zero-fallback	TestRedactionZeroMatchIdentityFallbackKeepsTheUnflaggedBytes	./
 D4-routes	TestRedactionLowersEverySeamRouteAndKeepsTheSourceIntact	./internal/ccc	multi-target lowering and source immutability
 D4-apply-patch	TestRedactionCoalescesACodexApplyPatchUnit	./internal/ccc	invocation-unit coalescing
 D4-archive-nothing	TestRedactionRefusesAnArchiveReadBeforeAnyLowering	./internal/ccc	refused run writes nothing
+# Round-1 independent review repairs (Stage 4), one row per repaired obligation.
+R1-blocks	TestRedactionRedactsMixedTextAndImageToolResult	./internal/ccc	mixed text + non-text result payload
+R1-implicit-shapes	TestRedactionImplicitRunCarriesTheShapesUnflaggedConversionAccepts	./internal/ccc	implicit selection on every accepted shape
+R1-implicit-withheld	TestRedactionImplicitRunOmitsWithheldRecords	./internal/ccc	implicit selection's withheld records
+R1-marker-authority	TestRedactionRefusesAForgeMarkerPrefix	./internal/ccc	canonical marker authority
+R1-overlap-marker	TestRedactionResolvesOverlapsAcrossACanonicalMarker	./internal/ccc	global overlap resolution
+R1-zero-warning	TestRedactionZeroMatchWarnsAndImplicitRowsCarryNoRequirement	./internal/ccc	zero-match warning and implicit rows
+R1-json-assignment	TestRedactionJSONAssignmentValuesNameTheTokenTheyHold	./internal/ccc	JSON assignment values, keys and markers
+R1-apply-patch-rows	TestRedactionRedactsEveryProjectionRowOfOneInvocation	./internal/ccc	projection rows carry the unit's rewrite
+R1-loss-occurrence	TestRedactionLossesCountTwoIdLessCallsOnOneRecord	./internal/ccc	loss rows key on the occurrence
+R1-summary-path	TestRedactionRedactsAToolCallsFilePath	./internal/ccc	a call's recorded path
+R1-phone	TestRedactionPhoneRulesRequireAWholeNumber	./internal/ccc	phone rule boundaries
+R1-preserve-not-applicable	TestRedactionPreserveNamesAUnitExcludedBySelect	./internal/ccc	preserved ordinals the selection left out
+R1-summary-import	TestRedactionRedactsAnImportedSummaryFile	./internal/ccc	imported JSON and Markdown summary bodies

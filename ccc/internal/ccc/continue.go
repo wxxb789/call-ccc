@@ -313,6 +313,9 @@ func continueWith(ctx context.Context, opts ContinueOptions, route targetRoute, 
 		redactionReport = &redaction.report
 		losses = append(losses, redaction.losses...)
 		dispositions = redaction.dispositionsWithRedaction(dispositions)
+		if redaction.report.Totals.SpansRedacted == 0 {
+			result.Warnings = append(result.Warnings, "redaction: "+redaction.report.Detail)
+		}
 	}
 	result.Conversion = ConversionReport{
 		State:          ConversionStateConverted,

@@ -80,6 +80,9 @@ type RedactionSpan struct {
 	ReplacementBytes int    `json:"replacement_bytes"`
 	RedactedSHA256   string `json:"redacted_sha256"`
 	Marker           string `json:"marker"`
+	// slot names the call or result occurrence this span rewrote, so two id-less occurrences on one record
+	// stay two bodies in the loss rows; it never travels in the report.
+	slot int
 }
 
 type RedactionTotals struct {
