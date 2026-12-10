@@ -33,7 +33,9 @@ Increment records live in [`docs/plans/`](docs/plans/) (pre-implementation plan)
   - `ccc/internal/ccc/` — continuation core, route table (`targets.go`), shared machinery (`writer_shared.go`, `source_tree.go`, `route_shared.go`, `pi_rpc.go`), selection/closure (`selection.go`), binding (`binding.go`), dialogue provenance (`dialogue_provenance.go`), selective compaction (`compaction.go`, `compaction_transform.go`, `compaction_selection.go`, `compaction_rebind.go`), explicit summaries (`summary.go`, `summary_artifact.go`, `summary_render.go`, `summary_file.go`, `summarize.go`), minimal redaction (`redaction.go`, `redaction_rules.go`, `redaction_json.go`, `redaction_apply.go`), persisted reasoning traces (`reasoning.go`, `reasoning_transform.go`, `reasoning_report.go`), target writers/wire/losses/installers/verifiers,
   `opencodefixture/`, the frozen Codex oracle's producer (`oraclegen/`), the native checks' reader oracle
   (`readeroracle/`, the inherited reader's answer for one session printed as JSON), and `testdata/{fixtures,growth,oracle}/` (the last frozen by `scripts/oracle-lock.txt`).
-- `scripts/` — gate, knobs (`gate-*.txt`), upstream importer/parity/compare, citation runner, native checks, and `scripts/tests/` (stdlib-only Python >= 3.11).
+- `scripts/` — gate, knobs (`gate-*.txt`), upstream importer/parity/compare, citation runner,
+  native checks, and `scripts/tests/` (Python >= 3.11, standard library only outside the suite's
+  declared `pyyaml` test dependency).
 - `docs/` — core design, goals (archived to `docs/goals/archive/` upon merge), plans, evidence, decisions (`docs/decisions/OPEN-QUESTIONS.md`).
 
 ## Non-Negotiable Invariants
