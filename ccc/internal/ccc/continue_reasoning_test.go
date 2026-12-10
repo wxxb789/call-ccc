@@ -413,6 +413,106 @@ func TestReasoningZeroTraceIdentityFallbackKeepsTheUnflaggedBytes(t *testing.T) 
 	}
 }
 
+// TestReasoningZeroOpRequestRefiltersTheImplicitSelectionForTheTarget is PR #45's P2 arm: redaction hands
+// every reasoning-only row to an active reasoning request, so a request that rewrote no trace still owes
+// the target's delivery rule instead of handing the writer a record it holds no row for.
+func TestReasoningZeroOpRequestRefiltersTheImplicitSelectionForTheTarget(t *testing.T) {
+	stubOpenCodeImporter(t)
+	regions := "0"
+	claudeSource := "claude/-home-user-code-reasoning/" + claudeReasoningFixtureRef.ID + ".jsonl"
+	routes := []reasoningRouteCase{
+		{name: "claude-to-codex", ref: claudeReasoningFixtureRef, target: TargetCodex,
+			source: claudeSource},
+		{name: "claude-to-pi", ref: claudeReasoningFixtureRef, target: TargetPi, source: claudeSource},
+		{name: "claude-to-omp", ref: claudeReasoningFixtureRef, target: TargetOMP, source: claudeSource},
+		{name: "claude-to-opencode", ref: claudeReasoningFixtureRef, target: TargetOpenCode,
+			source: claudeSource},
+		{name: "codex-to-claude", ref: codexReasoningFixtureRef, target: TargetClaude,
+			source: "codex/2026/05/10/rollout-2026-05-10T09-30-00-" + codexReasoningFixtureRef.ID + ".jsonl"},
+	}
+	redacted := func(options *ContinueOptions) {
+		options.Redact = new(RedactionCategorySecrets)
+	}
+	type arm struct {
+		name      string
+		mode      string
+		regions   *string
+		unchanged bool
+	}
+	for _, item := range routes {
+		route, err := targetRouteFor(item.target)
+		if err != nil {
+			t.Fatalf("%s: %v", item.name, err)
+		}
+		baseline := runReasoningRoute(t, item, redacted)
+		wantReasoning, wantCarried := reasoningLossCount(baseline.result, "reasoning_text")
+		if route.WithholdsReasoningOnly && (!wantCarried || wantReasoning == 0) {
+			t.Fatalf("%s: the unflagged run counts reasoning_text = %d (present=%t)",
+				item.name, wantReasoning, wantCarried)
+		}
+		arms := []arm{
+			{name: "drop-regions-0", mode: ReasoningModeDrop, regions: &regions, unchanged: true},
+			{name: "note-regions-0", mode: ReasoningModeNote, regions: &regions, unchanged: true},
+		}
+		if item.name == "claude-to-codex" {
+			// A drop that rewrote one trace still leaves the reasoning-only row to the delivery rule.
+			traced := "1"
+			arms = append(arms, arm{name: "drop-regions-1", mode: ReasoningModeDrop, regions: &traced})
+		}
+		for _, arm := range arms {
+			t.Run(item.name+"-"+arm.name, func(t *testing.T) {
+				run := runReasoningRoute(t, item, func(options *ContinueOptions) {
+					redacted(options)
+					options.Reasoning = new(arm.mode)
+					options.ReasoningRegions = arm.regions
+				})
+				report := run.result.Conversion.Reasoning
+				if report == nil || report.Totals.modified() != !arm.unchanged {
+					t.Fatalf("conversion.reasoning totals = %+v, want modified=%t",
+						report, !arm.unchanged)
+				}
+				// A target that holds the trace writes it either way: an active request widens the
+				// redaction pass's own scan, so only a withholding target's bytes are the unflagged ones.
+				if arm.unchanged && route.WithholdsReasoningOnly {
+					if _, err := keepAllCanonicalForm(item.target, baseline.bytes, run.bytes); err != nil {
+						t.Errorf("a reasoning request that rewrote no trace moved the bytes: %v", err)
+					}
+					reasoning, carried := reasoningLossCount(run.result, "reasoning_text")
+					if carried != wantCarried || reasoning != wantReasoning {
+						t.Errorf("reasoning_text = %d (present=%t), want the unflagged %d (present=%t)",
+							reasoning, carried, wantReasoning, wantCarried)
+					}
+				}
+				reasoningOnly := 0
+				for _, trace := range report.Traces {
+					if !trace.ReasoningOnly {
+						continue
+					}
+					plan := planName(planEmit)
+					if route.WithholdsReasoningOnly {
+						plan = planName(planOmit)
+					}
+					reasoningOnly++
+					row, ok := reasoningDisposition(run.result, trace.Ordinal)
+					omitted := ok && row.Disposition == "omitted"
+					if !ok || row.Planned != plan || omitted != route.WithholdsReasoningOnly {
+						t.Errorf("the reasoning-only record at ordinal %d = %+v, want %s on %s",
+							trace.Ordinal, row, plan, item.target)
+					}
+				}
+				if reasoningOnly == 0 {
+					t.Errorf("no reasoning-only record was carried out of the read: %+v", report.Traces)
+				}
+				for _, payload := range [][]byte{run.bytes, encodedReport(t, run.result)} {
+					if bytes.Contains(payload, []byte(reasoningSecretValue)) {
+						t.Error("the conversion holds the secret")
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestReasoningPreserveWithoutRegionsIsAnAuditedIdentityPass(t *testing.T) {
 	item := reasoningRouteCase{
 		name: "claude-to-pi", ref: claudeReasoningFixtureRef, target: TargetPi,

@@ -112,7 +112,10 @@ func runReasoning(
 	}
 	run := &reasoningRun{outcome: outcome, implicit: !explicitSelect, ordinals: ordinals}
 	run.report, run.losses = reasoningAudit(outcome, settings, !route.WithholdsReasoningOnly)
-	if !run.report.Totals.modified() {
+	// A request that rewrote no trace over a selection an earlier stage minted (redaction's) still owes the
+	// target's delivery rule: that stage handed every reasoning-only row to this request, and a target that
+	// keeps no row for one refuses the closure unless the row is withheld here.
+	if !run.report.Totals.modified() && (explicitSelect || selection == nil) {
 		return run, nil
 	}
 

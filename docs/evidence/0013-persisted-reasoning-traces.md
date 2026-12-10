@@ -385,3 +385,88 @@ redaction superset scan, omission of a non-assistant reasoning-only row a drop e
 reasoning-only delivery to an active reasoning request, keeping a cleared rendering unestablished, and
 the one unflagged delivered set every stage composes. Each is reversible without changing the wire
 contract.
+
+## 10. Review fix round R2 — a zero-op reasoning request still reconciles the implicit selection
+
+`@codex review` on PR #45 (head `eec0c3c`) named one P2 at `reasoning_transform.go`'s zero-op return:
+`runRedaction` hands every reasoning-only row to an active reasoning request
+(`summaryDelivery.reasoningOwnsTraces`), but `runReasoning` answered its run unfinished whenever its own
+totals were unmodified, so that implicit selection reached `codex_selection.go`/`claude_selection.go`
+holding a row the target keeps no record for. The writer then refused the whole conversion
+(`ErrUnrepresentableSelection`) instead of withholding the row under the unflagged `reasoning_text` loss.
+
+The fix is that early return's own gate: it now answers only a run whose caller named the selection
+(`--select`) or a run with no upstream selection at all. An implicit selection minted by redaction flows
+through the same delivery refilter the modifying path already ran — `summaryDeliverablePositions` with the
+target's own `WithholdsReasoningOnly` rule (never `reasoningOwnsTraces`), then `closeDeliveredStream`, with
+the upstream stage's `withheld`/`inactive_branch`/`unresolved_parents` counts carried over.
+
+Red arm — the same test with `ccc/internal/ccc/reasoning_transform.go` reverted to `eec0c3c`:
+
+```text
+$ env -u GOROOT go test -count=1 -tags fts5 -run 'TestReasoningZeroOpRequestRefilters' ./internal/ccc/
+    --- FAIL: …/claude-to-codex-drop-regions-0
+        continuing: the selection cannot be carried by this route: the record at ordinal 2 (position 2;
+        the specification named it) has no truthful Codex record: the writer emitted no record for it
+        (reasoning_text); the whole selection is refused before installation
+    --- FAIL: …/claude-to-codex-note-regions-0
+    --- FAIL: …/codex-to-claude-drop-regions-0
+        continuing: … the record at ordinal 1 (position 1; the specification named it) has no truthful
+        Claude Code record: the writer placed no record the conversion can account for it by
+        (reasoning_text); …
+    --- FAIL: …/codex-to-claude-note-regions-0
+    --- PASS: …/claude-to-codex-drop-regions-1
+```
+
+`TestReasoningZeroOpRequestRefiltersTheImplicitSelectionForTheTarget` is the green arm. It runs
+`--redact secrets` alone against `--redact secrets --reasoning MODE --reasoning-regions REGIONS` on all
+five seam routes, and asserts per route:
+
+- the exact `reasoning_text` loss the `--redact secrets` run reports, and — on `codex`/`claude`, the two
+  routes whose writer keeps no row for an assistant reasoning-only record — the same canonical bytes: a
+  request that rewrote no trace lowers precisely the unflagged conversion;
+- the assistant reasoning-only record planned `omit`/`omitted` on `codex`/`claude` and `emit`/`emitted` on
+  `pi`/`omp`/`opencode`, i.e. the target's own `WithholdsReasoningOnly` rule rather than the request's
+  ownership;
+- no synthetic secret in the installed artifact or the JSON report;
+- `--reasoning drop --reasoning-regions 1` (claude→codex) as the sibling shape: a request that rewrote one
+  trace still leaves the reasoning-only row to the delivery rule.
+
+Byte parity is asserted only on `codex`/`claude`: on a route that writes the trace itself, an active
+request widens the redaction pass's own scan (Q-0013-02), so those bytes legitimately differ from a
+redaction-only run's, and the arm asserts the delivery rule and the zero-leak invariant there instead.
+
+No new decision is recorded: Q-0013-06's one unflagged delivered set now also holds when the later stage
+rewrites nothing, which is what that record already states the set is for.
+
+## 11. Re-verification after the R2 fix
+
+```text
+$ env -u GOROOT go test -race -count=1 -tags fts5 ./cmd/ccc/... ./internal/ccc/...
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	199.156s
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	127.781s
+?   	go.kenn.io/agentsview/ccc/internal/ccc/fixturegen	[no test files]
+?   	go.kenn.io/agentsview/ccc/internal/ccc/opencodefixture	[no test files]
+?   	go.kenn.io/agentsview/ccc/internal/ccc/oraclegen	[no test files]
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/parity	4.966s
+?   	go.kenn.io/agentsview/ccc/internal/ccc/parity/oracle	[no test files]
+ok  	go.kenn.io/agentsview/ccc/internal/ccc/readeroracle	2.915s
+```
+
+```text
+$ env -u GOROOT python scripts/gate.py
+  PASS     gofmt       3711 file(s) gofmt-clean
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0
+  PASS     test        4 package(s) ok (in ccc)
+  SKIP     portability <host cache is not a clean checkout of the pin; not a required step>
+  PASS     selftest    Ran 662 tests in 86.899s (rc=0)
+  PASS     parity      <carry matches its pin; 5940 files seen by git>
+  PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match scripts/oracle-lock.txt
+  PASS     citations   … | docs/evidence/0013-citations.tsv: 43 row(s) verified | …
+  PASS     secrets     no leaks found in 368 file(s) this repository owns
+GATE: PASS (partial: portability did not run — see reasons above)
+```
+
+`git ls-files --eol` reports zero `i/crlf` files. The R2 change touches two Go files: the early return's
+gate in `reasoning_transform.go` (one predicate plus a three-line why-note) and the regression test.

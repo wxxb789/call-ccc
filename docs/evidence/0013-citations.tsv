@@ -56,3 +56,4 @@ D3-audit-note-bytes	TestReasoningAuditMeasuresTheNoteEnvelopeAlone	./internal/cc
 D3-implicit-selection	TestReasoningTreatsAMintedSelectionAsNoSelection	./internal/ccc	a minted closure is not read as a specification
 D3-unpaired	TestReasoningRecomputesUnpairedOverTheRecordsItDelivers	./internal/ccc	unpaired recomputed over the delivered records, other omissions preserved
 D3-compose-columns	TestReasoningComposedWithRedactionAndSummaryKeepsEveryDispositionColumn	./internal/ccc	every stage states its own disposition column
+D3-zero-op-refilter	TestReasoningZeroOpRequestRefiltersTheImplicitSelectionForTheTarget	./internal/ccc	implicit selection refiltered when the reasoning request rewrote no trace
