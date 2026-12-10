@@ -22,8 +22,11 @@ path written with an `agentsview/` prefix is a carried file; a path written as `
 - SQLite access goes through the inherited AgentsView path, including the `fts5` build tag and CGO
   where the inherited driver needs them. `call/ccc` never opens the archive with its own driver,
   schema migration, watcher or writer.
-- No second language is introduced for scripting. Non-Go tooling is Python 3 (stdlib only) or the
-  existing shell-free entry points under `scripts/`.
+- No second language is introduced for scripting. Non-Go tooling is Python 3 or the existing
+  shell-free entry points under `scripts/`. The gate and every checker it runs (`scripts/*.py`) are
+  standard library only, so they run on a host with no package installed; the regression suite under
+  `scripts/tests/` may depend on a mature parser as a test-only package (`pyyaml>=6`, installed by the
+  gate workflow and pinned by `scripts/tests/test_python_floor.py`'s import rule).
 
 ## Layout
 

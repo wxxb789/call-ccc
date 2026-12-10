@@ -29,12 +29,15 @@ archived in [`docs/evidence/harness-history.md`](evidence/harness-history.md).
 - **`gofmt` batching & paths:** uses `git ls-files '*.go'` (or a tree walk skipping `.git/` and
   top-level `vendor/`), normalized to POSIX-form relative paths, dispatched in bounded batches
   (`GOFMT_BATCH_CHARS = 8000`) to stay inside Windows's 32,767-char command-line limit.
-- **`selftest` isolation & Python floor:** runs under `sys.executable`, stdlib-only Python >= 3.11.
+- **`selftest` isolation, Python floor & imports:** runs under `sys.executable`, Python >= 3.11, with
+  `pyyaml>=6` installed for `scripts/tests/test_ci_matrix_claim.py` — the suite's one test-only
+  dependency, installed by the gate workflow, which a local gate run must install too; the shipped
+  `scripts/*.py` stay standard library only.
   `scripts/tests/test_python_floor.py` enforces the 3.11 AST + PEP 701 f-string floor across
-  `scripts/**/*.py`. Two self-check cases (`CALLCCC_SUITE_SELFCHECK`) re-run the suite in child
-  processes with an empty `PATH` and a simulated Windows-without-compiler probe so host-dependent
-  tests fail locally. Failures enumerate every failing test name (`failing_tests()`) ahead of the
-  tail.
+  `scripts/**/*.py` and that import boundary. Two self-check cases (`CALLCCC_SUITE_SELFCHECK`) re-run
+  the suite in child processes with an empty `PATH` and a simulated Windows-without-compiler probe so
+  host-dependent tests fail locally. Failures enumerate every failing test name (`failing_tests()`)
+  ahead of the tail.
 
 ## `parity`: the carried tree against its pin
 
@@ -111,9 +114,11 @@ secret corpora). Reports the exact scope and file count.
 - `scripts/upstream-parity.py`, `scripts/portability.py`, `scripts/oracle-lock.py`, `scripts/obligation-citations.py` — standalone checkers invoked by `gate.py`.
 - `scripts/oracle-lock.txt` — the frozen 0009a oracle's digests, one `<sha256>  <path>` line per
   file; checked by the required `oraclelock` step above.
-- `scripts/tests/` — stdlib regression suite for the gate, parity, importer, citations, the
-  oracle lock, native checks, Python 3.11 floor, evidence/transcript claims (`test_evidence_claims.py`,
-  `test_gate_transcript_claims.py`), and CI matrix claims (`test_ci_matrix_claim.py`).
+- `scripts/tests/` — regression suite for the gate, parity, importer, citations, the oracle lock,
+  native checks, Python 3.11 floor and import boundary, evidence/transcript claims
+  (`test_evidence_claims.py`, `test_gate_transcript_claims.py`), and CI matrix claims
+  (`test_ci_matrix_claim.py`, which reads its workflow with the suite's one test-only dependency,
+  `pyyaml`).
 - `CALLCCC_GATE_ROOT` — run `gate.py` against an alternate tree (used by `scripts/tests/`).
 - `scripts/{codex,claude,pi,omp,opencode,vscode-copilot,visualstudio-copilot}-native-check.py`, `scripts/codex-selected-native-check.py`
   (goal 0009d's selected Codex arm, goal 0010's `--compaction light|dense` arms, which also ask the
@@ -197,11 +202,13 @@ this section together as one statement:
   job must run `python scripts/gate.py` as a whole step command without `if:`/`continue-on-error:`,
   triggers must cover `pull_request` (unfiltered) and `push` to literal `main`, and the macOS gap
   sentence must remain while the matrix has no macOS leg.
-- The reader fails closed on unrecognized workflow shapes and applies to all `.github/workflows/`
-  files. Limits: it reads raw text (not rendered Markdown) and does not pin its own file existence.
+- The reader composes the file with PyYAML (the suite's test-only dependency) and fails closed on
+  unrecognized node shapes, naming the line each node starts on; it applies to all
+  `.github/workflows/` files. Limits: it reads the Markdown documents as raw text (not rendered) and
+  does not pin its own file existence.
 - CI invokes `python` (available on both runners; `windows-latest` lacks `python3`), uses
-  `go-version-file: ccc/go.mod` (matched to `agentsview/go.mod` by `test_upstream_parity.py`), and
-  installs `gitleaks` from source.
+  `go-version-file: ccc/go.mod` (matched to `agentsview/go.mod` by `test_upstream_parity.py`),
+  installs the suite's `pyyaml>=6` before the gate runs, and installs `gitleaks` from source.
 
 ## Growth policy
 

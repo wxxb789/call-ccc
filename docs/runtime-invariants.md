@@ -420,8 +420,10 @@ Every target writer reads message text through `dialogueOf`.
   labels, commented-out code, and drifted comments in touched hunks. Keep only 1–2 line *why*
   comments for blast-radius hazards, external magic values/quirks, published contract links, or
   machine/build directives.
-- **Platform & Python-floor test rules**: `scripts/tests/` must be host-independent, stdlib-only
-  Python >= 3.11 (enforced by `test_python_floor.py` and empty-`PATH` / simulated-Windows child
-  reruns). Go tests must drive target harnesses through seams rather than requiring installed
+- **Platform, Python-floor & import test rules**: `scripts/tests/` must be host-independent, Python
+  >= 3.11, and standard library only except the suite's declared test-only parser (`yaml`, PyYAML,
+  installed by the gate workflow); `scripts/*.py` stay standard library only (enforced by
+  `test_python_floor.py` and empty-`PATH` / simulated-Windows child reruns). Go tests must drive
+  target harnesses through seams rather than requiring installed
   binaries, resolve configured roots via `pathutil.ResolveAbsolute`, and assert rendered resume lines
   with shell-unsafe homes (e.g. `shellUnsafeHome` in `ccc/cmd/ccc/main_test.go`).
