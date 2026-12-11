@@ -7,7 +7,7 @@
 // is what makes a diff of the two a real comparison rather than a claim.
 //
 // The package imports only inherited packages (plus the call/ccc core that wraps them), so the same
-// source compiles in a pristine checkout of the pinned revision: scripts/upstream-compare.py copies
+// source compiles in a pristine checkout of the pinned revision: .harness/upstream-compare.py copies
 // internal/ccc there, runs cmd/ccc's oracle equivalent, and diffs the two dumps.
 package parity
 

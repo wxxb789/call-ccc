@@ -224,7 +224,7 @@ func VerifyClaudeLoad(ctx context.Context, opts ClaudeLoadOptions) LoadVerificat
 // runClaudeHarnessTurn is the seam both checks drive the target harness through. It is named so a test
 // can answer as a harness whose protocol behaviour is not the host's business: the rule under test is
 // what the check makes of the harness's answer, not which build of the harness is installed here, and
-// the real subprocess path is exercised by scripts/claude-native-check.py against a real binary.
+// the real subprocess path is exercised by .harness/claude-native-check.py against a real binary.
 var runClaudeHarnessTurn = runClaudeTurn
 
 // claudeLoadTimeout bounds one load check arm. Measured: an installed session answered in 0.4 s, and a

@@ -2262,7 +2262,7 @@ func verificationBlock(t *testing.T, document map[string]any, level string) map[
 // The stub harness serves the app server itself, so both directions run offline on every platform, with
 // no target harness installed: the rule this pins is the check's (the answer must be the conversion's
 // own session, by id and by path), not the harness's presence. The real harness is exercised beside it
-// by scripts/codex-native-check.py, which is not a gate step.
+// by .harness/codex-native-check.py, which is not a gate step.
 func TestCodexLoadVerificationRequiresTheSessionsOwnRecord(t *testing.T) {
 	continueEnvironment(t)
 	sessionID, _ := claudeFixture(t)

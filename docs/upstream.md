@@ -22,9 +22,9 @@ explicit about which one it is.
 | Carried byte for byte | 5579 |
 | Declared deviations | 2 (1 normalisation, 1 generated build input) |
 | Layout | carry root `agentsview/`, this repository's module `ccc/` (the manifest's `layout` line) |
-| Machine-readable record | [`scripts/upstream-manifest.txt`](../scripts/upstream-manifest.txt) |
-| Checked by | `python3 scripts/upstream-parity.py` (the gate's required `parity` step) |
-| Edge checked by | `python3 scripts/portability.py` (the gate's `portability` step: this module against a pristine checkout of the pin) |
+| Machine-readable record | [`.harness/upstream-manifest.txt`](../.harness/upstream-manifest.txt) |
+| Checked by | `python3 .harness/upstream-parity.py` (the gate's required `parity` step) |
+| Edge checked by | `python3 .harness/portability.py` (the gate's `portability` step: this module against a pristine checkout of the pin) |
 
 ## Where the files are (and where they were)
 
@@ -42,13 +42,13 @@ an older record translates one word at a time:
 | `go.mod`, `go.sum` | `agentsview/go.mod`, `agentsview/go.sum` (the pin's own files) |
 | `internal/ccc` (ours), `cmd/ccc` (ours) | `ccc/internal/ccc`, `ccc/cmd/ccc` |
 | `docs/upstream.md`, `docs/harness.md`, `docs/conventions.md`, `docs/{plans,goals,evidence,decisions,core-design}/**` | unchanged (ours, still at the root) |
-| `scripts/**` | this repository's own scripts unchanged; upstream's own `scripts/**` moved to `agentsview/scripts/**` |
+| `scripts/**` (ours) | `.harness/**` since 2026-12-11; upstream's own `scripts/**` moved to `agentsview/scripts/**` |
 | `.github/workflows/gate.yml` | unchanged (GitHub reads the repository root's `.github/`; upstream's own `.github/**` is carried under `agentsview/.github/`, where Actions cannot see it) |
 
 The root `LICENSE` is **ours**, not a carried file: it states the same MIT terms as
 `agentsview/LICENSE` under this project's own copyright line (`Copyright (c) 2026 wxxb789`; the carry's
 own notice stays in `agentsview/LICENSE`, untouched), so a reader at the root — GitHub's licence view
-included — sees a licence for this repository's own half (`ccc/**`, `scripts/**`). It was added by this
+included — sees a licence for this repository's own half (`ccc/**`, `.harness/**`). It was added by this
 increment under the owner's decisions of 2026-11-23 (the file, then its copyright line).
 
 The `parity` step prints tree paths (a record's upstream path through the layout), so its failures can
@@ -57,7 +57,7 @@ be diffed against.
 
 ## What "unmodified" means here, and how it is checked
 
-`scripts/upstream-parity.py` compares every carried path with the blob recorded for it in the
+`.harness/upstream-parity.py` compares every carried path with the blob recorded for it in the
 manifest, through git's own index where git is available (`git ls-files -s`: what a fresh clone
 receives, `.gitattributes` filters applied) and by hashing bytes where it is not — so the answer is
 the same on every platform, and a file whose line endings git would normalise cannot pass in one
@@ -100,7 +100,7 @@ offline; it needs no checkout of upstream to answer.
 Behaviour is a separate question from bytes, and it is answered by evidence rather than by this file:
 [`docs/evidence/0001-agentsview-parity-and-inspection.md`](evidence/0001-agentsview-parity-and-inspection.md)
 records a parse → sync → archive-read comparison between this tree and a pristine checkout at the
-pin, and `scripts/upstream-compare.py` re-derives it.
+pin, and `.harness/upstream-compare.py` re-derives it.
 
 ## Declared deviations
 
@@ -146,7 +146,7 @@ consequences worth knowing:
 - a deleted copy is restored with
   `go run ./internal/pricing/cmd/litellm-snapshot -restore` (needs network, run inside `agentsview/`),
   which is the same command upstream's Makefile runs;
-- `python3 scripts/portability.py` writes this tree's copy into a checkout *it* fetched, because a
+- `python3 .harness/portability.py` writes this tree's copy into a checkout *it* fetched, because a
   pristine checkout cannot have the file either.
 
 One carried path behaves slightly differently than it does upstream, without differing in content:
@@ -161,8 +161,8 @@ this repository's own rules live in [`AGENTS.md`](../AGENTS.md) and
 ```bash
 git clone https://github.com/kenn-io/agentsview /tmp/agentsview
 git -C /tmp/agentsview checkout <new-rev>
-python3 scripts/upstream-import.py --upstream /tmp/agentsview --restore-snapshot --prune
-python3 scripts/upstream-parity.py
+python3 .harness/upstream-import.py --upstream /tmp/agentsview --restore-snapshot --prune
+python3 .harness/upstream-parity.py
 ```
 
 The importer reads upstream's **git objects**, not its working tree, so a checkout with unusual
@@ -183,7 +183,7 @@ file, and the fix is one entry there (or an upstream contribution), not a hand-e
 
 - Parity proves bytes, not behaviour: it cannot tell whether the pinned revision itself is correct.
 - Parity does not prove that the carry is a *leaf* our module can be built against from outside this
-  tree. `scripts/portability.py` (the gate's `portability` step) proves that, once per run, by
+  tree. `.harness/portability.py` (the gate's `portability` step) proves that, once per run, by
   re-aiming `ccc/go.mod`'s one edge at a pristine checkout of the pin and building and testing our
   module there.
 - Carrying the tree is not a vendoring relationship. The carried files keep upstream's module path

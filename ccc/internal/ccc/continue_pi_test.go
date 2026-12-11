@@ -2041,7 +2041,7 @@ func TestPiSourceLeafRefusalRefusesADroppedRecordBehindAnEmptyRead(t *testing.T)
 //
 // The measurement is the file's own walk: piModelVisibleRoles answers the roles the harness's own loader
 // builds from a session file (its `get_state`/`get_messages` answer, re-derived by
-// scripts/pi-native-check.py against the installed binary), so requiring the converted file's walk to
+// .harness/pi-native-check.py against the installed binary), so requiring the converted file's walk to
 // equal the source file's walk is requiring a loader to see the same conversation in both. The writer
 // this route shipped before its review -- chaining every entry to the one before it -- answered the
 // source with [user assistant assistant] and its own conversion with

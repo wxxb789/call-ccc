@@ -14,7 +14,7 @@ import (
 // writeCarried is the footer both commands' human output ends with: the AgentsView revision this binary
 // carries unmodified.
 func writeCarried(out io.Writer) {
-	fmt.Fprintf(out, "  carried:      AgentsView %s, unmodified (scripts/upstream-parity.py)\n", upstreamRevision)
+	fmt.Fprintf(out, "  carried:      AgentsView %s, unmodified (.harness/upstream-parity.py)\n", upstreamRevision)
 }
 
 func writeHuman(out io.Writer, inspection ccc.Inspection) {

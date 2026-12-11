@@ -189,7 +189,7 @@ func TestOMPSessionBindingReadsTheBindingThenTheMessages(t *testing.T) {
 // provider, model and role are the target home's own configuration answers (the probe's), so an id
 // spelled `123` or `null` is ordinary and must arrive as that string rather than as the value YAML's
 // implicit typing makes of it. The Python check's twin rule is pinned in
-// scripts/tests/test_omp_native_check.py.
+// .harness/tests/test_omp_native_check.py.
 func TestOMPYAMLScalarQuotesEveryValue(t *testing.T) {
 	for _, testCase := range []struct{ value, want string }{
 		{"example-proxy", `"example-proxy"`},
