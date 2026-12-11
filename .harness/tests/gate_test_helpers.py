@@ -118,7 +118,7 @@ class GateTree:
         merged["CALLCCC_GATE_ROOT"] = str(self.root)
         merged.pop("CI", None)
         merged.update(env or {})
-        creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         return subprocess.run(
             [sys.executable, str(GATE), *(args or [])],
             capture_output=True, text=True, encoding="utf-8", errors="replace",

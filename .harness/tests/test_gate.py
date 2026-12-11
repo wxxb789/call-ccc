@@ -256,6 +256,26 @@ class GateCase(GateTree, unittest.TestCase):
         self.assertIn("pkgs.visualstudio.com", proc.stdout)
         self.assertIn("sha1-dGVzdA==", proc.stdout)
 
+    def test_hygiene_rejects_microsoft_io_artifacts_azure_and_private_lockfile_registry(self) -> None:
+        self.write("a.txt", "feed https://foo.microsoft.io/pkg\n")
+        self.write("b.txt", "feed https://org.artifacts.dev.azure.com/pkg\n")
+        self.write(
+            "uv.lock",
+            '[[package]]\nname = "demo"\nsource = { registry = "https://private.corp.example/simple" }\n',
+        )
+        self.write(
+            "package-lock.json",
+            '{"resolved": "https://npm.internal.example/pkg/-/pkg-1.0.0.tgz"}\n',
+        )
+        proc = self.gate(args=["--group", "hygiene"])
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        status, _ = self.step_line(proc.stdout, "hygiene")
+        self.assertEqual(status, "FAIL", proc.stdout)
+        self.assertIn("microsoft.io", proc.stdout)
+        self.assertIn("artifacts.dev.azure.com", proc.stdout)
+        self.assertIn("non-public registry", proc.stdout)
+        self.assertIn("non-public npm registry", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

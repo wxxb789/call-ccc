@@ -311,8 +311,10 @@ class GateProbeCase(GateTree, unittest.TestCase):
         def accepting(cmd, env=None, timeout=1800, cwd=None):
             if cmd[0] == "gitleaks":
                 seen.append(list(cmd))
+                self.assertEqual(cmd[:3], ["gitleaks", "dir", "."])
                 self.assertIn("--config", cmd)
-                self.assertEqual(cmd[cmd.index("--source") + 1], ".")
+                self.assertIn("-v", cmd)
+                self.assertIn("--redact=100", cmd)
                 scopes.append(Path(cwd))
                 staged = sorted(p.name for p in Path(cwd).rglob("*") if p.is_file())
                 self.assertEqual(staged, ["ours.txt"], f"scanned {staged}")
@@ -336,44 +338,127 @@ class GateProbeCase(GateTree, unittest.TestCase):
         def accepting(cmd, env=None, timeout=1800, cwd=None):
             if cmd[0] == "gitleaks":
                 seen.append((list(cmd), cwd))
+                staged = sorted(p.name for p in Path(cwd).rglob("*") if p.is_file())
+                self.assertIn("loose.txt", staged)
+            elif cmd[:2] == ["git", "ls-files"]:
+                return tool_result(cmd, 127, "", "git: not found\n")
             return tool_result(cmd)
 
         rc, text = self.run_in_process(run=accepting)
         self.assertEqual(rc, 0, text)
         self.assertEqual(len(seen), 1, text)
-        self.assertEqual(seen[0][1], self.root, text)
+        self.assertNotEqual(seen[0][1], self.root, text)
         status, detail = self.step_line(text, "secrets")
         self.assertEqual(status, "PASS", text)
         self.assertIn("no readable carry manifest", detail)
         self.assertIn("whole tree", detail)
 
-    def test_gitleaks_run_that_did_not_complete_is_skipped_not_failed(self) -> None:
+    def test_gitleaks_run_that_did_not_complete_fails_closed(self) -> None:
         self.stub("gitleaks", exit_code=1)
+        self.write("project/ours.txt", "ours\n")
         rc, text = self.run_in_process(
             run=lambda cmd, env=None, timeout=1800, cwd=None: (
                 tool_result(cmd, 1, "", "indexing failed\n")
                 if cmd[0] == "gitleaks"
+                else tool_result(cmd, 127, "", "git: not found\n")
+                if cmd[:2] == ["git", "ls-files"]
                 else tool_result(cmd)
             )
         )
-        self.assertEqual(rc, 0, text)
+        self.assertEqual(rc, 1, text)
         status, detail = self.step_line(text, "secrets")
-        self.assertEqual(status, "SKIP", text)
+        self.assertEqual(status, "FAIL", text)
         self.assertIn("did not complete (rc=1)", detail)
-        self.assertIn("secrets", self.partial_steps(text))
+        self.assertNotIn("GATE: PASS", text)
 
     def test_gitleaks_leak_report_fails_the_gate(self) -> None:
         self.stub("gitleaks", exit_code=7)
+        self.write("project/ours.txt", "ours\n")
         rc, text = self.run_in_process(
             run=lambda cmd, env=None, timeout=1800, cwd=None: (
                 tool_result(cmd, 7, "Finding: ghp_redacted\n")
                 if cmd[0] == "gitleaks"
+                else tool_result(cmd, 127, "", "git: not found\n")
+                if cmd[:2] == ["git", "ls-files"]
                 else tool_result(cmd)
             )
         )
         self.assertEqual(rc, 1, text)
         self.assertIn("gitleaks reported leaks", text)
         self.assertNotIn("GATE: PASS", text)
+
+    def test_secrets_fails_closed_when_zero_files_staged(self) -> None:
+        self.stub("gitleaks")
+        self.write(".harness/upstream-manifest.txt",
+                   "pin " + "a" * 40 + "\nowned\tproject/\nfile\t100644\tabc\t3\tcarried.txt\n")
+        self.write("carried.txt", "theirs\n")
+        rc, text = self.run_in_process(
+            argv=["--group", "secrets"],
+            run=lambda cmd, env=None, timeout=1800, cwd=None: (
+                tool_result(cmd, 127, "", "git: not found\n")
+                if cmd[:2] == ["git", "ls-files"]
+                else tool_result(cmd)
+            ),
+        )
+        self.assertEqual(rc, 1, text)
+        status, detail = self.step_line(text, "secrets")
+        self.assertEqual(status, "FAIL", text)
+        self.assertIn("staged 0 files", detail)
+
+    def test_secrets_fails_closed_when_scope_staging_errors(self) -> None:
+        self.stub("gitleaks")
+        rc, text = self.run_in_process(
+            argv=["--group", "secrets"],
+            secrets_scope=lambda: (None, 0, "staging permission denied"),
+        )
+        self.assertEqual(rc, 1, text)
+        status, detail = self.step_line(text, "secrets")
+        self.assertEqual(status, "FAIL", text)
+        self.assertIn("staging permission denied", detail)
+
+    def test_secrets_symlink_escape_guard_fails_closed(self) -> None:
+        self.stub("gitleaks")
+        self.write(".harness/upstream-manifest.txt",
+                   "pin " + "a" * 40 + "\nowned\tproject/\n")
+        self.write("project/escape.txt", "inside\n")
+        outside = Path("/etc/passwd") if os.name != "nt" else Path("C:\\Windows\\System32\\drivers\\etc\\hosts")
+        gate = load_shipped_gate()
+        gate.ROOT = self.root
+        real_realpath = os.path.realpath
+
+        def fake_realpath(p):
+            if Path(p).name == "escape.txt":
+                return str(outside)
+            return real_realpath(p)
+
+        with mock.patch("os.path.realpath", side_effect=fake_realpath):
+            scope, copied, note = gate.secrets_scope()
+        self.assertIsNone(scope)
+        self.assertEqual(copied, 0)
+        self.assertIn("escaping repository root", note)
+
+    def test_secrets_uses_git_working_tree_excluding_gitignored_files(self) -> None:
+        self.stub("gitleaks")
+        self.write(".harness/upstream-manifest.txt",
+                   "pin " + "a" * 40 + "\nowned\tproject/\n")
+        self.write("project/clean.txt", "safe\n")
+        self.write("project/ignored_secret.txt", "secret_not_in_git_ls_files\n")
+        staged_names: list[list[str]] = []
+
+        def accepting(cmd, env=None, timeout=1800, cwd=None):
+            if cmd[:2] == ["git", "ls-files"]:
+                return tool_result(cmd, 0, "project/clean.txt\0", "")
+            if cmd[0] == "gitleaks":
+                staged_names.append(sorted(p.name for p in Path(cwd).rglob("*") if p.is_file()))
+                # Confirm copied file is a copy, not a hardlink to source
+                src_stat = (self.root / "project/clean.txt").stat()
+                dst_stat = (Path(cwd) / "project/clean.txt").stat()
+                self.assertNotEqual((src_stat.st_dev, src_stat.st_ino), (dst_stat.st_dev, dst_stat.st_ino))
+            return tool_result(cmd)
+
+        rc, text = self.run_in_process(argv=["--group", "secrets"], run=accepting)
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(staged_names, [["clean.txt"]])
 
     def test_only_tracked_go_files_outside_vendor_reach_gofmt(self) -> None:
         self.write("main.go", "package main\n")

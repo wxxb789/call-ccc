@@ -144,6 +144,10 @@ def third_party_imports(path: Path, tests: Path = TESTS) -> set[str]:
     if tests in path.parents:
         allowed |= TEST_ONLY_MODULES
         allowed |= {module.stem for module in SCRIPTS.glob("*.py")}
+        allowed |= {
+            pkg.name for pkg in SCRIPTS.iterdir()
+            if pkg.is_dir() and (pkg / "__init__.py").is_file()
+        }
     return {name for name in imported_modules(path)
             if name not in sys.stdlib_module_names and name not in allowed}
 

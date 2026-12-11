@@ -8,7 +8,6 @@ method or class granularity so no single slow target dominates wall-clock time.
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import time
 import unittest
@@ -18,6 +17,11 @@ from pathlib import Path
 HARNESS_DIR = Path(os.path.realpath(__file__)).parents[1]
 TESTS_DIR = Path(os.path.realpath(__file__)).parent
 REPO_ROOT = HARNESS_DIR.parent
+
+if str(HARNESS_DIR) not in sys.path:
+    sys.path.insert(0, str(HARNESS_DIR))
+
+from lib.proc import run_cmd, terminate_active_processes  # noqa: E402
 
 #: Modules split to per-class granularity.
 SPLIT_BY_CLASS = frozenset({
@@ -52,6 +56,8 @@ def _collect_targets(tests_dir: Path) -> list[str]:
                 seen_classes: list[str] = []
                 for group in suite:
                     for case in group:
+                        if isinstance(case, unittest.loader._FailedTest):  # type: ignore[attr-defined]
+                            raise RuntimeError(f"failed to load test module {mod}: {case.id()}")
                         case_id = case.id()
                         cls_id = case_id.rsplit(".", 1)[0]
                         cls_name = cls_id.rsplit(".", 1)[-1]
@@ -71,6 +77,7 @@ def _collect_targets(tests_dir: Path) -> list[str]:
 def _run_target(
     target: str, tests_dir: Path, cwd: Path, env: dict[str, str],
     *, verbosity: int = 1, descriptions: bool = True, windows_without_compiler: bool = False,
+    timeout: float = 900.0,
 ) -> tuple[str, int, float, str, int]:
     start = time.perf_counter()
     prelude = [
@@ -89,26 +96,23 @@ def _run_target(
         "sys.exit(0 if res.wasSuccessful() else 1)",
     ])
     code = "; ".join(prelude)
-    creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    proc = subprocess.run(
+    outcome = run_cmd(
         [sys.executable, "-c", code],
-        cwd=str(cwd),
+        cwd=cwd,
         env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        creationflags=creationflags,
+        timeout=timeout,
+        max_output_bytes=None,
     )
     elapsed = time.perf_counter() - start
-    output = (proc.stdout or "") + (proc.stderr or "")
+    rc = 126 if outcome.returncode is None else outcome.returncode
+    output = (outcome.stdout or "") + (outcome.stderr or "")
     ran_count = 0
     for line in output.splitlines():
         if line.startswith("Ran "):
             parts = line.split()
             if len(parts) >= 2 and parts[1].isdigit():
                 ran_count = int(parts[1])
-    return target, proc.returncode, elapsed, output, ran_count
+    return target, rc, elapsed, output, ran_count
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -117,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     verbosity = 1
     descriptions = True
     windows_without_compiler = False
+    workers_override: int | None = None
     args = list(sys.argv[1:] if argv is None else argv)
     idx = 0
     while idx < len(args):
@@ -134,18 +139,33 @@ def main(argv: list[str] | None = None) -> int:
         elif arg == "--windows-without-compiler":
             windows_without_compiler = True
             idx += 1
+        elif arg == "--workers" and idx + 1 < len(args):
+            try:
+                workers_override = int(args[idx + 1])
+            except ValueError:
+                print(f"invalid --workers value: {args[idx + 1]!r}", file=sys.stderr)
+                return 2
+            if workers_override < 1:
+                print("--workers must be >= 1", file=sys.stderr)
+                return 2
+            idx += 2
         else:
             print(
                 "usage: run_parallel.py [--tests-dir <dir>] [-v] [--no-descriptions] "
-                "[--windows-without-compiler]",
+                "[--windows-without-compiler] [--workers <n>]",
                 file=sys.stderr,
             )
             return 2
 
-    targets = _collect_targets(tests_dir)
+    try:
+        targets = _collect_targets(tests_dir)
+    except Exception as exc:
+        print(f"discovery failed in {tests_dir}: {exc}", file=sys.stderr)
+        return 1
     if not targets:
-        print("Ran 0 tests in 0.000s\n\nOK", file=sys.stderr)
-        return 0
+        print(f"Ran 0 tests in 0.000s (no test targets discovered in {tests_dir})\n\nFAILED",
+              file=sys.stderr)
+        return 1
 
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -154,23 +174,26 @@ def main(argv: list[str] | None = None) -> int:
     # Cap workers in nested self-check children so two concurrent HostCase runs do not oversubscribe
     # Windows process creation.
     max_workers = max(2, min(4, cpu // 2)) if nested else max(2, min(6, cpu))
-    workers = min(len(targets), max_workers)
+    if workers_override is not None:
+        workers = min(len(targets), workers_override)
+    else:
+        workers = min(len(targets), max_workers)
     t0 = time.perf_counter()
     total_tests = 0
     failed: list[tuple[str, int, str]] = []
     outputs: list[tuple[str, str]] = []
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [
-            pool.submit(
-                _run_target, target, tests_dir, cwd, env,
-                verbosity=verbosity, descriptions=descriptions,
-                windows_without_compiler=windows_without_compiler,
-            )
-            for target in targets
-        ]
-        for fut in as_completed(futures):
-            target, rc, elapsed, out, count = fut.result()
+    if workers == 1:
+        for target in targets:
+            try:
+                _, rc, elapsed, out, count = _run_target(
+                    target, tests_dir, cwd, env,
+                    verbosity=verbosity, descriptions=descriptions,
+                    windows_without_compiler=windows_without_compiler,
+                )
+            except KeyboardInterrupt:
+                terminate_active_processes()
+                raise
             total_tests += count
             outputs.append((target, out))
             if rc != 0:
@@ -179,6 +202,37 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[FAIL rc={rc}] {target} ({elapsed:.2f}s)")
             elif verbosity < 2:
                 print(f"[OK] {target} ({count} tests, {elapsed:.2f}s)")
+    else:
+        pool = ThreadPoolExecutor(max_workers=workers)
+        futures = []
+        interrupted = False
+        try:
+            futures = [
+                pool.submit(
+                    _run_target, target, tests_dir, cwd, env,
+                    verbosity=verbosity, descriptions=descriptions,
+                    windows_without_compiler=windows_without_compiler,
+                )
+                for target in targets
+            ]
+            for fut in as_completed(futures):
+                target, rc, elapsed, out, count = fut.result()
+                total_tests += count
+                outputs.append((target, out))
+                if rc != 0:
+                    failed.append((target, rc, out))
+                    if verbosity < 2:
+                        print(f"[FAIL rc={rc}] {target} ({elapsed:.2f}s)")
+                elif verbosity < 2:
+                    print(f"[OK] {target} ({count} tests, {elapsed:.2f}s)")
+        except KeyboardInterrupt:
+            interrupted = True
+            for fut in futures:
+                fut.cancel()
+            terminate_active_processes()
+            raise
+        finally:
+            pool.shutdown(wait=not interrupted, cancel_futures=interrupted)
 
     if verbosity >= 2:
         for _, out in sorted(outputs):
@@ -191,6 +245,11 @@ def main(argv: list[str] | None = None) -> int:
             for target, _, out in sorted(failed):
                 print(f"\n=== {target} ===\n{out}", file=sys.stderr)
         print(f"Ran {total_tests} tests in {total:.3f}s\n\nFAILED (targets={len(failed)})",
+              file=sys.stderr)
+        return 1
+
+    if total_tests == 0:
+        print(f"Ran 0 tests in {total:.3f}s (targets executed zero tests)\n\nFAILED",
               file=sys.stderr)
         return 1
 

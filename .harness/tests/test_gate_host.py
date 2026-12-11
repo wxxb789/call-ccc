@@ -41,7 +41,7 @@ class HostCase(GateTree, unittest.TestCase):
         argv = [sys.executable, str(runner), "-v", "--no-descriptions"]
         if windows_without_compiler:
             argv.append("--windows-without-compiler")
-        creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         proc = subprocess.run(
             argv, cwd=str(REPO_ROOT), capture_output=True, text=True,
             encoding="utf-8", errors="replace", env=env, timeout=900,
@@ -175,7 +175,7 @@ class HostCase(GateTree, unittest.TestCase):
             "                self.assertTrue(False, f'{home} broke')\n",
             encoding="utf-8",
         )
-        creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         return subprocess.run(
             [sys.executable, "-m", "unittest", "discover", "-v", "-s", str(suite),
              "-p", "test_*.py"],

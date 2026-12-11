@@ -43,6 +43,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -86,6 +87,8 @@ _CORP_FEED_RE = re.compile(
     (?:[a-z0-9_-]+\.)*
     (?:
         pkgs\.(?:visualstudio|dev\.azure)\.com
+        | artifacts\.dev\.azure\.com
+        | microsoft\.io
         | [a-z0-9_-]*packagefeedproxy[a-z0-9_-]*(?:\.[a-z0-9_-]+)*
         | (?:visualstudio\.com|dev\.azure\.com)
           (?=(?::[0-9]+)?/(?:[^\s"'<>?#]*/)?_packaging(?:[/\s"'<>?#]|$))
@@ -95,6 +98,9 @@ _CORP_FEED_RE = re.compile(
     re.IGNORECASE | re.VERBOSE,
 )
 _SHA1_INTEGRITY_RE = re.compile(rb'"integrity"\s*:\s*"(sha1-[^"\s]+)"|\bintegrity:\s*(sha1-\S+)')
+_PUBLIC_PYPI = "https://pypi.org/simple"
+_PUBLIC_NPM_HOSTS = frozenset({"registry.npmjs.org"})
+_RESOLVED_URL_RE = re.compile(rb'"resolved"\s*:\s*"(https?://[^"\s]+)"')
 _LOCKFILE_NAMES = frozenset({
     "package-lock.json",
     "pnpm-lock.yaml",
@@ -126,7 +132,8 @@ def read_list(name: str) -> list[str]:
 
 
 def run(cmd: list[str], env: dict[str, str] | None = None, timeout: int = 1800,
-        cwd: Path | None = None) -> subprocess.CompletedProcess:
+        cwd: Path | None = None,
+        max_output_bytes: int | None = None) -> subprocess.CompletedProcess:
     """Execute one argv command via ``lib.proc.run_cmd`` (UTF-8, temp-file stdio, tree-kill).
 
     Returns a ``CompletedProcess`` so existing callers and test mocks keep one contract.
@@ -135,7 +142,12 @@ def run(cmd: list[str], env: dict[str, str] | None = None, timeout: int = 1800,
     """
     merged = os.environ.copy()
     merged.update(env or {})
-    outcome = run_cmd(cmd, cwd=cwd or ROOT, env=merged, timeout=float(timeout))
+    kwargs: dict[str, object] = {"cwd": cwd or ROOT, "env": merged, "timeout": float(timeout)}
+    if max_output_bytes is not None:
+        kwargs["max_output_bytes"] = max_output_bytes
+    elif cmd[:2] == ["git", "ls-files"]:
+        kwargs["max_output_bytes"] = None
+    outcome = run_cmd(cmd, **kwargs)  # type: ignore[arg-type]
     if outcome.timed_out:
         raise subprocess.TimeoutExpired(cmd, timeout, output=outcome.stdout, stderr=outcome.stderr)
     rc = 126 if outcome.returncode is None else outcome.returncode
@@ -166,6 +178,15 @@ def _working_tree_files() -> list[str] | None:
     if proc.returncode != 0:
         return None
     return [entry for entry in proc.stdout.split("\0") if entry]
+
+
+def _is_within_root(path: Path, real_root: str) -> bool:
+    """True iff ``os.path.realpath(path)`` stays inside ``real_root`` (symlink escape guard)."""
+    real_path = os.path.realpath(path)
+    try:
+        return os.path.commonpath([real_root, real_path]) == real_root
+    except ValueError:
+        return False
 
 
 def go_targets() -> list[str]:
@@ -368,9 +389,13 @@ def secrets_scope() -> tuple[Path | None, int, str]:
     try:
         manifest = load_manifest(manifest_path)
     except (OSError, ManifestError) as broken:
-        return ROOT, -1, f"no readable carry manifest ({broken}), so the whole tree was scanned"
+        manifest = None
+        manifest_note = f"no readable carry manifest ({broken}), so the whole tree was scanned"
+    else:
+        manifest_note = ""
     git_files = _working_tree_files()
     stage_root: str | None = None
+    real_root = os.path.realpath(ROOT)
     try:
         stage_root = tempfile.mkdtemp(prefix="ccc-secrets-")
         staged = Path(stage_root)
@@ -378,18 +403,28 @@ def secrets_scope() -> tuple[Path | None, int, str]:
         if git_files is not None:
             candidates = (
                 (rel, ROOT / rel) for rel in git_files
-                if manifest.is_owned(rel) and (ROOT / rel).is_file()
+                if manifest is None or manifest.is_owned(rel)
             )
             scope_kind = "tracked + non-ignored working-tree"
         else:
             candidates = (
                 (p.relative_to(ROOT).as_posix(), p)
                 for p in ROOT.rglob("*")
-                if p.is_file() and ".git" not in p.relative_to(ROOT).parts
-                and manifest.is_owned(p.relative_to(ROOT).as_posix())
+                if (p.is_file() or p.is_symlink()) and ".git" not in p.relative_to(ROOT).parts
+                and (manifest is None or manifest.is_owned(p.relative_to(ROOT).as_posix()))
             )
             scope_kind = "working-tree"
         for relative, path in candidates:
+            if path.is_symlink() and not _is_within_root(path, real_root):
+                raise OSError(
+                    f"refusing symlink escaping repository root: {relative} -> {os.path.realpath(path)}"
+                )
+            if not path.is_file():
+                continue
+            if not _is_within_root(path, real_root):
+                raise OSError(
+                    f"refusing path escaping repository root: {relative} -> {os.path.realpath(path)}"
+                )
             target = staged / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
@@ -398,9 +433,13 @@ def secrets_scope() -> tuple[Path | None, int, str]:
         if stage_root is not None:
             shutil.rmtree(stage_root, ignore_errors=True)
         return None, 0, f"could not stage this repository's own files for the leak scan ({failed})"
-    return staged, copied, (
+    if copied == 0:
+        shutil.rmtree(stage_root, ignore_errors=True)
+        return None, 0, "staged 0 files for secret scan (fail-closed)"
+    note = manifest_note or (
         f"{copied} {scope_kind} file(s) this repository owns (the carried upstream tree is covered "
         f"by the parity step, not by this scan)")
+    return staged, copied, note
 
 
 def step_secrets() -> tuple[str, str]:
@@ -413,13 +452,13 @@ def step_secrets() -> tuple[str, str]:
             return FAIL, "gitleaks not installed on CI host (CI=true requires secret scan)"
         return SKIP, "gitleaks not installed on this host (CI installs it)"
     scope, copied, note = secrets_scope()
-    if scope is None:
-        return SKIP, note
+    if scope is None or copied <= 0:
+        return FAIL, note
     try:
         proc = run(
             [
-                "gitleaks", "detect", "--no-git", "--source", ".",
-                "--config", str(config), "--redact", "--no-banner", "--exit-code", "7",
+                "gitleaks", "dir", ".",
+                "--config", str(config), "-v", "--redact=100", "--no-banner", "--exit-code", "7",
             ],
             cwd=scope,
             timeout=600,
@@ -430,8 +469,38 @@ def step_secrets() -> tuple[str, str]:
     if proc.returncode == 0:
         return PASS, f"no leaks found in {note}"
     if proc.returncode == 7:
-        return FAIL, f"gitleaks reported leaks (redacted) in {note}:\n" + tail(proc.stdout, 1200)
-    return SKIP, f"gitleaks did not complete (rc={proc.returncode}): " + tail(proc.stderr, 400)
+        details = ((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")).strip()
+        return FAIL, f"gitleaks reported leaks (redacted) in {note}:\n" + tail(details, 1200)
+    details = ((proc.stderr or "") + ("\n" + proc.stdout if proc.stdout else "")).strip()
+    return FAIL, f"gitleaks did not complete (rc={proc.returncode}): " + tail(details, 600)
+
+
+def _lockfile_registry_findings(rel: str, name: str, raw: bytes) -> list[str]:
+    """Verify lockfiles resolve packages from public registries only."""
+    findings: list[str] = []
+    if name == "uv.lock":
+        try:
+            data = tomllib.loads(raw.decode("utf-8", errors="replace"))
+        except tomllib.TOMLDecodeError as exc:
+            return [f"{rel}: unreadable TOML ({exc})"]
+        for pkg in data.get("package", []):
+            if not isinstance(pkg, dict):
+                continue
+            source = pkg.get("source")
+            if isinstance(source, dict):
+                registry = source.get("registry")
+                if isinstance(registry, str) and registry.rstrip("/") != _PUBLIC_PYPI:
+                    findings.append(
+                        f"{rel}: package {pkg.get('name')} resolves from non-public registry {registry}"
+                    )
+    elif name == "package-lock.json":
+        for lineno, line in enumerate(raw.splitlines(), 1):
+            for m in _RESOLVED_URL_RE.finditer(line):
+                url = m.group(1).decode("ascii", "replace")
+                host = url.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0].lower()
+                if host not in _PUBLIC_NPM_HOSTS:
+                    findings.append(f"{rel}:{lineno}: non-public npm registry URL ({url})")
+    return findings
 
 
 def step_hygiene() -> tuple[str, str]:
@@ -456,7 +525,7 @@ def step_hygiene() -> tuple[str, str]:
     findings: list[str] = []
     for rel in owned:
         if rel in (".harness/gate.py", ".harness/tests/test_gate.py",
-                   ".harness/tests/test_gate_cli.py", ".harness/tests/test_gate_hygiene.py"):
+                   ".harness/tests/test_gate_probes.py", ".harness/tests/test_gate_host.py"):
             continue
         path = ROOT / rel
         try:
@@ -475,6 +544,8 @@ def step_hygiene() -> tuple[str, str]:
                 if s:
                     token = (s.group(1) or s.group(2) or b"sha1-").decode("ascii", "replace")
                     findings.append(f"{rel}:{lineno}: legacy sha1 integrity hash ({token})")
+        if is_lock:
+            findings.extend(_lockfile_registry_findings(rel, path.name, raw))
     if findings:
         shown = "\n".join(findings[:25])
         more = f"\n… and {len(findings) - 25} more" if len(findings) > 25 else ""
