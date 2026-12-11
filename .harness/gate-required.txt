@@ -1,4 +1,4 @@
-# Steps that MUST be PASS: any other status (FAIL, SKIP, BOUNDARY, N/A) fails the gate.
+# Steps that MUST be PASS: any other status (FAIL, SKIP, BOUNDARY) fails the gate.
 #
 # parity: the carried tree must match its pinned upstream revision, offline. oraclelock: the frozen
 # 0009a oracle is read-only for goal 0009, so a tree whose recorded bytes moved fails instead of
@@ -11,3 +11,4 @@ parity
 oraclelock
 citations
 selftest
+hygiene

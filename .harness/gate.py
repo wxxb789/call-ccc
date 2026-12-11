@@ -3,25 +3,16 @@
 disclosed ``portability`` step fetches the pin).
 
 Steps, in order: gofmt, build, vet, test, portability, selftest, parity, oraclelock, citations,
-secrets.
-Exit 0 only when every step that RAN passed. A step that could not run prints
-SKIP/BOUNDARY with its reason, a step whose hook is not in the tree prints N/A,
-and none of the three is counted as a pass: the verdict line names every one of
-them, so a run that never checked something cannot read as a full ``GATE: PASS``
--- it says ``GATE: PASS (partial: ...)``. A step named in
-.harness/gate-required.txt must be PASS: any other status -- FAIL, SKIP, BOUNDARY
-or N/A -- is rewritten to FAIL before the verdict, so it exits 1.
+secrets, hygiene.
+Exit 0 only when every required step passed. A step that could not run prints SKIP/BOUNDARY with its
+reason, and neither is counted as a pass: the verdict line names every one of them, so a run that
+never checked something cannot read as a full ``GATE: PASS`` -- it says
+``GATE: PASS (partial: ...)``. A step named in ``.harness/gate-required.txt`` must be PASS: any
+other status -- FAIL, SKIP or BOUNDARY -- is rewritten to FAIL before the verdict, so it exits 1.
 
-The Go steps are handed a *module directory*: this tree's own Go module, whose
-directory is read from the tree's own ``go.mod`` files (``upstream_manifest``'s
-``detect_layout``), so the same targets mean the same packages in either layout
-this repository has had -- the module at the root beside the carry, or the carry
-in ``agentsview/`` beside the module in ``ccc/``. ``gofmt`` stays one step over
-every tracked ``*.go`` file: formatting has no module boundary, and splitting it
-would only narrow the check. The ``portability`` step is the one that uses the
-network (``.harness/portability.py``: build and test this module against a
-pristine checkout of the pin); it is not required, and a host that cannot fetch
-one is disclosed in the verdict line rather than passed.
+CLI contract:
+    python .harness/gate.py [--group <name>] [--list] [--json]
+Unknown flags or groups print usage to stderr and exit 2 without running any step.
 
 Knobs (in-repo, auditable):
   .harness/gate-targets.txt   Go package patterns for build/vet/test; absent = ./...
@@ -29,7 +20,8 @@ Knobs (in-repo, auditable):
   .harness/upstream-manifest.txt  the carry manifest, which also says which files the secrets step
                               scans (this repository's own; the carried tree is the parity step's)
   .harness/gate-required.txt  steps that MUST be PASS; a listed step that is
-                              skipped, unavailable or a platform boundary fails
+                              skipped or a platform boundary fails
+  .gitleaks.toml              committed gitleaks configuration (fail-closed if absent)
   .harness/upstream-parity.py source-side parity check, run when present
   .harness/portability.py     this module against a pristine pinned carry, run when present
   .harness/obligation-citations.py  the obligation manifests under docs/evidence/, run when present
@@ -39,51 +31,92 @@ Knobs (in-repo, auditable):
                               .harness/tests/test_gate.py); defaults to this repo
   CCC_UPSTREAM_DIR / CCC_UPSTREAM_CACHE  where the portability step takes its pinned checkout from
                               (read by .harness/portability.py; see docs/harness.md)
-
-The platform boundary and the reason behind each status are stated in
-docs/harness.md; this file implements them.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HARNESS_DIR = Path(os.path.realpath(__file__)).parent
+if str(HARNESS_DIR) not in sys.path:
+    sys.path.insert(0, str(HARNESS_DIR))
 
-from upstream_manifest import (  # noqa: E402  (path set up above)
+from lib.proc import canonical_path, run_cmd  # noqa: E402  (path set up above)
+from upstream_manifest import (  # noqa: E402
     ManifestError,
     detect_layout,
     load_manifest,
 )
 
-ROOT = Path(os.environ.get("CALLCCC_GATE_ROOT") or Path(__file__).resolve().parent.parent).resolve()
-PASS, FAIL, SKIP, BOUNDARY, NA = "PASS", "FAIL", "SKIP", "BOUNDARY", "N/A"
+ROOT = Path(canonical_path(os.environ.get("CALLCCC_GATE_ROOT") or HARNESS_DIR.parent))
+PASS, FAIL, SKIP, BOUNDARY = "PASS", "FAIL", "SKIP", "BOUNDARY"
 KNOWN_STEPS = ("gofmt", "build", "vet", "test", "portability", "selftest", "parity", "oraclelock",
-               "citations", "secrets")
+               "citations", "secrets", "hygiene")
+SCHEMA_VERSION = 1
+
+STEP_GROUPS: dict[str, tuple[str, ...]] = {
+    "all": KNOWN_STEPS,
+    "ci": KNOWN_STEPS,
+    "go": ("gofmt", "build", "vet", "test"),
+    "static": ("gofmt", "parity", "oraclelock", "secrets", "hygiene"),
+    "fast": ("gofmt", "selftest", "parity", "oraclelock", "secrets", "hygiene"),
+}
 
 #: How many characters of ``*.go`` paths one ``gofmt`` invocation may carry. Windows caps a process
 #: command line at 32 767 characters, and the carried tree's file list is far past that, so the step
 #: runs bounded batches that stay well inside the cap on every platform -- see ``gofmt_batches``.
 GOFMT_BATCH_CHARS = 8000
 
-#: The citations step's budget. The checker bounds its own whole run (``TOTAL_TIMEOUT`` in
-#: ``.harness/obligation-citations.py``: two per-command deadlines, 3 600 s) and answers a bound it
-#: reaches as a FAIL verdict, so the step is handed that bound plus a margin -- a bound the checker can
-#: reach is one it still has time to answer on, and this budget is only the backstop for a checker that
-#: could not report at all (its ``TimeoutExpired`` is caught and answered as FAIL, below).
 CITATIONS_TIMEOUT = 3600 + 300
-
-#: The portability step's budget. The checker fetches a pinned checkout when it has none cached
-#: (network) and then builds and tests this module against it, which on a cold runner is minutes; this
-#: is the backstop for a run that ends without a verdict, answered as FAIL below -- a bound the checker
-#: reaches is not a pass either.
 PORTABILITY_TIMEOUT = 3600
+
+#: Corporate package-feed host patterns and legacy npm SHA-1 integrity hashes rejected in owned files.
+_CORP_FEED_RE = re.compile(
+    rb"""
+    (?<![a-z0-9_.-])
+    (?:[a-z0-9_-]+\.)*
+    (?:
+        pkgs\.(?:visualstudio|dev\.azure)\.com
+        | artifacts\.dev\.azure\.com
+        | microsoft\.io
+        | [a-z0-9_-]*packagefeedproxy[a-z0-9_-]*(?:\.[a-z0-9_-]+)*
+        | (?:visualstudio\.com|dev\.azure\.com)
+          (?=(?::[0-9]+)?/(?:[^\s"'<>?#]*/)?_packaging(?:[/\s"'<>?#]|$))
+    )
+    (?![a-z0-9_-]|\.[a-z0-9_-])
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+_SHA1_INTEGRITY_RE = re.compile(rb'"integrity"\s*:\s*"(sha1-[^"\s]+)"|\bintegrity:\s*(sha1-\S+)')
+_PUBLIC_PYPI = "https://pypi.org/simple"
+_PUBLIC_NPM_HOSTS = frozenset({"registry.npmjs.org"})
+_RESOLVED_URL_RE = re.compile(rb'"resolved"\s*:\s*"(https?://[^"\s]+)"')
+_LOCKFILE_NAMES = frozenset({
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "uv.lock",
+    "packages.lock.json",
+    "Cargo.lock",
+    "go.sum",
+})
+_GITLEAKS_CONFIG = ".gitleaks.toml"
+
+
+def _is_ci() -> bool:
+    return os.environ.get("CI", "").strip().lower() in {"1", "true", "yes"}
 
 
 def read_list(name: str) -> list[str]:
@@ -99,28 +132,28 @@ def read_list(name: str) -> list[str]:
 
 
 def run(cmd: list[str], env: dict[str, str] | None = None, timeout: int = 1800,
-        cwd: Path | None = None):
+        cwd: Path | None = None,
+        max_output_bytes: int | None = None) -> subprocess.CompletedProcess:
+    """Execute one argv command via ``lib.proc.run_cmd`` (UTF-8, temp-file stdio, tree-kill).
+
+    Returns a ``CompletedProcess`` so existing callers and test mocks keep one contract.
+    Raises ``subprocess.TimeoutExpired`` when the hard deadline expires so callers that distinguish
+    backstop timeouts (``step_citations``, ``step_portability``) handle them explicitly.
+    """
     merged = os.environ.copy()
+    merged["PYTHONUTF8"] = "1"
+    merged["PYTHONIOENCODING"] = "utf-8"
     merged.update(env or {})
-    try:
-        return subprocess.run(
-            cmd, cwd=str(cwd or ROOT), env=merged, capture_output=True, text=True, timeout=timeout
-        )
-    except OSError as exc:
-        # A missing binary is a step result, not a crash: report it as rc=127. Every other OSError --
-        # a command line the platform refuses (Windows caps one at 32 767 characters), a binary it
-        # cannot execute -- is the same kind of answer, so a step reports it instead of the gate
-        # ending in a traceback with no verdict at all.
-        #
-        # The command is named here rather than left to the platform's message, because that message
-        # does not always hold it: Windows' ``FileNotFoundError`` comes from ``CreateProcess`` and
-        # carries a WinError with no filename ("[WinError 2] The system cannot find the file
-        # specified"), so a step that could not start would otherwise say neither which tool was
-        # missing nor what it tried to run. ``cmd[0]`` and not the whole argv: the gofmt step hands
-        # this hundreds of paths, and the step's own line already names the rest.
-        return subprocess.CompletedProcess(
-            cmd, 127 if isinstance(exc, FileNotFoundError) else 126, "", f"{cmd[0]}: {exc}\n"
-        )
+    kwargs: dict[str, object] = {"cwd": cwd or ROOT, "env": merged, "timeout": float(timeout)}
+    if max_output_bytes is not None:
+        kwargs["max_output_bytes"] = max_output_bytes
+    elif cmd[:2] == ["git", "ls-files"]:
+        kwargs["max_output_bytes"] = None
+    outcome = run_cmd(cmd, **kwargs)  # type: ignore[arg-type]
+    if outcome.timed_out:
+        raise subprocess.TimeoutExpired(cmd, timeout, output=outcome.stdout, stderr=outcome.stderr)
+    rc = 126 if outcome.returncode is None else outcome.returncode
+    return subprocess.CompletedProcess(cmd, rc, outcome.stdout, outcome.stderr)
 
 
 def tail(text: str, limit: int = 2500) -> str:
@@ -129,19 +162,7 @@ def tail(text: str, limit: int = 2500) -> str:
 
 
 def tracked_go_files() -> list[str]:
-    """The ``*.go`` files gofmt looks at: the tracked ones, minus a top-level ``vendor/``.
-
-    Both branches answer in one spelling: POSIX-form relative paths
-    (``deep/vendor/nested.go``), the form ``git ls-files`` prints on every
-    platform. The walk below normalises with ``as_posix()`` instead of letting
-    ``str()`` drift with the host separator, so the list handed to ``gofmt`` --
-    and the list a test can pin -- is the same one on Windows as here.
-
-    A tree without git (a ``CALLCCC_GATE_ROOT`` copy, a throw-away test tree) has
-    no notion of "tracked", so the walk below answers with everything it can see
-    while dropping the same two things the git branch drops: ``.git/`` and a
-    top-level ``vendor/``. docs/harness.md states both halves of the contract.
-    """
+    """The ``*.go`` files gofmt looks at: the tracked ones, minus a top-level ``vendor/``."""
     proc = run(["git", "ls-files", "*.go"])
     if proc.returncode != 0:
         files = []
@@ -153,37 +174,38 @@ def tracked_go_files() -> list[str]:
     return [line for line in proc.stdout.splitlines() if line and not line.startswith("vendor/")]
 
 
+def _working_tree_files() -> list[str] | None:
+    """Tracked plus untracked non-ignored files from git, or ``None`` if git cannot enumerate."""
+    proc = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+    if proc.returncode != 0:
+        return None
+    return [entry for entry in proc.stdout.split("\0") if entry]
+
+
+def _is_within_root(path: Path, real_root: str) -> bool:
+    """True iff ``os.path.realpath(path)`` stays inside ``real_root`` (symlink escape guard)."""
+    real_path = os.path.realpath(path)
+    try:
+        return os.path.commonpath([real_root, real_path]) == real_root
+    except ValueError:
+        return False
+
+
 def go_targets() -> list[str]:
     return read_list("gate-targets.txt") or ["./..."]
 
 
 def module_dir() -> Path:
-    """The directory of this repository's own Go module, as this tree's ``go.mod`` files state it.
-
-    The layout is read off the tree (``upstream_manifest.detect_layout``) rather than configured: in
-    the layout this repository had first, that module is the repository root and the carried tree sits
-    beside our packages; in the layout it moved to, the carried tree has a directory of its own
-    (``agentsview/``) and this module is ``ccc/`` with its own ``go.mod``. A throw-away tree with one
-    ``go.mod`` at its root answers the root layout, which is what the gate's own cases build.
-    """
     return ROOT / detect_layout(ROOT).module
 
 
 def module_spelling(directory: Path) -> str:
-    """``directory`` relative to the tree, or ``.`` when it *is* the tree."""
     if directory == ROOT:
         return "."
     return directory.relative_to(ROOT).as_posix()
 
 
 def go_flags() -> list[str]:
-    """Extra Go flags from ``.harness/gate-goflags.txt``, folded into build/vet/test.
-
-    The inherited AgentsView build passes ``-tags fts5`` on every Go command it ships, and the flag is
-    not cosmetic: without it the SQLite driver has no FTS5 module, so a binary built here could not
-    load an archive that has a full-text index. The knob stays in the tree rather than in a shell
-    history so the flags a gate run used are auditable next to the targets it used.
-    """
     flags: list[str] = []
     for line in read_list("gate-goflags.txt"):
         flags.extend(line.split())
@@ -199,18 +221,11 @@ def go_env() -> tuple[dict[str, str], str | None]:
 
 
 def gofmt_batches(files: list[str], limit: int = GOFMT_BATCH_CHARS) -> list[list[str]]:
-    """Split the ``*.go`` list into invocations that fit a process command line.
-
-    Windows caps a process command line at 32 767 characters, and the carried AgentsView tree holds
-    thousands of ``*.go`` files, so one ``gofmt -l <every path>`` invocation cannot be started there at
-    all. The batches together are still the whole list, in the same order, and a path longer than the
-    limit is a batch of its own rather than a dropped one.
-    """
     batches: list[list[str]] = []
     batch: list[str] = []
     used = 0
     for path in files:
-        cost = len(path) + 1  # the separator the command line spends between arguments
+        cost = len(path) + 1
         if batch and used + cost > limit:
             batches.append(batch)
             batch, used = [], 0
@@ -236,8 +251,6 @@ def step_gofmt(go_files: list[str]) -> tuple[str, str]:
             continue
         unformatted.extend(line for line in proc.stdout.splitlines() if line.strip())
     if failed:
-        # One line, so the tool's own message reaches the step's printed line (and any assertion that
-        # reads it) instead of only the detail's second line.
         return FAIL, (f"gofmt could not check {len(failed)} of {len(batches)} batch(es): "
                       + " | ".join(failed))
     if unformatted:
@@ -266,8 +279,6 @@ def step_go(
         cmd = ["go", sub, *flags, *targets]
     proc = run(cmd, env=env, cwd=module)
     detail = tail((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else ""))
-    # The command is run *in the module*, so a failure's paths are the module's own; the detail names
-    # which module answered (the step's name cannot: the step names the tool, not the tree).
     where = "" if module == ROOT else f" (in {module_spelling(module)})"
     if proc.returncode != 0:
         return FAIL, f"{name} {' '.join(targets)}{where} -> rc={proc.returncode}\n{detail}"
@@ -278,22 +289,7 @@ def step_go(
 
 
 def failing_tests(output: str) -> list[str]:
-    """Every test the run named as a failure or an error, in the order it printed them.
-
-    ``unittest`` prints one ``FAIL: <test> (<module>.<class>.<test>)`` or
-    ``ERROR: <test> (<module>.<class>.<test>)`` line per failing test, before that test's traceback;
-    its summary line only counts them. A step's detail is a *tail* of the run (``step_selftest``),
-    so on a run with several failures the names scroll out of it -- and a CI job's log is all a
-    reader has left when the run is over, where GitHub's runner collapses the captions into a single
-    annotation. The names are therefore read out of the whole output, whole, and printed beside the
-    tail: a list short of its failures is a run nobody can enumerate.
-
-    A line is a test only when it carries the runner's own case-line shape -- the
-    ``(<module>.<class>.<test>)`` qualifier in parentheses after the name -- because the run's
-    output also holds what its cases printed, and the shipped checks print ``FAIL: <name> — <detail>``
-    records of their own during ordinary case execution: the prefix alone named those
-    records as failing tests (measured on this suite's green run at this rule's fix: 40 of them).
-    """
+    """Every test the run named as a failure or an error, in the order it printed them."""
     named = []
     for line in output.splitlines():
         if not line.startswith(("FAIL: ", "ERROR: ")):
@@ -306,17 +302,16 @@ def failing_tests(output: str) -> list[str]:
 
 
 def step_selftest() -> tuple[str, str]:
-    """The harness's own tests: a broken gate is a defect like any other.
-
-    A failing run's detail names every test it failed, then the tail of the run's own output: the
-    names are what lets the next reader -- of a CI log as much as of a terminal -- enumerate the
-    failures without a second run (``failing_tests``).
-    """
+    """The harness's own tests: runs sharded in parallel when ``run_parallel.py`` is present."""
     tests = ROOT / ".harness" / "tests"
     if not tests.is_dir() or not any(tests.rglob("test_*.py")):
         return SKIP, "no .harness/tests/test_*.py in this tree yet"
-    proc = run([sys.executable, "-m", "unittest", "discover", "-s", ".harness/tests", "-p", "test_*.py"],
-               env={"PYTHONDONTWRITEBYTECODE": "1"}, timeout=900)
+    runner = tests / "run_parallel.py"
+    if runner.is_file():
+        cmd = [sys.executable, str(runner), "--tests-dir", str(tests)]
+    else:
+        cmd = [sys.executable, "-m", "unittest", "discover", "-s", ".harness/tests", "-p", "test_*.py"]
+    proc = run(cmd, env={"PYTHONDONTWRITEBYTECODE": "1"}, timeout=900)
     output = (proc.stdout or "") + (proc.stderr or "")
     detail = tail(output, 1200)
     if proc.returncode != 0:
@@ -330,7 +325,7 @@ def step_selftest() -> tuple[str, str]:
 def step_parity() -> tuple[str, str]:
     script = ROOT / ".harness" / "upstream-parity.py"
     if not script.exists():
-        return NA, "no .harness/upstream-parity.py in this tree yet"
+        return SKIP, "no .harness/upstream-parity.py in this tree yet"
     proc = run([sys.executable, str(script)])
     if proc.returncode != 0:
         return FAIL, f"upstream-parity.py -> rc={proc.returncode}\n{tail((proc.stdout or '') + (proc.stderr or ''))}"
@@ -341,7 +336,7 @@ def step_oraclelock() -> tuple[str, str]:
     """The frozen 0009a oracle against .harness/oracle-lock.txt (docs/harness.md)."""
     script = ROOT / ".harness" / "oracle-lock.py"
     if not script.exists():
-        return NA, "no .harness/oracle-lock.py in this tree yet"
+        return SKIP, "no .harness/oracle-lock.py in this tree yet"
     proc = run([sys.executable, str(script), "--root", str(ROOT)], timeout=120)
     text = (proc.stdout or "") + (proc.stderr or "")
     if proc.returncode != 0:
@@ -350,24 +345,10 @@ def step_oraclelock() -> tuple[str, str]:
 
 
 def step_citations() -> tuple[str, str]:
-    """The obligation manifests: every cited test runs and passes.
-
-    ``.harness/obligation-citations.py`` answers the verdict in this gate's own vocabulary as the last
-    line it prints, so the status is read from that line rather than from a second spelling of the
-    checker's exit codes; the exit code is still cross-checked, because a run that claims PASS and
-    exits non-zero is a defect either way. The step is required (``.harness/gate-required.txt``): the
-    manifests are an increment's acceptance surface, so a missing manifest or a stale citation fails
-    the gate instead of passing partially.
-
-    The step's own budget (``CITATIONS_TIMEOUT``) sits past the total bound the checker puts on its
-    whole run, so a bound the checker reaches is answered by the checker's own FAIL verdict first; this
-    arm is the backstop for a checker that ends without a verdict anyway. ``run()`` has already killed
-    and reaped the child by the time ``TimeoutExpired`` is raised, and a step that ended without a
-    verdict is a failure -- not a traceback that leaves the gate with no verdict at all.
-    """
+    """The obligation manifests: every cited test runs and passes."""
     script = ROOT / ".harness" / "obligation-citations.py"
     if not script.exists():
-        return NA, "no .harness/obligation-citations.py in this tree yet"
+        return SKIP, "no .harness/obligation-citations.py in this tree yet"
     try:
         proc = run([sys.executable, str(script)], timeout=CITATIONS_TIMEOUT)
     except subprocess.TimeoutExpired as expired:
@@ -380,7 +361,7 @@ def step_citations() -> tuple[str, str]:
     text = (proc.stdout or "") + (proc.stderr or "")
     verdicts = [
         line for line in (proc.stdout or "").splitlines()
-        if re.match(r"^citations: (PASS|FAIL|SKIP|BOUNDARY|N/A)(?: — .*)?$", line)
+        if re.match(r"^citations: (PASS|FAIL|SKIP|BOUNDARY)(?: — .*)?$", line)
     ]
     if len(verdicts) != 1:
         return FAIL, (
@@ -399,69 +380,89 @@ def step_citations() -> tuple[str, str]:
 
 
 def secrets_scope() -> tuple[Path | None, int, str]:
-    """Stage this repository's own files for the leak scan and describe the scope.
+    """Stage this repository's own tracked + non-ignored working-tree files for the leak scan.
 
     The carried AgentsView tree is not scanned here: it is upstream's content, byte-verified against
-    the pinned revision by the parity step, and a credential shape inside upstream's own
-    secret-detector corpora (``internal/secrets/rules_test.go`` and friends) is upstream's test data,
-    not a credential call/ccc committed. What this step is for is the other half -- the files this
-    repository owns -- and the manifest is what says which those are, so a new project file is scanned
-    automatically and a carried one cannot be mistaken for ours.
-
-    Returns ``(directory, file count, note)``. ``directory`` is None when the copy could not be made,
-    which the caller reports instead of scanning something else.
+    the pinned revision by the parity step. Uses ``git ls-files -z --cached --others --exclude-standard``
+    when git is available so gitignored local artifacts are excluded while untracked additions are
+    scanned; falls back to a tree walk when running on a gitless throw-away tree.
     """
     manifest_path = ROOT / ".harness" / "upstream-manifest.txt"
     try:
         manifest = load_manifest(manifest_path)
     except (OSError, ManifestError) as broken:
-        # A tree without a carry manifest is not this repository's shape (a throw-away test tree, a
-        # copy): the honest fallback is to scan the whole tree and say so.
-        return ROOT, -1, f"no readable carry manifest ({broken}), so the whole tree was scanned"
+        manifest = None
+        manifest_note = f"no readable carry manifest ({broken}), so the whole tree was scanned"
+    else:
+        manifest_note = ""
+    git_files = _working_tree_files()
     stage_root: str | None = None
+    real_root = os.path.realpath(ROOT)
     try:
         stage_root = tempfile.mkdtemp(prefix="ccc-secrets-")
         staged = Path(stage_root)
         copied = 0
-        for path in ROOT.rglob("*"):
-            if not path.is_file() or ".git" in path.relative_to(ROOT).parts:
+        if git_files is not None:
+            candidates = (
+                (rel, ROOT / rel) for rel in git_files
+                if manifest is None or manifest.is_owned(rel)
+            )
+            scope_kind = "tracked + non-ignored working-tree"
+        else:
+            candidates = (
+                (p.relative_to(ROOT).as_posix(), p)
+                for p in ROOT.rglob("*")
+                if (p.is_file() or p.is_symlink()) and ".git" not in p.relative_to(ROOT).parts
+                and (manifest is None or manifest.is_owned(p.relative_to(ROOT).as_posix()))
+            )
+            scope_kind = "working-tree"
+        for relative, path in candidates:
+            if path.is_symlink() and not _is_within_root(path, real_root):
+                raise OSError(
+                    f"refusing symlink escaping repository root: {relative} -> {os.path.realpath(path)}"
+                )
+            if not path.is_file():
                 continue
-            relative = path.relative_to(ROOT).as_posix()
-            if not manifest.is_owned(relative):
-                continue
+            if not _is_within_root(path, real_root):
+                raise OSError(
+                    f"refusing path escaping repository root: {relative} -> {os.path.realpath(path)}"
+                )
             target = staged / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
             copied += 1
     except OSError as failed:
-        # Staging needs disk space and permissions the scan itself does not: report the scope that
-        # could not be prepared, so the caller names it instead of crashing on a traceback.
         if stage_root is not None:
             shutil.rmtree(stage_root, ignore_errors=True)
         return None, 0, f"could not stage this repository's own files for the leak scan ({failed})"
-    return staged, copied, (
-        f"{copied} file(s) this repository owns (the carried upstream tree is covered by the parity "
-        f"step, not by this scan)")
+    if copied == 0:
+        shutil.rmtree(stage_root, ignore_errors=True)
+        return None, 0, "staged 0 files for secret scan (fail-closed)"
+    note = manifest_note or (
+        f"{copied} {scope_kind} file(s) this repository owns (the carried upstream tree is covered "
+        f"by the parity step, not by this scan)")
+    return staged, copied, note
 
 
 def step_secrets() -> tuple[str, str]:
-    """Scan this repository's own files for credentials.
-
-    ``--no-git`` (no git history, current files only) has no gitignore switch, so a local ``.env`` is
-    read here even though CI's clean checkout never has one; the PASS message states the scope
-    instead of implying a tracked-tree one.
-    """
+    """Scan this repository's own files for credentials using committed ``.gitleaks.toml``."""
+    config = ROOT / _GITLEAKS_CONFIG
+    if not config.is_file():
+        return FAIL, f"missing committed gitleaks config: {_GITLEAKS_CONFIG}"
     if not shutil.which("gitleaks"):
+        if _is_ci():
+            return FAIL, "gitleaks not installed on CI host (CI=true requires secret scan)"
         return SKIP, "gitleaks not installed on this host (CI installs it)"
     scope, copied, note = secrets_scope()
-    if scope is None:
-        # The scan could not be prepared: like a gitleaks binary that is absent or a run that did not
-        # complete, that is a disclosed SKIP named in the verdict line, not a leak result.
-        return SKIP, note
+    if scope is None or copied <= 0:
+        return FAIL, note
     try:
         proc = run(
-            ["gitleaks", "detect", "--no-git", "--source", str(scope), "--redact", "--no-banner",
-             "--exit-code", "7"],
+            [
+                "gitleaks", "dir", ".",
+                "--config", str(config), "-v", "--redact=100", "--no-banner", "--exit-code", "7",
+            ],
+            cwd=scope,
             timeout=600,
         )
     finally:
@@ -470,25 +471,95 @@ def step_secrets() -> tuple[str, str]:
     if proc.returncode == 0:
         return PASS, f"no leaks found in {note}"
     if proc.returncode == 7:
-        return FAIL, f"gitleaks reported leaks (redacted) in {note}:\n" + tail(proc.stdout, 1200)
-    return SKIP, f"gitleaks did not complete (rc={proc.returncode}): " + tail(proc.stderr, 400)
+        details = ((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")).strip()
+        return FAIL, f"gitleaks reported leaks (redacted) in {note}:\n" + tail(details, 1200)
+    details = ((proc.stderr or "") + ("\n" + proc.stdout if proc.stdout else "")).strip()
+    return FAIL, f"gitleaks did not complete (rc={proc.returncode}): " + tail(details, 600)
+
+
+def _lockfile_registry_findings(rel: str, name: str, raw: bytes) -> list[str]:
+    """Verify lockfiles resolve packages from public registries only."""
+    findings: list[str] = []
+    if name == "uv.lock":
+        try:
+            data = tomllib.loads(raw.decode("utf-8", errors="replace"))
+        except tomllib.TOMLDecodeError as exc:
+            return [f"{rel}: unreadable TOML ({exc})"]
+        for pkg in data.get("package", []):
+            if not isinstance(pkg, dict):
+                continue
+            source = pkg.get("source")
+            if isinstance(source, dict):
+                registry = source.get("registry")
+                if isinstance(registry, str) and registry.rstrip("/") != _PUBLIC_PYPI:
+                    findings.append(
+                        f"{rel}: package {pkg.get('name')} resolves from non-public registry {registry}"
+                    )
+    elif name == "package-lock.json":
+        for lineno, line in enumerate(raw.splitlines(), 1):
+            for m in _RESOLVED_URL_RE.finditer(line):
+                url = m.group(1).decode("ascii", "replace")
+                host = url.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0].lower()
+                if host not in _PUBLIC_NPM_HOSTS:
+                    findings.append(f"{rel}:{lineno}: non-public npm registry URL ({url})")
+    return findings
+
+
+def step_hygiene() -> tuple[str, str]:
+    """Reject corporate package mirrors in project-owned tracked files and sha1- in lockfiles."""
+    manifest_path = ROOT / ".harness" / "upstream-manifest.txt"
+    try:
+        manifest = load_manifest(manifest_path)
+    except (OSError, ManifestError):
+        manifest = None
+    git_files = _working_tree_files()
+    if git_files is not None:
+        rel_paths = [rel for rel in git_files if (ROOT / rel).is_file()]
+    else:
+        rel_paths = sorted(
+            p.relative_to(ROOT).as_posix()
+            for p in ROOT.rglob("*")
+            if p.is_file() and ".git" not in p.relative_to(ROOT).parts
+        )
+    owned = [rel for rel in rel_paths if manifest is None or manifest.is_owned(rel)]
+    if not owned:
+        return SKIP, "no project-owned files in this tree"
+    findings: list[str] = []
+    for rel in owned:
+        if rel in (".harness/gate.py", ".harness/tests/test_gate.py",
+                   ".harness/tests/test_gate_probes.py", ".harness/tests/test_gate_host.py"):
+            continue
+        path = ROOT / rel
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        if b"\x00" in raw[:8192]:
+            continue
+        is_lock = path.name in _LOCKFILE_NAMES
+        for lineno, line in enumerate(raw.splitlines(), 1):
+            m = _CORP_FEED_RE.search(line)
+            if m:
+                findings.append(f"{rel}:{lineno}: corporate mirror URL ({m.group(0).decode('ascii', 'replace')})")
+            if is_lock:
+                s = _SHA1_INTEGRITY_RE.search(line)
+                if s:
+                    token = (s.group(1) or s.group(2) or b"sha1-").decode("ascii", "replace")
+                    findings.append(f"{rel}:{lineno}: legacy sha1 integrity hash ({token})")
+        if is_lock:
+            findings.extend(_lockfile_registry_findings(rel, path.name, raw))
+    if findings:
+        shown = "\n".join(findings[:25])
+        more = f"\n… and {len(findings) - 25} more" if len(findings) > 25 else ""
+        return FAIL, f"{len(findings)} hygiene finding(s):\n{shown}{more}"
+    return PASS, f"{len(owned)} owned file(s) free of corporate mirrors and sha1- lockfile entries"
 
 
 def step_portability() -> tuple[str, str]:
-    """This module, built and tested against a pristine checkout of the pin.
-
-    ``.harness/portability.py`` is the checker (its own docstring states what it does and does not
-    prove); it is the one step that needs the network -- to fetch the pinned checkout when the host
-    has none cached -- and it is deliberately **not** in ``gate-required.txt``: the gate's subject is
-    this tree, and a host that cannot reach the pin would then fail a tree with nothing wrong with it.
-    What it must not do is pass quietly: an exit code of 2 is the checker saying it could not run, and
-    that is reported as SKIP with the checker's own reason, so the verdict line names it and a run
-    that never checked portability cannot read as a full pass. Any other non-zero code is a failure,
-    and a run that ends without a verdict at all (the timeout) is one too.
-    """
+    """This module, built and tested against a pristine checkout of the pin."""
     script = ROOT / ".harness" / "portability.py"
     if not script.exists():
-        return NA, "no .harness/portability.py in this tree yet"
+        return SKIP, "no .harness/portability.py in this tree yet"
     try:
         proc = run([sys.executable, str(script)], timeout=PORTABILITY_TIMEOUT)
     except subprocess.TimeoutExpired as expired:
@@ -511,33 +582,102 @@ def step_portability() -> tuple[str, str]:
     return FAIL, tail(text, 1500)
 
 
-def build_steps() -> list[tuple[str, str, str]]:
-    go_files = tracked_go_files()
-    targets = go_targets()
-    flags = go_flags()
-    module = module_dir()
-    _, boundary = go_env()
-    steps: list[tuple[str, str, str]] = []
-    steps.append(("gofmt", *step_gofmt(go_files)))
-    for sub in ("build", "vet", "test"):
-        steps.append((sub, *step_go(sub, go_files, boundary, targets, flags, module)))
-    steps.append(("portability", *step_portability()))
-    steps.append(("selftest", *step_selftest()))
-    steps.append(("parity", *step_parity()))
-    steps.append(("oraclelock", *step_oraclelock()))
-    steps.append(("citations", *step_citations()))
-    steps.append(("secrets", *step_secrets()))
+def _known_selectors() -> tuple[str, ...]:
+    return tuple(dict.fromkeys((*STEP_GROUPS.keys(), *KNOWN_STEPS)))
+
+
+def _selected_steps(group: str | None) -> tuple[str, ...]:
+    if group is None:
+        return KNOWN_STEPS
+    if group in STEP_GROUPS:
+        return STEP_GROUPS[group]
+    return (group,)
+
+
+def _usage() -> str:
+    return "usage: gate.py [--group <name>] [--list] [--json]"
+
+
+def parse_args(argv: Sequence[str]) -> tuple[str | None, bool, bool, str | None]:
+    """Parse CLI arguments. Returns ``(group, list_only, as_json, error_or_help)``."""
+    group: str | None = None
+    group_seen = False
+    list_only = False
+    as_json = False
+    idx = 0
+    while idx < len(argv):
+        arg = argv[idx]
+        if arg == "--list":
+            list_only = True
+        elif arg == "--json":
+            as_json = True
+        elif arg == "--group":
+            if group_seen:
+                return None, False, False, "duplicate --group"
+            group_seen = True
+            if idx + 1 >= len(argv):
+                return None, False, False, "missing value for --group"
+            group = argv[idx + 1]
+            idx += 1
+        elif arg.startswith("--group="):
+            if group_seen:
+                return None, False, False, "duplicate --group"
+            group_seen = True
+            group = arg.split("=", 1)[1]
+        elif arg in ("-h", "--help"):
+            return None, False, False, "__HELP__"
+        else:
+            return None, False, False, f"unknown argument: {arg}"
+        idx += 1
+    if list_only and (as_json or group is not None):
+        return None, False, False, "--list cannot be combined with --group or --json"
+    selectors = _known_selectors()
+    if group is not None and group not in selectors:
+        return None, False, False, f"unknown group {group!r}; valid: {', '.join(selectors)}"
+    return group, list_only, as_json, None
+
+
+def build_steps_timed(selected: Sequence[str] | None = None) -> list[tuple[str, str, str, int]]:
+    wanted = set(KNOWN_STEPS if selected is None else selected)
+    needs_go = bool(wanted & {"gofmt", "build", "vet", "test"})
+    go_files = tracked_go_files() if needs_go else []
+    targets = go_targets() if needs_go else []
+    flags = go_flags() if needs_go else []
+    module = module_dir() if needs_go else ROOT
+    _, boundary = go_env() if needs_go else ({}, None)
+
+    runners = {
+        "gofmt": lambda: step_gofmt(go_files),
+        "build": lambda: step_go("build", go_files, boundary, targets, flags, module),
+        "vet": lambda: step_go("vet", go_files, boundary, targets, flags, module),
+        "test": lambda: step_go("test", go_files, boundary, targets, flags, module),
+        "portability": step_portability,
+        "selftest": step_selftest,
+        "parity": step_parity,
+        "oraclelock": step_oraclelock,
+        "citations": step_citations,
+        "secrets": step_secrets,
+        "hygiene": step_hygiene,
+    }
+    steps: list[tuple[str, str, str, int]] = []
+    for name in KNOWN_STEPS:
+        if name not in wanted:
+            continue
+        started = time.perf_counter()
+        status, detail = runners[name]()
+        elapsed_ms = int(round((time.perf_counter() - started) * 1000))
+        steps.append((name, status, detail, elapsed_ms))
     return steps
+
+
+def build_steps() -> list[tuple[str, str, str]]:
+    return [(name, status, detail) for name, status, detail, _ in build_steps_timed()]
 
 
 def apply_required(
     steps: list[tuple[str, str, str]], required: set[str]
 ) -> list[tuple[str, str, str]]:
-    """A required step that did not PASS is a failure of the gate, not a footnote.
-
-    Printing an extra FAIL line and then computing the verdict from the original
-    statuses is exactly how a mandatory check silently stops being mandatory.
-    """
+    """A required step that did not PASS is a failure of the gate, not a footnote."""
     out: list[tuple[str, str, str]] = []
     for name, status, detail in steps:
         if name in required and status != PASS:
@@ -547,23 +687,84 @@ def apply_required(
     return out
 
 
-def main() -> int:
+def _render_list() -> None:
+    print("Steps:")
+    for name in KNOWN_STEPS:
+        print(f"  {name}")
+    print("Groups:")
+    for group_name, members in STEP_GROUPS.items():
+        print(f"  {group_name:<10} {', '.join(members)}")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    group, list_only, as_json, error = parse_args(raw_argv)
+    if error == "__HELP__":
+        print(_usage())
+        return 0
+    if error is not None:
+        print(f"gate: {error}\n{_usage()}", file=sys.stderr)
+        return 2
+    if list_only:
+        _render_list()
+        return 0
+
+    selected = _selected_steps(group)
     required = set(read_list("gate-required.txt"))
-    steps = apply_required(build_steps(), required)
+    timed = build_steps_timed(selected)
+    checked = apply_required([(n, s, d) for n, s, d, _ in timed], required)
+    ms_by_name = {n: ms for n, _, _, ms in timed}
+    steps: list[tuple[str, str, str, int]] = [
+        (n, s, d, ms_by_name[n]) for n, s, d in checked
+    ]
     for name in sorted(required - set(KNOWN_STEPS)):
-        steps.append((f"required:{name}", FAIL, f"gate-required.txt names an unknown step: {name}"))
+        steps.append((f"required:{name}", FAIL, f"gate-required.txt names an unknown step: {name}", 0))
+
+    failed = [s[0] for s in steps if s[1] == FAIL]
+    partial = [s[0] for s in steps if s[1] in (SKIP, BOUNDARY)]
+    ok = not failed and bool(steps)
+
+    if as_json:
+        payload = {
+            "schema_version": SCHEMA_VERSION,
+            "ok": ok,
+            "partial": partial,
+            "checks": [
+                {"id": name, "status": status, "detail": detail, "ms": ms}
+                for name, status, detail, ms in steps
+            ],
+        }
+        print(json.dumps(payload, indent=2))
+        return 0 if ok else 1
 
     print(f"gate: {ROOT}")
     print(f"gate: go={shutil.which('go') or 'missing'} module={module_spelling(module_dir())} "
           f"targets={' '.join(go_targets())}")
-    for name, status, detail in steps:
-        print(f"  {status:<8} {name:<11} {detail}")
+    for name, status, detail, ms in steps:
+        print(f"  {status:<8} {name:<11} {detail} [{ms / 1000:.2f}s]")
 
-    failed = [s[0] for s in steps if s[1] == FAIL]
+    print("\nTiming (slowest first):")
+    for name, _, _, ms in sorted(steps, key=lambda item: (-item[3], item[0])):
+        print(f"  {ms / 1000:6.2f}s  {name}")
+
+    passed_count = sum(1 for _, st, _, _ in steps if st == PASS)
+    failed_count = len(failed)
+    skipped_count = len(partial)
+    print(f"{passed_count} passed, {failed_count} failed, {skipped_count} skipped")
+
     if failed:
         print("GATE: FAIL — " + ", ".join(failed))
         return 1
-    partial = [s[0] for s in steps if s[1] in (SKIP, BOUNDARY, NA)]
+    if not steps:
+        print("GATE: FAIL — zero steps executed")
+        return 1
     if partial:
         print("GATE: PASS (partial: " + ", ".join(partial) + " did not run — see reasons above)")
     else:

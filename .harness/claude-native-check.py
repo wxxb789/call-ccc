@@ -422,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
         "type": "user", "uuid": UNRELATED_SESSION, "sessionId": UNRELATED_SESSION,
         "timestamp": "2026-01-01T00:00:00.000Z", "cwd": "/tmp",
         "message": {"role": "user", "content": "an unrelated session this run must not touch"},
-    }) + "\n")
+    }) + "\n", encoding="utf-8")
 
     print(f"repo:        {repo}")
     print(f"claude:      {claude}")
@@ -524,7 +524,7 @@ def main(argv: list[str] | None = None) -> int:
         record("the target identity is new and is not the source's",
                session_id != args.session and session_id not in existing_ids,
                f"{session_id}, not one of the {len(existing_ids)} id(s) already in the home")
-        parsed = jsonl_parse_error(installed.read_text())
+        parsed = jsonl_parse_error(installed.read_text(encoding="utf-8"))
         record("the installed file is one JSON object per line",
                not parsed,
                parsed or f"{installed.stat().st_size} bytes (the target's own read of it is the load "

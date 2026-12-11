@@ -1,0 +1,11 @@
+# Secret scan config for call/ccc (gitleaks 8.x, embedded default rules).
+#
+# The gate stages only project-owned files (excluding the carried `agentsview/`
+# tree, which is byte-verified against its upstream pin by `parity`).
+# Keep this allowlist empty unless a committed synthetic test fixture requires
+# a narrowly scoped exception.
+
+title = "call-ccc"
+
+[extend]
+useDefault = true

@@ -94,9 +94,10 @@ class LockCase(unittest.TestCase):
             spec.loader.exec_module(gate)
             gate.step_gofmt = lambda files: ("PASS", "stubbed: this case's subject is oraclelock")
             gate.step_secrets = lambda: ("SKIP", "stubbed: this case's subject is oraclelock")
+            gate.step_hygiene = lambda: ("PASS", "stubbed: this case's subject is oraclelock")
             out = io.StringIO()
             with redirect_stdout(out):
-                rc = gate.main()
+                rc = gate.main([])
         return rc, out.getvalue()
 
     def checker(self, tree: Tree) -> subprocess.CompletedProcess:
@@ -218,7 +219,7 @@ class LockCase(unittest.TestCase):
         statuses = {
             parts[1]: parts[0]
             for parts in (line.split() for line in text.splitlines() if line.startswith("  "))
-            if len(parts) > 1
+            if len(parts) > 1 and parts[0] in ("PASS", "FAIL", "SKIP", "BOUNDARY")
         }
         self.assertEqual(statuses.get("oraclelock"), "PASS", text)
 
