@@ -231,6 +231,20 @@ class GateCase(GateTree, unittest.TestCase):
         payload = json.loads(proc.stdout)
         self.assertTrue(payload["ok"])
 
+    def test_gate_prints_unicode_output_under_cp1252_stdio(self) -> None:
+        self.write(
+            ".harness/portability.py",
+            "import sys\n"
+            "print('portability: INCOMPLETE — non-ascii \\u2014 \\ufffd')\n"
+            "sys.exit(2)\n",
+        )
+        proc = self.gate(
+            env={"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+            args=["--group", "portability"],
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.step_line(proc.stdout, "portability")[0], "SKIP")
+
     def test_secrets_fails_closed_when_gitleaks_toml_missing(self) -> None:
         (self.root / ".gitleaks.toml").unlink()
         proc = self.gate(args=["--group", "secrets"])

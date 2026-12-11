@@ -141,6 +141,8 @@ def run(cmd: list[str], env: dict[str, str] | None = None, timeout: int = 1800,
     backstop timeouts (``step_citations``, ``step_portability``) handle them explicitly.
     """
     merged = os.environ.copy()
+    merged["PYTHONUTF8"] = "1"
+    merged["PYTHONIOENCODING"] = "utf-8"
     merged.update(env or {})
     kwargs: dict[str, object] = {"cwd": cwd or ROOT, "env": merged, "timeout": float(timeout)}
     if max_output_bytes is not None:
@@ -695,6 +697,13 @@ def _render_list() -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     group, list_only, as_json, error = parse_args(raw_argv)
     if error == "__HELP__":

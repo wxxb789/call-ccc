@@ -169,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
 
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
     nested = bool(env.get("CALLCCC_SUITE_SELFCHECK"))
     cpu = os.cpu_count() or 4
     # Cap workers in nested self-check children so two concurrent HostCase runs do not oversubscribe
