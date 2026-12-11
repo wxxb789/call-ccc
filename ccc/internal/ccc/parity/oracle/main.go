@@ -1,7 +1,7 @@
 // Command oracle writes the canonical parse → archive → read dump for one fixture.
 //
 // The same source file is used in two places: this tree, and a pristine checkout of the pinned
-// AgentsView revision. scripts/upstream-compare.py runs both and diffs the output, which is the
+// AgentsView revision. .harness/upstream-compare.py runs both and diffs the output, which is the
 // contract's comparative evidence that the inherited source side behaves identically. It is also
 // how the committed dump under internal/ccc/parity/testdata/oracle was recorded, so the offline test
 // compares this tree against bytes a pristine upstream produced.

@@ -32,7 +32,7 @@ func recordPath(t *testing.T, name string) string {
 // canonical dump this tree produces must equal the dump a pristine checkout at the pinned revision
 // produced for the same fixture bytes. The committed files were recorded by
 //
-//	python3 scripts/upstream-compare.py --record
+//	python3 .harness/upstream-compare.py --record
 //
 // which runs this very program in both trees and refuses to record unless the two agree byte for
 // byte, so this test re-checks that agreement on every run of the ordinary test suite.
@@ -58,7 +58,7 @@ func TestDumpMatchesTheRecordedUpstreamAgreement(t *testing.T) {
 			}
 			if string(encoded) != string(recorded) {
 				t.Errorf("the dump for %s differs from the recorded upstream dump; the trees disagree "+
-					"or the record is stale (re-run scripts/upstream-compare.py --record with the "+
+					"or the record is stale (re-run .harness/upstream-compare.py --record with the "+
 					"pinned checkout)\n--- recorded: %d bytes\n--- now:      %d bytes",
 					testCase.Provider, len(recorded), len(encoded))
 				reportFirstDifference(t, string(recorded), string(encoded))

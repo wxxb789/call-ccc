@@ -1800,7 +1800,7 @@ func TestCodexRolloutCountsTheResultRecordInstantsItDoesNotWrite(t *testing.T) {
 // harness's own view of that session shows no turn at all, so "installed" would be a claim about a file
 // rather than about a session a person or an agent can open. The plan's record table
 // (docs/plans/0002-claude-to-codex-continuation.md §2.2) is what this test holds the writer to, and the
-// native half (scripts/codex-native-check.py, not a gate step) is where the view itself is read back.
+// native half (.harness/codex-native-check.py, not a gate step) is where the view itself is read back.
 func TestCodexRolloutWritesTheTargetsOwnViewRecordForEachMessage(t *testing.T) {
 	conversation := testConversation(
 		Message{Ordinal: 0, Role: string(parser.RoleUser), Content: "Ask", Dialogue: "Ask"},
