@@ -409,7 +409,8 @@ class NativeCheckDriver(unittest.TestCase):
                                        "payload": {"id": NATIVE_CHECK.SOURCE_SESSION,
                                                    "cwd": "/home/user/code/example-api"}}) + "\n"
                             + json.dumps({"type": "response_item",
-                                          "payload": {"content": [{"text": "the left prompt"}]}}) + "\n")
+                                          "payload": {"content": [{"text": "the left prompt"}]}}) + "\n",
+                            encoding="utf-8")
         home = scratch / "claude-home"
         home.mkdir()
         # The two tools the harness resolves: names it only compares and runs through the stubs below, so
@@ -426,7 +427,7 @@ class NativeCheckDriver(unittest.TestCase):
         pre_existing = (home / NATIVE_CHECK.CLAUDE_PROJECTS_SUBDIR / "-pre-existing"
                         / PRE_EXISTING_NAME)
         pre_existing.parent.mkdir(parents=True)
-        pre_existing.write_text(json.dumps({"type": "user", "uuid": PRE_EXISTING_NAME[:-6]}) + "\n")
+        pre_existing.write_text(json.dumps({"type": "user", "uuid": PRE_EXISTING_NAME[:-6]}) + "\n", encoding="utf-8")
 
         state: dict[str, Path] = {}
         recorded_envs: list[dict[str, str]] = []
@@ -457,7 +458,7 @@ class NativeCheckDriver(unittest.TestCase):
                     installed.write_text(
                         json.dumps({"type": "user", "sessionId": thread_id,
                                     "message": {"role": "user", "content": "the carried prompt"}}) + "\n"
-                        + (installed_extra_line or ""))
+                        + (installed_extra_line or ""), encoding="utf-8")
                     os.chmod(installed, 0o600)
                     state["installed"] = installed
                     state["cwd"] = cwd_path
@@ -542,12 +543,12 @@ class NativeCheckDriver(unittest.TestCase):
             # ``main`` resolved is recorded here, so a case can assert which shell the line was read by.
             state["shell"] = shell
             installed = state["installed"]
-            installed.write_text(installed.read_text() + json.dumps({"type": "assistant"}) + "\n")
+            installed.write_text(installed.read_text(encoding="utf-8") + json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
             if mutate_during_resume:
-                state["source"].write_text(state["source"].read_text()
-                                           + json.dumps({"type": "assistant"}) + "\n")
-                planted.write_text(planted.read_text() + json.dumps({"type": "user"}) + "\n")
-                pre_existing.write_text(pre_existing.read_text() + json.dumps({"type": "assistant"}) + "\n")
+                state["source"].write_text(state["source"].read_text(encoding="utf-8")
+                                           + json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
+                planted.write_text(planted.read_text(encoding="utf-8") + json.dumps({"type": "user"}) + "\n", encoding="utf-8")
+                pre_existing.write_text(pre_existing.read_text(encoding="utf-8") + json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
             return subprocess.CompletedProcess(line, 0, json.dumps({"result": "the stub turn answered"}),
                                                "")
 

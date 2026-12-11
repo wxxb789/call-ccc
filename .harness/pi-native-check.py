@@ -62,6 +62,7 @@ from native_check_common import (  # noqa: E402
     credential_free_url,
     home_holds_id,
     installed_counts,
+    model_visible_roles_walk,
     print_answer,
     record,
     report,
@@ -398,68 +399,17 @@ def ask_pi_loader(pi: str, home: Path, cwd: Path, session_id: str, timeout: int 
     environment[PI_SESSION_DIR_ENV] = pi_session_tree(home, cwd)
     completed = subprocess.run(
         [pi, "--mode", "rpc", "--session", session_id, "--no-tools", "--offline"],
-        input=commands, cwd=str(cwd), env=environment, capture_output=True, text=True, timeout=timeout,
+        input=commands, cwd=str(cwd), env=environment, capture_output=True, text=True,
+        encoding="utf-8", errors="replace",
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        timeout=timeout,
     )
     return completed.stdout, completed.stderr
 
 
 def model_visible_roles(session: Path) -> list[str]:
-    """The roles the harness's own loader builds from one session file, in order: the latest compaction
-    entry **on the path the loader walks** (reported as ``compactionSummary``), then every message entry
-    after it on that path, and nothing off the path. It mirrors the Go function ``piModelVisibleRoles``
-    (internal/ccc/pi_verify.go).
-
-    The walk is the harness's own, re-derived from its answer rather than assumed (measured on 1.5.2): the
-    loader starts at the file's **last** entry, follows ``parentId`` back to the tree's root and rebuilds
-    the reversed path, so an entry the file holds but no later record hangs off is recorded history and
-    not context, and a compaction entry standing off that path is not a boundary anything is rebuilt from.
-    The path is read from the file's own ``parentId`` values, never from file order: a parentId the file
-    does not hold, a record naming itself and a loop each end the walk where they are reached, which is the
-    same partial path the loader would have. Reading the latest compaction in file order instead is only
-    accidentally right for single-chain files -- the committed branch fixture's compaction entry and the
-    turn after it stand off its last entry's path, and the loader answers ``[user, assistant, assistant]``
-    (no ``compactionSummary``).
-    """
-    records: list[dict] = []
-    for line in session.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        try:
-            entry = json.loads(stripped)
-        except json.JSONDecodeError:
-            continue
-        if entry.get("type") in ("", "session"):
-            continue
-        records.append(entry)
-    if not records:
-        return []
-    index_by_id = {entry.get("id"): index for index, entry in enumerate(records) if entry.get("id")}
-    reversed_path: list[dict] = []
-    visited: set[int] = set()
-    index = len(records) - 1
-    while index not in visited:
-        visited.add(index)
-        entry = records[index]
-        reversed_path.append(entry)
-        parent = entry.get("parentId")
-        if not isinstance(parent, str) or parent not in index_by_id:
-            break
-        index = index_by_id[parent]
-    path = list(reversed(reversed_path))
-    boundary = -1
-    for index, entry in enumerate(path):
-        if entry.get("type") == "compaction":
-            boundary = index
-    roles: list[str] = []
-    if boundary >= 0:
-        roles.append("compactionSummary")
-    for entry in path[boundary + 1:]:
-        if entry.get("type") != "message":
-            continue
-        message = entry.get("message")
-        roles.append(message.get("role", "") if isinstance(message, dict) else "")
-    return roles
+    """Active-branch model-visible roles (shared ``parentId`` walk in ``native_check_common``)."""
+    return model_visible_roles_walk(session.read_text(encoding="utf-8"))
 
 
 def main(argv: list[str] | None = None) -> int:

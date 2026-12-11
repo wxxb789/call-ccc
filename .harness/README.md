@@ -1,77 +1,65 @@
 # `.harness/` — call/ccc's repo harness
 
-One command decides whether the tree passes. The gate, its checkers, their knobs and their
-regression suite live here; the product code (`ccc/`) and the carried tree (`agentsview/`) do not.
+One command decides whether the tree passes. The gate, its checkers, shared
+plumbing (`lib/proc.py`), knobs, and regression suite live here; product code
+(`ccc/`) and the carried tree (`agentsview/`) do not.
 
 ## Commands
 
 ```bash
-python3 .harness/gate.py     # all steps, real exit codes; prints GATE: PASS | GATE: PASS (partial: …) | GATE: FAIL
-python3 .harness/gate.py     # Windows: python .harness/gate.py (or `py -3`)
+python .harness/gate.py                  # all steps; prints GATE: PASS | GATE: PASS (partial: …) | GATE: FAIL
+python .harness/gate.py --group <name>   # run a group (all, ci, go, static, fast) or single step id
+python .harness/gate.py --list           # list steps and groups
+python .harness/gate.py --json           # machine output (schema_version: 1), same exit codes
 ```
 
-Standalone checkers (the gate invokes the same files): `.harness/upstream-parity.py` (offline),
-`.harness/portability.py` (network), `.harness/oracle-lock.py`, `.harness/obligation-citations.py`,
-and the native checks (`*-native-check.py`, target binaries required, never gate steps).
-
-No groups, no `--json`, no `--list`: the gate runs every step it has, in the order below.
+Standalone checkers: `.harness/upstream-parity.py` (offline), `.harness/portability.py`
+(network), `.harness/oracle-lock.py`, `.harness/obligation-citations.py`, and target-side
+native checks (`*-native-check.py`, never gate steps; missing binary exits `2`).
 
 ## Steps
 
 | Step | Source | Required |
 | --- | --- | --- |
-| `gofmt` | whole tree, bounded batches | no |
+| `gofmt` | whole tree, bounded batches (`GOFMT_BATCH_CHARS = 8000`) | no |
 | `build`, `vet`, `test` | `./cmd/ccc/... ./internal/ccc/...` in `ccc/` | no |
 | `portability` | pristine checkout of the upstream pin (network) | no |
-| `selftest` | `.harness/tests/` discovery | yes |
+| `selftest` | `.harness/tests/run_parallel.py` (parallel `unittest` suite) | yes |
 | `parity` | carried `agentsview/` against `.harness/upstream-manifest.txt` | yes |
 | `oraclelock` | frozen 0009a bytes against `.harness/oracle-lock.txt` | yes |
 | `citations` | every `docs/evidence/*-citations.tsv` row runs and passes | yes |
-| `secrets` | `gitleaks` over project-owned files | no |
+| `secrets` | `gitleaks` with `.gitleaks.toml` over owned tracked/working-tree files | no (`FAIL` on `CI=true`) |
+| `hygiene` | bans corporate package mirrors and `sha1-` lockfile entries | yes |
 
-The required set is `.harness/gate-required.txt`; a required step that is not `PASS` is rewritten to
-`FAIL` before the verdict, so a skipped required step can never read as a pass.
+Required steps are listed in `.harness/gate-required.txt`; any non-`PASS` status on a
+required step rewrites to `FAIL` before the verdict.
 
-## Statuses and verdict
+## Statuses and exit codes
 
-`PASS`, `FAIL`, `SKIP` (could not run here), `BOUNDARY` (disclosed platform limit), `N/A` (hook absent
-from the tree). A non-required `SKIP`/`BOUNDARY`/`N/A` is named in the verdict line:
-`GATE: PASS (partial: …)`. Exit codes: `0` pass, `1` any failure; the gate takes no arguments.
+Four statuses only: `PASS`, `FAIL`, `SKIP`, `BOUNDARY`. Any non-required `SKIP` or
+`BOUNDARY` is named in `GATE: PASS (partial: …)`. Exit codes: `0` pass, `1` failure,
+`2` usage/invalid CLI flags (to stderr). Slowest-first timing summary prints on every run.
 
 ## Knobs
 
-`.harness/gate-targets.txt` (Go package patterns; absent → `./...`), `.harness/gate-goflags.txt`
-(extra Go flags, e.g. `-tags fts5`), `.harness/gate-required.txt` (required steps).
-`CALLCCC_GATE_ROOT` points the gate at another tree (the suite's throw-away trees).
+`.harness/gate-targets.txt`, `.harness/gate-goflags.txt`, `.harness/gate-required.txt`,
+`.gitleaks.toml` (fail-closed if missing), and `CALLCCC_GATE_ROOT` (alternate tree root).
 
 ## Tests and dependencies
 
-`.harness/tests/` is the regression suite, run by `selftest` under the gate's own interpreter
-(Python >= 3.11). Runtime code here is standard library only; the suite has one test-only dependency,
-`pyyaml>=6`, installed by the gate workflow.
+`.harness/tests/` runs in parallel via `.harness/tests/run_parallel.py` under Python >= 3.11.
+Runtime scripts are stdlib-only; `pyyaml>=6` is the sole test-only dependency (CI parity).
 
-## CI
+## CI & platform limits
 
-`.github/workflows/gate.yml` runs `python .harness/gate.py` on `ubuntu-latest` and `windows-latest`
-for every pull request and every `push` to `main`. CI calls the gate only; individual steps are never
-restated as workflow steps.
+`.github/workflows/gate.yml` (100% SHA-pinned actions) runs `python .harness/gate.py` on
+`ubuntu-latest` and `windows-latest` for every PR and `push` to `main`.
 
-## Platform limits
-
-- Windows without a C compiler: the Go steps report `BOUNDARY` (disclosed, not a pass).
-- `portability` needs the network and a clean pin checkout; a host that cannot fetch is `SKIP`.
-- macOS has no CI leg (owner decision 2026-11-18); macOS-shaped rules are pinned by the suite's host
-  simulations only.
-- `secrets` is `SKIP` when `gitleaks` is not installed.
+- Windows without a C compiler: Go steps report `BOUNDARY` (disclosed, not a pass).
+- `portability` requires network access; offline hosts report `SKIP`.
+- macOS has no CI leg (owner decision 2026-11-18); rules are pinned by host simulations.
+- `secrets` is `SKIP` locally when `gitleaks` is absent and `FAIL` when `CI=true`.
 
 ## Waivers
 
-None. There is no waiver file and no optional-check list; every disclosed limit is printed in the
-verdict line and every required failure fails the gate.
-
-## History
-
-This directory was `scripts/` until 2026-12-11 (a mechanical move; no behavior changed). Append-only
-records under `docs/evidence/`, `docs/plans/` and `docs/goals/archive/` keep the old spelling, and
-`docs/upstream.md` maps it. The runner keeps its `gate.py` name; renaming it is a separate change.
-Extended rationale, knobs and per-step detail: `docs/harness.md`.
+None. Extended rationale, knobs, and per-step detail live in `docs/harness.md`.

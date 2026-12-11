@@ -137,8 +137,13 @@ def third_party_imports(path: Path, tests: Path = TESTS) -> set[str]:
     """
     path, tests = path.resolve(), tests.resolve()
     allowed = {module.stem for module in path.parent.glob("*.py")}
+    allowed |= {
+        pkg.name for pkg in path.parent.iterdir()
+        if pkg.is_dir() and (pkg / "__init__.py").is_file()
+    }
     if tests in path.parents:
         allowed |= TEST_ONLY_MODULES
+        allowed |= {module.stem for module in SCRIPTS.glob("*.py")}
     return {name for name in imported_modules(path)
             if name not in sys.stdlib_module_names and name not in allowed}
 

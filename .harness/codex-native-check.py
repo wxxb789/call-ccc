@@ -101,7 +101,7 @@ def append_fragment(path: Path, fragment: Path) -> int:
 def appended_texts(fragment: Path) -> list[str]:
     """Dialogue texts recorded in a growth fragment, derived from its own JSONL bytes."""
     texts: list[str] = []
-    for line in fragment.read_text().splitlines():
+    for line in fragment.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         content = (json.loads(line).get("message") or {}).get("content")
@@ -163,7 +163,7 @@ def thread_view(server: AppServer, thread_id: str) -> tuple[list[str], list[str]
 
 
 def record_installed_jsonl(path: Path, check_name: str, note: str = "") -> None:
-    parsed = jsonl_parse_error(path.read_text())
+    parsed = jsonl_parse_error(path.read_text(encoding="utf-8"))
     record(check_name, not parsed, parsed or f"{path.stat().st_size} bytes{note}")
 
 
@@ -244,9 +244,9 @@ def _seed_throwaway_home(home: Path, args: argparse.Namespace) -> str:
         overrides["model_provider"] = args.model_provider
     if args.model:
         overrides["model"] = args.model
-    seeding = seed_configuration(host_config.read_text() if host_config.is_file() else "", overrides)
+    seeding = seed_configuration(host_config.read_text(encoding="utf-8") if host_config.is_file() else "", overrides)
     if seeding.text:
-        (home / "config.toml").write_text(seeding.text)
+        (home / "config.toml").write_text(seeding.text, encoding="utf-8")
     if host_config.is_file():
         return f"seeded from: {host_config} — {seeding.report()}"
     if seeding.text:
@@ -355,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
               f"name and will not overwrite one that is there", file=sys.stderr)
         return 2
     unrelated.write_text(json.dumps({"timestamp": "2026-01-01T00:00:00Z", "type": "session_meta",
-                                     "payload": {"id": "unrelated", "cwd": "/tmp"}}) + "\n")
+                                     "payload": {"id": "unrelated", "cwd": "/tmp"}}) + "\n", encoding="utf-8")
 
     print(f"repo:        {repo}")
     print(f"codex:       {codex}")
@@ -521,7 +521,7 @@ def main(argv: list[str] | None = None) -> int:
                   > conversion["carried"]["user_messages"]
                   and second_conversion["carried"]["assistant_messages"]
                   > conversion["carried"]["assistant_messages"])
-        first_text, second_text = installed.read_text(), second_installed.read_text()
+        first_text, second_text = installed.read_text(encoding="utf-8"), second_installed.read_text(encoding="utf-8")
         carried_texts = all(text in second_text for text in appended) \
             and not any(text in first_text for text in appended)
         record("the second conversion carries the history the source gained",

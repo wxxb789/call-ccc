@@ -298,7 +298,10 @@ def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = No
         merged.setdefault("CGO_ENABLED", "1")
         if env:
             merged.update(env)
-    return subprocess.run(cmd, cwd=cwd, env=merged, capture_output=True, text=True, timeout=timeout)
+    creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    return subprocess.run(
+        cmd, cwd=cwd, env=merged, capture_output=True, text=True, encoding="utf-8",
+        errors="replace", timeout=timeout, creationflags=creationflags)
 
 
 # --- the mechanisms the native checks share beyond the reader's fixtures -----------------------------
@@ -498,6 +501,43 @@ def installed_counts(session: Path) -> dict[str, int]:
             roles[role] = roles.get(role, 0) + 1
     counts.update({f"role:{role}": value for role, value in roles.items()})
     return counts
+
+
+def model_visible_roles_walk(text: str, *, skip_types: tuple[str, ...] = ("", "session")) -> list[str]:
+    """Roles along the active ``parentId`` chain from the file's last entry back to root, starting
+    at the latest ``compaction`` boundary on that path (reported as ``compactionSummary``).
+
+    Shared by Pi and OMP native checks: both follow the tree leaf's ``parentId`` pointers back to
+    root and rebuild context from the latest on-path compaction entry.
+    """
+    records = [entry for entry in session_records(text)
+               if entry.get("type") not in skip_types]
+    if not records:
+        return []
+    index_by_id = {entry.get("id"): index for index, entry in enumerate(records) if entry.get("id")}
+    reversed_path: list[dict] = []
+    visited: set[int] = set()
+    index = len(records) - 1
+    while index not in visited:
+        visited.add(index)
+        entry = records[index]
+        reversed_path.append(entry)
+        parent = entry.get("parentId")
+        if not isinstance(parent, str) or parent not in index_by_id:
+            break
+        index = index_by_id[parent]
+    path = list(reversed(reversed_path))
+    boundary = -1
+    for index, entry in enumerate(path):
+        if entry.get("type") == "compaction":
+            boundary = index
+    roles: list[str] = ["compactionSummary"] if boundary >= 0 else []
+    for entry in path[boundary + 1:]:
+        if entry.get("type") != "message":
+            continue
+        message = entry.get("message")
+        roles.append(message.get("role", "") if isinstance(message, dict) else "")
+    return roles
 
 
 def session_tree(home, subdir: str, project_dir: str) -> str:

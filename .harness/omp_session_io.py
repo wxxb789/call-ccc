@@ -16,6 +16,7 @@ from pathlib import Path
 
 from native_check_common import (
     CONTINUE_TERMINATOR,
+    model_visible_roles_walk,
     record,
     session_records,
     session_tree,
@@ -99,35 +100,7 @@ def omp_session_tree(home, project_dir: str) -> str:
 
 def omp_model_visible_roles(text: str) -> list[str]:
     """Mirror ``piModelVisibleRoles`` (internal/ccc/pi_rpc.go), skipping OMP's title/session headers."""
-    records = [entry for entry in session_records(text) if entry.get("type") not in ("", "session", "title")]
-    if not records:
-        return []
-    index_by_id = {entry.get("id"): index for index, entry in enumerate(records) if entry.get("id")}
-    reversed_path: list[dict] = []
-    visited: set[int] = set()
-    index = len(records) - 1
-    while index not in visited:
-        visited.add(index)
-        entry = records[index]
-        reversed_path.append(entry)
-        parent = entry.get("parentId")
-        if not isinstance(parent, str) or parent not in index_by_id:
-            break
-        index = index_by_id[parent]
-    path = list(reversed(reversed_path))
-    boundary = -1
-    for position, entry in enumerate(path):
-        if entry.get("type") == "compaction":
-            boundary = position
-    roles: list[str] = []
-    if boundary >= 0:
-        roles.append("compactionSummary")
-    for entry in path[boundary + 1:]:
-        if entry.get("type") != "message":
-            continue
-        message = entry.get("message")
-        roles.append(message.get("role", "") if isinstance(message, dict) else "")
-    return roles
+    return model_visible_roles_walk(text, skip_types=("", "session", "title"))
 
 
 def assistant_record_pairs(session: Path) -> list[tuple[str, str]]:
@@ -227,9 +200,11 @@ def ask_omp_loader(omp: str, home, session_dir, cwd, session_id: str,
         json.dumps({"id": "state", "type": "get_state"}),
         json.dumps({"id": "messages", "type": "get_messages"}),
     ]) + "\n"
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     return subprocess.run(
         [omp, *omp_rpc_arguments(session_id)], input=commands, cwd=str(cwd),
-        env=omp_rpc_environment(home, session_dir), capture_output=True, text=True, timeout=timeout)
+        env=omp_rpc_environment(home, session_dir), capture_output=True, text=True,
+        encoding="utf-8", errors="replace", creationflags=flags, timeout=timeout)
 
 
 def last_json_line(output: str) -> dict | None:
@@ -251,7 +226,9 @@ def ask_claude_loader(claude: str, home, cwd, session_id: str,
     environment = {name: value for name, value in os.environ.items()
                    if name not in CLAUDE_LOAD_ENV_DENIED}
     environment[CLAUDE_HOME_ENV] = str(home)
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     return subprocess.run(
         [claude, "--bare", "-p", "--output-format", "json", "--resume", session_id,
          CONTINUE_TERMINATOR, "load check"],
-        cwd=str(cwd), env=environment, capture_output=True, text=True, timeout=timeout)
+        cwd=str(cwd), env=environment, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", creationflags=flags, timeout=timeout)

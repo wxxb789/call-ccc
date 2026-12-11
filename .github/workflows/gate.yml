@@ -21,7 +21,7 @@ jobs:
         # .harness/tests/test_ci_matrix_claim.py.
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # The module's own go directive: the workflow and the tree cannot disagree
       # about the Go version the gate builds with. It names ccc/go.mod -- this
@@ -30,12 +30,12 @@ jobs:
       # halves are built with one toolchain. CGO is required by the inherited
       # SQLite driver, so the jobs keep a C compiler installed; the Windows
       # runner is the one disclosed boundary (docs/harness.md).
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: ccc/go.mod
           cache-dependency-path: ccc/go.sum
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.13'
 

@@ -778,18 +778,24 @@ class GateWiringCase(CitationsTree):
 
     def gate(self, env: dict[str, str] | None = None):
         """Run the shipped gate against this tree with ``PATH`` pinned to the stub bin."""
+        if not (self.root / ".gitleaks.toml").is_file():
+            self.write(".gitleaks.toml", 'title = "test"\n[extend]\nuseDefault = true\n')
         merged = os.environ.copy()
         merged["PATH"] = str(self.stub_bin)
         merged["CALLCCC_GATE_ROOT"] = str(self.root)
+        merged.pop("CI", None)
         merged.update(env or {})
         return subprocess.run(
             [sys.executable, str(GATE)],
-            capture_output=True, text=True, env=merged, cwd=str(self.root), timeout=600,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=merged, cwd=str(self.root), timeout=600,
         )
 
     def step_line(self, stdout: str, name: str) -> tuple[str, str]:
         """The ``(status, detail)`` the run printed for step ``name``."""
+        statuses = ("PASS", "FAIL", "SKIP", "BOUNDARY")
         rows = [line.split(None, 2) for line in stdout.splitlines() if line.startswith("  ")]
+        rows = [row for row in rows if len(row) >= 2 and row[0] in statuses]
         rows = [row for row in rows if len(row) >= 2 and row[1] == name]
         self.assertEqual(len(rows), 1, stdout)
         return rows[0][0], (rows[0][2] if len(rows[0]) > 2 else "")
