@@ -18,23 +18,23 @@ Increment records live in [`docs/plans/`](docs/plans/) (pre-implementation plan)
 
 ## Commands & Gate
 
-- **Local gate (same file CI runs):** `python3 scripts/gate.py` (or `python scripts/gate.py` on Windows) — must print `GATE: PASS`.
-- **Required steps** (`scripts/gate-required.txt`): `parity`, `oraclelock`, `citations`, `selftest`.
+- **Local gate (same file CI runs):** `python3 .harness/gate.py` (or `python .harness/gate.py` on Windows) — must print `GATE: PASS`.
+- **Required steps** (`.harness/gate-required.txt`): `parity`, `oraclelock`, `citations`, `selftest`.
 - **Go module scope:** `ccc/` (`./cmd/ccc/... ./internal/ccc/...`, `-tags fts5`, `CGO_ENABLED=1`); narrowed by disclosure in [`docs/harness.md#why-the-go-steps-target-a-subset`](docs/harness.md#why-the-go-steps-target-a-subset).
-- **Portability check (optional, network):** `python3 scripts/portability.py` verifies `ccc/` builds and tests against a pristine checkout of the upstream pin.
-- **Native harness checks (not gate steps):** `scripts/{codex,claude,pi,omp,opencode,dsh,vscode-copilot,visualstudio-copilot}-native-check.py` and `scripts/codex-selected-native-check.py` (whose `--summary*` arms are goal 0011's) (exit `2` / `INCOMPLETE` when target harness is absent).
+- **Portability check (optional, network):** `python3 .harness/portability.py` verifies `ccc/` builds and tests against a pristine checkout of the upstream pin.
+- **Native harness checks (not gate steps):** `.harness/{codex,claude,pi,omp,opencode,dsh,vscode-copilot,visualstudio-copilot}-native-check.py` and `.harness/codex-selected-native-check.py` (whose `--summary*` arms are goal 0011's) (exit `2` / `INCOMPLETE` when target harness is absent).
 - Never skip or narrow a gate step to get green; missing prerequisites are disclosed (`GATE: PASS (partial: …)`), and required steps fail closed.
 
 ## Repository Layout
 
-- `agentsview/` — **upstream AgentsView carry**, byte-identical to the pin in `scripts/upstream-manifest.txt` (verified by `scripts/upstream-parity.py`). Never edit carried files locally; fix upstream and bump the pin.
+- `agentsview/` — **upstream AgentsView carry**, byte-identical to the pin in `.harness/upstream-manifest.txt` (verified by `.harness/upstream-parity.py`). Never edit carried files locally; fix upstream and bump the pin.
 - `ccc/` — this repository's Go module (`go.kenn.io/agentsview/ccc`, single `replace` to `../agentsview`):
   - `ccc/cmd/ccc/` — thin CLI (argument handling and presentation only).
   - `ccc/internal/ccc/` — continuation core, route table (`targets.go`), shared machinery (`writer_shared.go`, `source_tree.go`, `route_shared.go`, `pi_rpc.go`), selection/closure (`selection.go`), binding (`binding.go`), dialogue provenance (`dialogue_provenance.go`), selective compaction (`compaction.go`, `compaction_transform.go`, `compaction_selection.go`, `compaction_rebind.go`), explicit summaries (`summary.go`, `summary_artifact.go`, `summary_render.go`, `summary_file.go`, `summarize.go`), minimal redaction (`redaction.go`, `redaction_rules.go`, `redaction_json.go`, `redaction_apply.go`), persisted reasoning traces (`reasoning.go`, `reasoning_transform.go`, `reasoning_report.go`), target writers/wire/losses/installers/verifiers,
   `opencodefixture/`, the frozen Codex oracle's producer (`oraclegen/`), the native checks' reader oracle
-  (`readeroracle/`, the inherited reader's answer for one session printed as JSON), and `testdata/{fixtures,growth,oracle}/` (the last frozen by `scripts/oracle-lock.txt`).
-- `scripts/` — gate, knobs (`gate-*.txt`), upstream importer/parity/compare, citation runner,
-  native checks, and `scripts/tests/` (Python >= 3.11, standard library only outside the suite's
+  (`readeroracle/`, the inherited reader's answer for one session printed as JSON), and `testdata/{fixtures,growth,oracle}/` (the last frozen by `.harness/oracle-lock.txt`).
+- `.harness/` — gate, knobs (`gate-*.txt`), upstream importer/parity/compare, citation runner,
+  native checks, and `.harness/tests/` (Python >= 3.11, standard library only outside the suite's
   declared `pyyaml` test dependency).
 - `docs/` — core design, goals (archived to `docs/goals/archive/` upon merge), plans, evidence, decisions (`docs/decisions/OPEN-QUESTIONS.md`).
 

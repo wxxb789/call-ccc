@@ -6,7 +6,7 @@ wins; when they disagree about structure or method, this file wins unless the in
 **How paths are written here.** The carried AgentsView tree lives in `agentsview/` and this
 repository's own module in `ccc/` (`docs/upstream.md` states the layout and the old → new mapping). A
 path written with an `agentsview/` prefix is a carried file; a path written as `internal/ccc/…`,
-`cmd/ccc/…` or `scripts/gate.py` is this repository's own — the first two are relative to the module
+`cmd/ccc/…` or `.harness/gate.py` is this repository's own — the first two are relative to the module
 (`ccc/`), the rest to the repository root.
 
 ## Stack
@@ -23,10 +23,10 @@ path written with an `agentsview/` prefix is a carried file; a path written as `
   where the inherited driver needs them. `call/ccc` never opens the archive with its own driver,
   schema migration, watcher or writer.
 - No second language is introduced for scripting. Non-Go tooling is Python 3 or the existing
-  shell-free entry points under `scripts/`. The gate and every checker it runs (`scripts/*.py`) are
+  shell-free entry points under `.harness/`. The gate and every checker it runs (`.harness/*.py`) are
   standard library only, so they run on a host with no package installed; the regression suite under
-  `scripts/tests/` may depend on a mature parser as a test-only package (`pyyaml>=6`, installed by the
-  gate workflow and pinned by `scripts/tests/test_python_floor.py`'s import rule).
+  `.harness/tests/` may depend on a mature parser as a test-only package (`pyyaml>=6`, installed by the
+  gate workflow and pinned by `.harness/tests/test_python_floor.py`'s import rule).
 
 ## Layout
 
@@ -76,7 +76,7 @@ internal/ccc/testdata/fixtures  committed native-shaped sessions, written by int
 internal/ccc/testdata/growth    committed fragments a run appends to a *copy* of one fixture, so one
                     source session grows; the same generator writes and pins them
 internal/ccc/testdata/oracle    the frozen 0009a container fact (conversation, artifact, receipt);
-                    read-only for goal 0009 and held byte-identical by scripts/oracle-lock.txt
+                    read-only for goal 0009 and held byte-identical by .harness/oracle-lock.txt
 docs/core-design/   the long-lived product and engineering boundaries
 docs/goals/         numbered outcome contracts (archive/ once accepted)
 docs/plans/         one plan per increment, written before its implementation
@@ -84,7 +84,7 @@ docs/evidence/      one evidence record per increment: real commands, exit codes
                     the increment's obligation-citation manifest (<goal>-citations.tsv)
 docs/upstream.md    the carried AgentsView pin, its declared deviations and the update procedure
 docs/decisions/     append-only record of decisions taken and defaults chosen
-scripts/            harness entry points (gate, knobs, carry importer, parity, comparison,
+.harness/           harness entry points (gate, knobs, carry importer, parity, comparison,
                     codex-native-check, codex-selected-native-check (0009d's selected arm, 0010's
                     --compaction arms, 0011's --summary arms and 0012's --redact arm),
                     claude-native-check (whose --selection arm is 0021's), pi-native-check
@@ -99,7 +99,7 @@ scripts/            harness entry points (gate, knobs, carry importer, parity, c
 ```
 
 Inherited AgentsView packages keep their upstream paths and stay where upstream put them. The carry is
-recorded in `scripts/upstream-manifest.txt` and checked by `scripts/upstream-parity.py`, which the
+recorded in `.harness/upstream-manifest.txt` and checked by `.harness/upstream-parity.py`, which the
 gate runs as a required step.
 
 ## The inherited tree
@@ -112,7 +112,7 @@ gate runs as a required step.
   `.github/workflows/` at the repository root and would run upstream's CI here. Everything else at
   the pin is present, byte for byte, apart from one declared line-ending normalisation and one
   generated build input; `docs/upstream.md` lists them.
-- A new revision arrives as a pin bump: `scripts/upstream-import.py --pin <rev>` rewrites the carried
+- A new revision arrives as a pin bump: `.harness/upstream-import.py --pin <rev>` rewrites the carried
   files and the manifest, one increment says why the revision was taken, and `parity` must pass.
 - Carried code is edited under upstream's own guides (`agentsview/docs/agents/*`), which are carried
   with it;
@@ -141,7 +141,7 @@ ignored, one row per rule id:
 | `artifact` | free text that reaches the prose, e.g. the matrix section the pair comes from |
 
 **Which obligations get a row:** only those a gate-runnable Go test discharges. An obligation whose
-gate re-derivation is a python case under `scripts/tests/` — the `selftest` step runs them on every gate
+gate re-derivation is a python case under `.harness/tests/` — the `selftest` step runs them on every gate
 run — cannot be held by this form, which is one Go test function in a package `gate-targets.txt` covers.
 That is the reason for every id the seed manifest's header comment lists as left out: the native-check
 obligations (the native run is their own positive evidence, and the case beside it is what re-derives the
@@ -184,7 +184,7 @@ obligation ships no citations file, rather than an empty one.
   provider the read actually answered — the target's own configured endpoint where the harness was asked,
   and none where the read answers the model alone — never the source's, and never invented.
 - **A native-verification harness is a re-derivable script, not a gate step**, exactly like
-  `scripts/upstream-compare.py`: it needs the target harness installed (and model access for a real
+  `.harness/upstream-compare.py`: it needs the target harness installed (and model access for a real
   turn), so the gate keeps deciding the offline half. A check that cannot run says so. The default
   verification level never bills a model turn and never writes to the installed session: a level that
   runs one is asked for explicitly and reported as the level that ran.
@@ -310,14 +310,14 @@ obligation ships no citations file, rather than an empty one.
 - **Comments and docs state what the code does, not what it was meant to do.** A comment or test name
   claiming a rule the code no longer implements is a correctness defect.
 - **A test pins the rule it names, on every platform and every Python 3 these docs name.** An
-  assertion under `scripts/tests/` must fail when the behaviour it names is broken, and must not
+  assertion under `.harness/tests/` must fail when the behaviour it names is broken, and must not
   depend on the host *or on a language minor version*: no hard-coded path separators, no POSIX-only
   tool behaviour, no assumption that a tool is installed, and no `pathlib` behaviour that moved
   between 3.11 and 3.12 (`PurePath` parses its arguments in `__new__` before 3.12 and in `__init__`
   from 3.12 on, which is why the suite's Windows-flavoured root is a plain object holding
   `PureWindowsPath` children rather than a `PureWindowsPath` subclass). The *shipped* Python is held
-  to that floor mechanically, not only by review: `scripts/tests/test_python_floor.py` parses every
-  `scripts/**/*.py` — the Python this repository owns — with the running parser constrained to the
+  to that floor mechanically, not only by review: `.harness/tests/test_python_floor.py` parses every
+  `.harness/**/*.py` — the Python this repository owns — with the running parser constrained to the
   oldest minor the docs name (`ast.parse(..., feature_version=(3, 11))`) and, where the running
   tokenizer is new enough to expose a replacement field's structure, reads the four PEP 701 f-string
   relaxations that constraint cannot see (a backslash, a comment, the literal's own quote, a field
@@ -332,7 +332,7 @@ obligation ships no citations file, rather than an empty one.
   missing tool says so, by pinning `PATH` to a bin without it or by patching the probe. The suite
   enforces that from the outside: two of its cases re-run the *whole* suite in a child process whose
   `PATH` holds no tools, the second with the host answering Windows-without-a-compiler
-  (`scripts/tests/test_gate.py`, `HostCase`), so a case that leans on this machine, or on the platform
+  (`.harness/tests/test_gate.py`, `HostCase`), so a case that leans on this machine, or on the platform
   it runs on, fails on this machine rather than in a CI job nobody can watch. The Go suites the `test`
   step runs are held to the same rule: a case whose subject is what a check makes of a target
   harness's answer drives the harness through the check's own seam, and answers the executable lookup
@@ -340,7 +340,7 @@ obligation ships no citations file, rather than an empty one.
   *is* about a missing binary pins a `PATH` that holds no harness.
 
   Two shapes of that rule were measured on the `windows-latest` leg and are binding, on the Go side and
-  in `scripts/tests/` alike:
+  in `.harness/tests/` alike:
   - **A path the CLI reports is asserted through the rule the CLI resolves it by.** The configuration
     resolves every configured session source before discovery reads it
     (`agentsview/internal/parser.ResolveProviderRoot`'s
@@ -357,7 +357,7 @@ obligation ships no citations file, rather than an empty one.
     that host produces. A Go case therefore takes a home a shell would act on — the space in
     `cmd/ccc/main_test.go`'s `shellUnsafeHome`, which the Claude, Pi and OMP route cases copy — and a
     python case spells its line with `shlex.quote` and drives both path flavours (`PATH_FLAVOURS`), as the
-    Codex check's own cases and `scripts/tests/test_opencode_native_check.py`'s `codex_invocation` do.
+    Codex check's own cases and `.harness/tests/test_opencode_native_check.py`'s `codex_invocation` do.
     Measured: the windows-latest leg failed a hand-spelled `CODEX_HOME=<home>` line and a
     `CODEX_HOME=<home>` substring assertion, both against output the renderer had spelled correctly.
 

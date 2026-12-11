@@ -11,7 +11,7 @@ and the active goal remain the higher-order contract.
   `verification.load` or `verification.resume` returning `verified`; every omission or narrowing is
   named in `conversion.losses[]`.
 - Native verification needs the target harness installed (and model access for a real turn), so it is
-  **not** a gate step. Re-runnable scripts live in `scripts/`: `codex-native-check.py`,
+  **not** a gate step. Re-runnable scripts live in `.harness/`: `codex-native-check.py`,
   `claude-native-check.py`, `pi-native-check.py`, `omp-native-check.py`, and
   `opencode-native-check.py` (directions `claude-to-opencode` and `opencode-to-codex`),
   `dsh-native-check.py` (goal 0014's DeepSeek Harness ACP load and turn),
@@ -23,7 +23,7 @@ and the active goal remain the higher-order contract.
   and the excluded marker is not; it reuses the unflagged harness's app-server client, configuration
   seeding and fixture-copy rule rather than growing a second one. Missing harnesses exit `2`
   (`RESULT: INCOMPLETE` on Pi/OMP/OpenCode; stderr reason on Codex/Claude).
-- `scripts/claude-native-check.py --selection SPEC` is goal 0021's selected arm beside the unflagged
+- `.harness/claude-native-check.py --selection SPEC` is goal 0021's selected arm beside the unflagged
   Claude check: it converts the committed Codex rollout with `--select`, checks the report through the
   shared report reader, asserts the markers against the installed transcript's own decoded records and
   proves each excluded marker present in the copied source. The check's conversion and its `ccc inspect`
@@ -176,7 +176,7 @@ Every target writer reads message text through `dialogueOf`.
     `not-verified`, and immutability is verified via `session export` before/after (not DB file bytes).
   - Committed fixture is an export document (`ccc/internal/ccc/testdata/fixtures/opencode/<id>.json`),
     materialised via `ccc/internal/ccc/opencodefixture` in Go tests and via `session import` in
-    `scripts/opencode-native-check.py --direction opencode-to-codex`.
+    `.harness/opencode-native-check.py --direction opencode-to-codex`.
 
 ## VS Code Copilot Source Rules (goal 0016)
 
@@ -357,7 +357,7 @@ Every target writer reads message text through `dialogueOf`.
   per-file `apply_patch` rows are one unit), and a result recorded elsewhere falls back to an id exactly
   one unit carries. An event the read surfaces without a call id (for example a `subagent_notification`)
   is a declared ID-less limit: it crosses as its own record with no occurrence to link, and the closure
-  never invents one. The native arm (`scripts/claude-native-check.py --selection`) asserts the selected
+  never invents one. The native arm (`.harness/claude-native-check.py --selection`) asserts the selected
   history against the installed transcript's own decoded records; the off-line shape is synthetic and
   declared (`Q-0021-01`), because the carried Codex reader states no branch membership.
 - **Scope**: goal 0009's reference route is Claude Code → Codex, and goal 0018 carries the same flags to
@@ -420,9 +420,9 @@ Every target writer reads message text through `dialogueOf`.
   labels, commented-out code, and drifted comments in touched hunks. Keep only 1–2 line *why*
   comments for blast-radius hazards, external magic values/quirks, published contract links, or
   machine/build directives.
-- **Platform, Python-floor & import test rules**: `scripts/tests/` must be host-independent, Python
+- **Platform, Python-floor & import test rules**: `.harness/tests/` must be host-independent, Python
   >= 3.11, and standard library only except the suite's declared test-only parser (`yaml`, PyYAML,
-  installed by the gate workflow); `scripts/*.py` stay standard library only (enforced by
+  installed by the gate workflow); `.harness/*.py` stay standard library only (enforced by
   `test_python_floor.py` and empty-`PATH` / simulated-Windows child reruns). Go tests must drive
   target harnesses through seams rather than requiring installed
   binaries, resolve configured roots via `pathutil.ResolveAbsolute`, and assert rendered resume lines

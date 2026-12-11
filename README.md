@@ -74,7 +74,7 @@ member of a store — the container's bytes hold every member, and the harness's
 its WAL handling — so the report answers `source_check_state: not-verified` for it and never claims the
 database file was re-measured; what shows the source's own *records* unchanged is the direction's native
 check, which reads them back through the harness's own reader around the run
-(`scripts/opencode-native-check.py --direction opencode-to-codex`). And a source record the reader renders
+(`.harness/opencode-native-check.py --direction opencode-to-codex`). And a source record the reader renders
 rather than quotes (a persisted reasoning trace it folds into the record's text as
 `[Thinking]…[/Thinking]`) travels as that rendering with the caveat counted (`unprojected_dialogue`).
 

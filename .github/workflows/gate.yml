@@ -18,7 +18,7 @@ jobs:
         # The platform claim's own legs (docs/harness.md §CI): macOS has no leg — that job was
         # repeatedly starved of a runner, and a job that fails slowly with zero executed steps
         # is infrastructure, not a verdict. The two files are one statement, held together by
-        # scripts/tests/test_ci_matrix_claim.py.
+        # .harness/tests/test_ci_matrix_claim.py.
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
@@ -39,8 +39,8 @@ jobs:
         with:
           python-version: '3.13'
 
-      # `scripts/tests/test_ci_matrix_claim.py` reads the workflow with PyYAML, the suite's one
-      # test-only dependency; the shipped `scripts/*.py` stay standard library only, so nothing else
+      # `.harness/tests/test_ci_matrix_claim.py` reads the workflow with PyYAML, the suite's one
+      # test-only dependency; the shipped `.harness/*.py` stay standard library only, so nothing else
       # installs a package.
       - name: Install test dependency
         run: python -m pip install --disable-pip-version-check "pyyaml>=6"
@@ -57,4 +57,4 @@ jobs:
       # runners, while the Windows runner has no `python3` name. The
       # file itself is `#!`-tagged python3 and runs either way.
       - name: Gate
-        run: python scripts/gate.py
+        run: python .harness/gate.py
