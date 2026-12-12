@@ -190,8 +190,10 @@ Key cross-platform test & checker rules (historical incidents in `harness-histor
 ## CI
 
 `.github/workflows/gate.yml` runs the same `.harness/gate.py` on `ubuntu-latest` and `windows-latest`
-for every pull request and every push to `main`. **macOS is not verified on a runner**: the matrix
-has no macOS leg (owner decision 2026-11-18), so macOS-shaped rules are verified in CI only via the
+for every pull request, every push to `main`, and a manual `workflow_dispatch`. Pull-request runs are
+grouped by PR number (or ref) and cancelled when superseded; a push to `main` is never cancelled, and
+the job is bounded by `timeout-minutes: 25`. **macOS is not verified on a runner**: the matrix has no
+macOS leg (owner decision 2026-11-18), so macOS-shaped rules are verified in CI only via the
 `selftest` host simulations. Only a runner executing every step prints unqualified `GATE: PASS`;
 `windows-latest` currently discloses `portability` as `SKIP` when `git checkout --detach` hits
 Windows's path-length limit (see `harness-history.md`).
@@ -199,16 +201,17 @@ Windows's path-length limit (see `harness-history.md`).
 `.harness/tests/test_ci_matrix_claim.py` holds `.github/workflows/*.yml`, §Platform boundary, and
 this section together as one statement:
 - The runners named here must match the workflow matrix `(os − exclude) ∪ include` exactly, every
-  job must run `python .harness/gate.py` as a whole step command without `if:`/`continue-on-error:`,
-  triggers must cover `pull_request` (unfiltered) and `push` to literal `main`, and the macOS gap
-  sentence must remain while the matrix has no macOS leg.
+  job must run `uv run --with pyyaml==6.0.3 python .harness/gate.py` as a whole step command without
+  `if:`/`continue-on-error:`, triggers must cover `pull_request` (unfiltered), `push` to literal
+  `main`, and a bare `workflow_dispatch:`, and the macOS gap sentence must remain while the matrix
+  has no macOS leg.
 - The reader composes the file with PyYAML (the suite's test-only dependency) and fails closed on
   unrecognized node shapes, naming the line each node starts on; it applies to all
   `.github/workflows/` files. Limits: it reads the Markdown documents as raw text (not rendered) and
   does not pin its own file existence.
-- CI invokes `python` (available on both runners; `windows-latest` lacks `python3`), uses
-  `go-version-file: ccc/go.mod` (matched to `agentsview/go.mod` by `test_upstream_parity.py`),
-  installs the suite's `pyyaml>=6` before the gate runs, and installs `gitleaks` from source.
+- CI runs the gate through `uv`, which supplies the suite's PyYAML at its pin (`6.0.3`) and the
+  `python` name (`windows-latest` lacks `python3`); it uses `go-version-file: ccc/go.mod` (matched to
+  `agentsview/go.mod` by `test_upstream_parity.py`) and installs `gitleaks` from source.
 
 ## Growth policy
 
