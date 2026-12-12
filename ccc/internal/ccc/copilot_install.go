@@ -40,55 +40,18 @@ func InstallCopilotSession(session CopilotSession, home string) (string, string,
 		return "", "", fmt.Errorf("creating %s: %w", directory, err)
 	}
 	cleanup := func() { _ = os.RemoveAll(directory) }
-	if err := copilotPublishFile(filepath.Join(directory, copilotWorkspaceFileName), session.Workspace); err != nil {
+	if _, _, err := installFile(home, copilotSessionStateSubdir, session.Directory,
+		copilotWorkspaceFileName, session.Workspace, copilotSessionMode); err != nil {
 		cleanup()
 		return "", "", err
 	}
-	events := filepath.Join(directory, copilotEventsFileName)
-	if err := copilotPublishFile(events, session.Data); err != nil {
+	events, _, err := installFile(home, copilotSessionStateSubdir, session.Directory,
+		copilotEventsFileName, session.Data, copilotSessionMode)
+	if err != nil {
 		cleanup()
 		return "", "", err
 	}
 	return events, "exclusive-session-directory", nil
-}
-
-func copilotPublishFile(path string, data []byte) error {
-	directory := filepath.Dir(path)
-	temp, err := os.CreateTemp(directory, "."+filepath.Base(path)+".tmp-")
-	if err != nil {
-		return fmt.Errorf("creating a temporary file in %s: %w", directory, err)
-	}
-	tempName := temp.Name()
-	fail := func(err error) error {
-		temp.Close()
-		removeFile(tempName)
-		return err
-	}
-	if err := temp.Chmod(copilotSessionMode); err != nil {
-		return fail(fmt.Errorf("restricting %s: %w", tempName, err))
-	}
-	if _, err := temp.Write(data); err != nil {
-		return fail(fmt.Errorf("writing %s: %w", tempName, err))
-	}
-	if err := temp.Sync(); err != nil {
-		return fail(fmt.Errorf("flushing %s: %w", tempName, err))
-	}
-	if err := temp.Close(); err != nil {
-		removeFile(tempName)
-		return fmt.Errorf("closing %s: %w", tempName, err)
-	}
-	if err := linkSession(tempName, path); err != nil {
-		removeFile(tempName)
-		if os.IsExist(err) {
-			return fmt.Errorf("%w: %s", ErrTargetExists, path)
-		}
-		return fmt.Errorf("%w: %s: %v; install into a filesystem that supports hard links",
-			ErrNoExclusiveInstall, directory, err)
-	}
-	if err := removeFile(tempName); err != nil {
-		return fmt.Errorf("removing the temporary file %s: %w", tempName, err)
-	}
-	return nil
 }
 
 func VerifyCopilotSessionStructure(
@@ -156,9 +119,11 @@ func compareCopilotRoundTrip(session CopilotSession, readBack Conversation, inst
 func copilotInstalledDialogue(installed []byte) dialogueRecords {
 	var keys []string
 	for _, record := range copilotDecodedRecords(installed) {
+		if record.Type != copilotUserMessageRecord && record.Type != copilotAssistantMessageRecord {
+			continue
+		}
 		var data struct {
-			Content      string            `json:"content"`
-			ToolRequests []json.RawMessage `json:"toolRequests"`
+			Content string `json:"content"`
 		}
 		if err := json.Unmarshal(record.Data, &data); err != nil {
 			continue

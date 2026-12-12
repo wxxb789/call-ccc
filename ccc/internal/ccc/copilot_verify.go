@@ -84,39 +84,22 @@ func runCopilotLoad(ctx context.Context, executable string, opts copilotLoadOpti
 	if timeout <= 0 {
 		timeout = copilotLoadTimeout
 	}
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	command := exec.CommandContext(runCtx, executable, "--acp", "--no-auto-update")
-	if dir := opts.ProcessDir; strings.TrimSpace(dir) != "" {
-		command.Dir = dir
-	}
-	command.Env = copilotLoadEnvironment(opts.Home)
-	stdin, err := command.StdinPipe()
-	if err != nil {
-		return copilotLoadAnswer{}, fmt.Errorf("opening the harness's input: %w", err)
-	}
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		return copilotLoadAnswer{}, fmt.Errorf("opening the harness's output: %w", err)
-	}
-	diagnostics := newBoundedBuffer(harnessDiagnosticsMax)
-	if opts.Stderr != nil {
-		command.Stderr = io.MultiWriter(diagnostics, opts.Stderr)
-	} else {
-		command.Stderr = diagnostics
-	}
-	if err := command.Start(); err != nil {
-		return copilotLoadAnswer{}, fmt.Errorf("starting %s: %w", executable, err)
-	}
-	client := newACPClient(runCtx, stdout, stdin)
 	answer := copilotLoadAnswer{}
-	var callErr error
-	result, err := client.call("initialize", map[string]any{
-		"protocolVersion": 1, "clientCapabilities": map[string]any{},
-	})
-	if err != nil {
-		callErr = err
-	} else {
+	diagnostics, waitErr, callErr := runACPProcess(ctx, acpProcessOptions{
+		Executable: executable,
+		Args:       []string{"--acp", "--no-auto-update"},
+		Dir:        opts.ProcessDir,
+		Env:        copilotLoadEnvironment(opts.Home),
+		Timeout:    timeout,
+		Stderr:     opts.Stderr,
+	}, func(client *acpClient) error {
+		defer func() { answer.Updates = client.updates }()
+		result, err := client.call("initialize", map[string]any{
+			"protocolVersion": 1, "clientCapabilities": map[string]any{},
+		})
+		if err != nil {
+			return err
+		}
 		answer.Initialized = true
 		var initialized struct {
 			AgentInfo struct {
@@ -126,9 +109,7 @@ func runCopilotLoad(ctx context.Context, executable string, opts copilotLoadOpti
 		if err := json.Unmarshal(result, &initialized); err == nil {
 			answer.Version = initialized.AgentInfo.Version
 		}
-	}
-	if callErr == nil {
-		_, err := client.call("session/load", map[string]any{
+		_, err = client.call("session/load", map[string]any{
 			"sessionId":  "00000000-0000-4000-8000-000000000000",
 			"cwd":        opts.Cwd,
 			"mcpServers": []any{},
@@ -137,32 +118,26 @@ func runCopilotLoad(ctx context.Context, executable string, opts copilotLoadOpti
 		switch {
 		case err == nil:
 			answer.ControlRefused = false
+			return nil
 		case errors.As(err, &rpcError):
 			answer.ControlError = rpcError.Error()
 			answer.ControlRefused = rpcError.Code == copilotACPUnknownSession ||
 				strings.Contains(strings.ToLower(rpcError.Message), "not found")
 		default:
-			callErr = err
+			return err
 		}
-	}
-	if callErr == nil && answer.ControlRefused {
+		if !answer.ControlRefused {
+			return nil
+		}
 		if _, err := client.call("session/load", map[string]any{
 			"sessionId": opts.SessionID, "cwd": opts.Cwd, "mcpServers": []any{},
 		}); err != nil {
-			callErr = err
-		} else {
-			answer.Loaded = true
+			return err
 		}
-	}
-	answer.Updates = client.updates
-	answer.Diagnostics = diagnostics.String()
-	_ = stdin.Close()
-	_ = stdout.Close()
-	client.waitForReader()
-	waitErr := waitForHarnessExit(command)
-	if runCtx.Err() != nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		return answer, fmt.Errorf("timed out after %s", timeout)
-	}
+		answer.Loaded = true
+		return nil
+	})
+	answer.Diagnostics = diagnostics
 	if callErr != nil {
 		return answer, callErr
 	}
@@ -505,7 +480,11 @@ func runCopilotResume(ctx context.Context, executable string, opts CopilotResume
 	command.Stdout = answerBuffer
 	err := command.Run()
 	answer := copilotResumeAnswer{Diagnostics: diagnostics.String()}
-	answer.ExitCode = command.ProcessState.ExitCode()
+	if command.ProcessState != nil {
+		answer.ExitCode = command.ProcessState.ExitCode()
+	} else {
+		answer.ExitCode = -1
+	}
 	assistant := strings.Builder{}
 	scanner := bufio.NewScanner(bytes.NewReader([]byte(answerBuffer.String())))
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)

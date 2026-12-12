@@ -176,7 +176,7 @@ class AcpError(RuntimeError):
 class AcpSession:
     """One ``copilot --acp`` process, driven over its stdio JSON-RPC framing."""
 
-    def __init__(self, binary: str, home: Path, cwd: Path, timeout: float, deny_credentials: bool):
+    def __init__(self, binary: str, home: Path, timeout: float, deny_credentials: bool):
         environment = os.environ.copy()
         environment["COPILOT_HOME"] = str(home)
         environment["COPILOT_AUTO_UPDATE"] = "false"
@@ -213,6 +213,7 @@ class AcpSession:
                 self.messages.put(json.loads(line))
             except json.JSONDecodeError:
                 continue
+        self.messages.put({"__eof__": True})
 
     def _read_stderr(self) -> None:
         assert self.process.stderr is not None
@@ -238,6 +239,9 @@ class AcpSession:
                 message = self.messages.get(timeout=remaining)
             except queue.Empty:
                 raise AcpError(f"{method}: no answer within {self.timeout:.0f}s")
+            if message.get("__eof__"):
+                raise AcpError(f"{method}: the harness closed its output early: "
+                               + bounded(self.diagnostics(), 240))
             if message.get("method") and message.get("id") is not None:
                 self._answer_request(message)
                 continue
@@ -295,7 +299,7 @@ def load_arm(copilot: str, installed: Path, events: str, workspace: Path, timeou
         (copy / "workspace.yaml").write_text(
             f"id: {session_id}\ncwd: {json.dumps(str(workspace))}\n", encoding="utf-8")
         before = sha256(installed)
-        session = AcpSession(copilot, scratch, workspace, timeout, deny_credentials=True)
+        session = AcpSession(copilot, scratch, timeout, deny_credentials=True)
         control_refused = False
         control_words = ""
         try:

@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // acpClient speaks the Agent Client Protocol's stdio JSON-RPC framing: one JSON object per line,
@@ -201,4 +204,77 @@ func (c *acpClient) collectNotification(message acpMessage) {
 		return
 	}
 	c.assistant.WriteString(update.Content.Text)
+}
+
+type acpProcessOptions struct {
+	Executable string
+	Args       []string
+	Dir        string
+	Env        []string
+	Timeout    time.Duration
+	Stderr     io.Writer
+}
+
+// runACPProcess launches one ACP stdio harness, runs interact against its client, then closes the
+// pipes, drains the reader goroutine and reaps the child before reporting timeout, protocol or exit
+// outcomes.
+func runACPProcess(
+	ctx context.Context, opts acpProcessOptions, interact func(client *acpClient) error,
+) (diagnostics string, exitErr error, err error) {
+	runCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
+	command := exec.CommandContext(runCtx, opts.Executable, opts.Args...)
+	if dir := strings.TrimSpace(opts.Dir); dir != "" {
+		if info, statErr := os.Stat(dir); statErr == nil && info.IsDir() {
+			command.Dir = dir
+		}
+	}
+	command.Env = opts.Env
+	stdin, pipeErr := command.StdinPipe()
+	if pipeErr != nil {
+		return "", nil, fmt.Errorf("opening the harness's input: %w", pipeErr)
+	}
+	stdout, pipeErr := command.StdoutPipe()
+	if pipeErr != nil {
+		return "", nil, fmt.Errorf("opening the harness's output: %w", pipeErr)
+	}
+	diag := newBoundedBuffer(harnessDiagnosticsMax)
+	if opts.Stderr != nil {
+		command.Stderr = io.MultiWriter(diag, opts.Stderr)
+	} else {
+		command.Stderr = diag
+	}
+	if startErr := command.Start(); startErr != nil {
+		return "", nil, fmt.Errorf("starting %s: %w", opts.Executable, startErr)
+	}
+	client := newACPClient(runCtx, stdout, stdin)
+	callErr := interact(client)
+	diagnostics = diag.String()
+	_ = stdin.Close()
+	_ = stdout.Close()
+	client.waitForReader()
+	waitErr := waitForHarnessExit(command)
+	if runCtx.Err() != nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+		return diagnostics, waitErr, fmt.Errorf("timed out after %s", opts.Timeout)
+	}
+	return diagnostics, waitErr, callErr
+}
+
+// waitForHarnessExit waits for the harness to exit after its input closed, killing it when it does not:
+// a harness that holds its own children open must not hold a check past its own deadline.
+func waitForHarnessExit(command *exec.Cmd) error {
+	done := make(chan error, 1)
+	go func() { done <- command.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		_ = command.Process.Kill()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(2 * time.Second):
+			return errors.New("the harness did not exit after its input closed")
+		}
+	}
 }

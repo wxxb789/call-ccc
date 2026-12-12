@@ -879,83 +879,6 @@ func dshFacts(_ context.Context, in targetFactsInput) targetFacts {
 	return facts
 }
 
-// copilotRoute is goal 0015's target: a GitHub Copilot CLI 1.0.125 session directory, installed under
-// the harness's own session-state root, verified through its own ACP loader and one real resume turn.
-func copilotRoute() targetRoute {
-	return targetRoute{
-		Name:          TargetCopilot,
-		Format:        CopilotTargetFormat,
-		HomeEnv:       copilotHomeEnv,
-		BinaryDefault: CopilotBinaryDefault,
-		PinVersion:    CopilotFormatVersion,
-		FormatLimits:  copilotFormatLimits(),
-		ResolveHome:   ResolveCopilotHome,
-		Probe:         ProbeCopilotBinary,
-		Facts:         copilotFacts,
-		DryRunWarnings: func(targetFacts, harnessProbe) []string {
-			return nil
-		},
-		Convert: convertToCopilotTarget,
-		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
-			return InstallCopilotSession(session.Raw.(CopilotSession), in.Home)
-		},
-		// The harness's own discovery root: it reads `<home>/session-state/<id>/events.jsonl`.
-		StructureRoot: func(home string) string { return home },
-		ReadBack: func(ctx context.Context, root string, session convertedTarget, cfg config.Config) (StructureVerification, error) {
-			return VerifyCopilotSessionStructure(ctx, root, session.Raw.(CopilotSession), cfg)
-		},
-		Load: func(ctx context.Context, in targetVerificationInput) LoadVerification {
-			return VerifyCopilotLoad(ctx, CopilotLoadOptions{
-				Home: in.Home, Binary: in.Binary, SessionID: in.SessionID, Cwd: in.Cwd,
-				Directory: in.Directory, Installed: in.Path,
-				Timeout: in.Timeout, Stderr: in.Stderr,
-			})
-		},
-		Resume: func(ctx context.Context, in targetVerificationInput) ResumeVerification {
-			return VerifyCopilotResume(ctx, CopilotResumeOptions{
-				Home: in.Home, Binary: in.Binary, SessionID: in.SessionID, Cwd: in.Cwd,
-				SessionPath: in.Path, Prompt: in.Prompt, Timeout: in.Timeout, Stderr: in.Stderr,
-			})
-		},
-		Invocation: func(session convertedTarget, in targetInvocationInput) targetInvocation {
-			binary := invocationBinary(in.Binary, in.Probe)
-			arguments, _ := copilotResumeArguments(session.ID, "")
-			_, execArguments := copilotResumeArguments(session.ID, resumePromptPlaceholder)
-			return targetInvocation{
-				Arguments:     append([]string{binary}, arguments...),
-				ExecArguments: append([]string{binary}, execArguments...),
-				Environment:   map[string]string{copilotHomeEnv: in.Home},
-				WorkingDir:    session.Cwd,
-			}
-		},
-		Fields: func(session convertedTarget, facts targetFacts) targetFacts {
-			facts.CLIVersion = session.Raw.(CopilotSession).CLIVersion
-			return facts
-		},
-		StructureMethod:       structureMethodCopilot,
-		StructureMethodDryRun: structureMethodCopilotDryRun,
-		LoadMethod:            loadMethodCopilot,
-		ResumeMethod:          resumeMethodCopilot,
-		StructureReader:       structureReaderCopilot,
-	}
-}
-
-// copilotFacts records which version the records are written as. No provider binding is written: an
-// assistant record carries the source's model as attribution where the read recorded one, and the
-// resumed turn's provider and model come from the target home's configuration.
-func copilotFacts(_ context.Context, in targetFactsInput) targetFacts {
-	facts := targetFacts{CLIVersion: CopilotFormatVersion, CLIVersionSource: "writer-pin"}
-	if in.Probe.Version != "" {
-		facts.CLIVersion = in.Probe.Version
-		facts.CLIVersionSource = "probe"
-	}
-	facts.ProviderSource = "unrecorded"
-	facts.ProviderDetail = "no provider binding is recorded: an assistant record carries the model the " +
-		"read recorded for that message, never a target endpoint; the resumed turn's provider and " +
-		"model come from the target home's own configuration"
-	return facts
-}
-
 // openCodeRoute is the route increment 0007 adds: the harness's own session import document, installed
 // by the harness's own importer (there is no file to write -- a session is a row in the harness's
 // database), read back through the inherited AgentsView OpenCode reader by its own `path#id` reference,
@@ -1040,44 +963,5 @@ func openCodeRoute() targetRoute {
 		LoadMethod:            loadMethodOpenCode,
 		ResumeMethod:          resumeMethodOpenCode,
 		StructureReader:       structureReaderOpenCode,
-	}
-}
-
-func codexFormatLimits() []FormatLimit {
-	return []FormatLimit{
-		{
-			Category: "attachments",
-			Detail: "a message's own attachments and images are not in the source read at all: the " +
-				"inherited reader keeps a message's text, so a conversion cannot say whether a " +
-				"message had one and claims no count either way. A tool result is the exception: its " +
-				"content field is read as the provider recorded it, and a block the target's " +
-				"text-only output has no field for is reported by count " +
-				"(unrepresentable_result_blocks)",
-		},
-		{
-			Category: "provider_and_model",
-			Detail: "the source's provider and model binding cannot travel: the written session records " +
-				"the target's own configured model provider, which is what its loader checks, and no " +
-				"model, so the target keeps choosing the model it resumes with",
-		},
-		{
-			Category: "session_cwd",
-			Detail: "a Codex rollout always records a session working directory, and the target's loader " +
-				"reads a metadata record without one as no session metadata (measured on 0.174.0). A " +
-				"source that recorded none -- a VS Code chat session records a workspace name, not a " +
-				"directory -- is written with the directory the conversion ran from, and the " +
-				"conversion's own session_cwd row says that value is the conversion's observation " +
-				"rather than the source's",
-		},
-		{
-			Category: "paginated_thread_store",
-			Detail: "only the target's portable rollout is written; its paginated thread store is the " +
-				"target harness's own, and it migrates the session on its own",
-		},
-		{
-			Category: "replay",
-			Detail: "carried tool calls and results are history: the target does not replay them, and a " +
-				"resumed turn is free to run its own tools",
-		},
 	}
 }

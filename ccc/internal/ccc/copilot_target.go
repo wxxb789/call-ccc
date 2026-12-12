@@ -2,12 +2,14 @@ package ccc
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/parser"
 )
 
@@ -56,6 +58,83 @@ func convertToCopilotTarget(bound boundSource, in targetConvertInput) (converted
 		Losses:    session.Losses,
 		Raw:       session,
 	}, nil
+}
+
+// copilotRoute is goal 0015's target: a GitHub Copilot CLI 1.0.125 session directory, installed under
+// the harness's own session-state root, verified through its own ACP loader and one real resume turn.
+func copilotRoute() targetRoute {
+	return targetRoute{
+		Name:          TargetCopilot,
+		Format:        CopilotTargetFormat,
+		HomeEnv:       copilotHomeEnv,
+		BinaryDefault: CopilotBinaryDefault,
+		PinVersion:    CopilotFormatVersion,
+		FormatLimits:  copilotFormatLimits(),
+		ResolveHome:   ResolveCopilotHome,
+		Probe:         ProbeCopilotBinary,
+		Facts:         copilotFacts,
+		DryRunWarnings: func(targetFacts, harnessProbe) []string {
+			return nil
+		},
+		Convert: convertToCopilotTarget,
+		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
+			return InstallCopilotSession(session.Raw.(CopilotSession), in.Home)
+		},
+		// The harness's own discovery root: it reads `<home>/session-state/<id>/events.jsonl`.
+		StructureRoot: func(home string) string { return home },
+		ReadBack: func(ctx context.Context, root string, session convertedTarget, cfg config.Config) (StructureVerification, error) {
+			return VerifyCopilotSessionStructure(ctx, root, session.Raw.(CopilotSession), cfg)
+		},
+		Load: func(ctx context.Context, in targetVerificationInput) LoadVerification {
+			return VerifyCopilotLoad(ctx, CopilotLoadOptions{
+				Home: in.Home, Binary: in.Binary, SessionID: in.SessionID, Cwd: in.Cwd,
+				Directory: in.Directory, Installed: in.Path,
+				Timeout: in.Timeout, Stderr: in.Stderr,
+			})
+		},
+		Resume: func(ctx context.Context, in targetVerificationInput) ResumeVerification {
+			return VerifyCopilotResume(ctx, CopilotResumeOptions{
+				Home: in.Home, Binary: in.Binary, SessionID: in.SessionID, Cwd: in.Cwd,
+				SessionPath: in.Path, Prompt: in.Prompt, Timeout: in.Timeout, Stderr: in.Stderr,
+			})
+		},
+		Invocation: func(session convertedTarget, in targetInvocationInput) targetInvocation {
+			binary := invocationBinary(in.Binary, in.Probe)
+			arguments, _ := copilotResumeArguments(session.ID, "")
+			_, execArguments := copilotResumeArguments(session.ID, resumePromptPlaceholder)
+			return targetInvocation{
+				Arguments:     append([]string{binary}, arguments...),
+				ExecArguments: append([]string{binary}, execArguments...),
+				Environment:   map[string]string{copilotHomeEnv: in.Home},
+				WorkingDir:    session.Cwd,
+			}
+		},
+		Fields: func(session convertedTarget, facts targetFacts) targetFacts {
+			facts.CLIVersion = session.Raw.(CopilotSession).CLIVersion
+			return facts
+		},
+		StructureMethod:       structureMethodCopilot,
+		StructureMethodDryRun: structureMethodCopilotDryRun,
+		LoadMethod:            loadMethodCopilot,
+		ResumeMethod:          resumeMethodCopilot,
+		StructureReader:       structureReaderCopilot,
+	}
+}
+
+// copilotFacts records which version the records are written as. No provider binding is written: an
+// assistant record carries the source's model as attribution where the read recorded one, and the
+// resumed turn's provider and model come from the target home's configuration.
+func copilotFacts(_ context.Context, in targetFactsInput) targetFacts {
+	facts := targetFacts{CLIVersion: CopilotFormatVersion, CLIVersionSource: "writer-pin"}
+	if in.Probe.Version != "" {
+		facts.CLIVersion = in.Probe.Version
+		facts.CLIVersionSource = "probe"
+	}
+	facts.ProviderSource = "unrecorded"
+	facts.ProviderDetail = "no provider binding is recorded: an assistant record carries the model the " +
+		"read recorded for that message, never a target endpoint; the resumed turn's provider and " +
+		"model come from the target home's own configuration"
+	return facts
 }
 
 // ConvertToCopilotSession turns a Conversation into the two files GitHub Copilot CLI 1.0.125 reads
@@ -362,14 +441,11 @@ func (b *copilotSessionBuilder) writeSessionStart() {
 func (b *copilotSessionBuilder) writeMessage(message Message, plans map[string]copilotResult) {
 	role := parser.RoleType(message.Role)
 	if strings.TrimSpace(message.Thinking) != "" {
-		if role == parser.RoleAssistant {
-			b.lossReasoning++
-		} else {
-			b.lossReasoning++
-		}
+		b.lossReasoning++
 	}
 	dialogue := dialogueOf(message)
-	switch dialogueLossOf(dialogue) {
+	dialogueLoss := dialogueLossOf(dialogue)
+	switch dialogueLoss {
 	case dialogueLossUnresolved:
 		b.lossUnresolved++
 	case dialogueLossUnprojected:
@@ -382,9 +458,9 @@ func (b *copilotSessionBuilder) writeMessage(message Message, plans map[string]c
 	}
 	switch role {
 	case parser.RoleUser:
-		b.writeUserMessage(message, text, plans)
+		b.writeUserMessage(message, text)
 	case parser.RoleAssistant:
-		b.writeAssistantMessage(message, text, plans)
+		b.writeAssistantMessage(message, text, dialogueLoss, plans)
 	default:
 		if message.IsSystem {
 			b.lossSystem++
@@ -399,7 +475,7 @@ func (b *copilotSessionBuilder) writeMessage(message Message, plans map[string]c
 	}
 }
 
-func (b *copilotSessionBuilder) writeUserMessage(message Message, text string, plans map[string]copilotResult) {
+func (b *copilotSessionBuilder) writeUserMessage(message Message, text string) {
 	if len(message.ToolCalls) > 0 {
 		b.lossUnrepresentable += len(message.ToolCalls)
 	}
@@ -408,7 +484,6 @@ func (b *copilotSessionBuilder) writeUserMessage(message Message, text string, p
 		b.carried.Messages++
 		b.carried.UserMessages++
 		b.carried.Turns++
-		b.updatedAt = b.clock.last
 		b.items = append(b.items, TargetItem{Kind: ItemUser, Text: text})
 		return
 	}
@@ -422,7 +497,9 @@ func (b *copilotSessionBuilder) writeUserMessage(message Message, text string, p
 	b.lossNonDialogue++
 }
 
-func (b *copilotSessionBuilder) writeAssistantMessage(message Message, text string, plans map[string]copilotResult) {
+func (b *copilotSessionBuilder) writeAssistantMessage(
+	message Message, text string, dialogueLoss dialogueLoss, plans map[string]copilotResult,
+) {
 	calls := distinctCalls(message, func(index int, call ToolCall) ToolCall {
 		return call
 	}, &b.lossCoalesced)
@@ -433,8 +510,7 @@ func (b *copilotSessionBuilder) writeAssistantMessage(message Message, text stri
 			b.lossUnpairedCalls++
 			continue
 		}
-		plan, planned := plans[id]
-		if !planned {
+		if _, planned := plans[id]; !planned {
 			b.lossUnpairedCalls++
 			continue
 		}
@@ -442,11 +518,10 @@ func (b *copilotSessionBuilder) writeAssistantMessage(message Message, text stri
 			b.lossRepeatedToolIDs++
 			continue
 		}
-		_ = plan
 		writable = append(writable, call)
 	}
 	if text == "" && len(writable) == 0 {
-		if dialogueLossOf(dialogueOf(message)) != dialogueLossUnresolved {
+		if dialogueLoss != dialogueLossUnresolved {
 			b.lossEmptyAssistant++
 		}
 		return
@@ -481,7 +556,6 @@ func (b *copilotSessionBuilder) writeAssistantMessage(message Message, text stri
 	})
 	b.carried.Messages++
 	b.carried.AssistantMessages++
-	b.updatedAt = b.clock.last
 	if text != "" {
 		b.items = append(b.items, TargetItem{Kind: ItemAssistant, Text: text})
 	}
@@ -511,7 +585,6 @@ func (b *copilotSessionBuilder) writeAssistantMessage(message Message, text stri
 		})
 		b.writtenResults[request.ToolCallID] = struct{}{}
 		b.carried.ToolResults++
-		b.updatedAt = b.clock.last
 		b.items = append(b.items, TargetItem{
 			Kind: ItemToolResult, CallID: request.ToolCallID, Text: plan.text, Status: status,
 		})

@@ -24,10 +24,10 @@ func copilotFormatLimits() []FormatLimit {
 		},
 		{
 			Category: "session_lifecycle_records",
-			Detail: "the writer emits no `session.shutdown`, usage, model-change, hook or tool-start record: " +
-				"those are facts of a runtime that ran the session, and the converted history did not run. " +
-				"The event log holds the conversation's own records only; the harness's next turn appends " +
-				"its own lifecycle records",
+			Detail: "the writer emits no `session.shutdown`, usage, model-change or hook record: those are " +
+				"facts of a runtime that ran the session, and the converted history did not run. The event " +
+				"log holds the conversation's own records only; the harness's next turn appends its own " +
+				"lifecycle records",
 		},
 		{
 			Category: "message_model_attribution",

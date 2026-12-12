@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -111,86 +110,59 @@ func runDSHACPSession(ctx context.Context, executable string, opts dshACPOptions
 	if timeout <= 0 {
 		timeout = dshLoadTimeout
 	}
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	command := exec.CommandContext(runCtx, executable, "--profile", dshProfileACP)
 	processDir := opts.ProcessDir
 	if strings.TrimSpace(processDir) == "" {
 		processDir = opts.Cwd
-	}
-	if dir := processDir; strings.TrimSpace(dir) != "" {
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			command.Dir = dir
-		}
 	}
 	environment := opts.Environment
 	if environment == nil {
 		environment = dshTelemetryEnvironment(opts.Home)
 	}
-	command.Env = environment
-	stdin, err := command.StdinPipe()
-	if err != nil {
-		return dshACPAnswer{}, fmt.Errorf("opening the harness's input: %w", err)
-	}
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		return dshACPAnswer{}, fmt.Errorf("opening the harness's output: %w", err)
-	}
-	diagnostics := newBoundedBuffer(harnessDiagnosticsMax)
-	if opts.Stderr != nil {
-		command.Stderr = io.MultiWriter(diagnostics, opts.Stderr)
-	} else {
-		command.Stderr = diagnostics
-	}
-	if err := command.Start(); err != nil {
-		return dshACPAnswer{}, fmt.Errorf("starting %s: %w", executable, err)
-	}
-	client := newACPClient(runCtx, stdout, stdin)
 	answer := dshACPAnswer{}
-	var callErr error
-	if _, err := client.call("initialize", map[string]any{
-		"protocolVersion": dshACPProtocolVersion, "clientCapabilities": map[string]any{},
-	}); err != nil {
-		callErr = err
-	} else {
+	diagnostics, waitErr, callErr := runACPProcess(ctx, acpProcessOptions{
+		Executable: executable,
+		Args:       []string{"--profile", dshProfileACP},
+		Dir:        processDir,
+		Env:        environment,
+		Timeout:    timeout,
+		Stderr:     opts.Stderr,
+	}, func(client *acpClient) error {
+		defer func() { answer.Assistant = client.assistant.String() }()
+		if _, err := client.call("initialize", map[string]any{
+			"protocolVersion": dshACPProtocolVersion, "clientCapabilities": map[string]any{},
+		}); err != nil {
+			return err
+		}
 		answer.Initialized = true
-	}
-	if callErr == nil && opts.SessionID != "" {
+		if opts.SessionID == "" {
+			return nil
+		}
 		if _, err := client.call("session/resume", map[string]any{
 			"sessionId": opts.SessionID, "cwd": opts.Cwd, "mcpServers": []any{},
 		}); err != nil {
-			callErr = err
-		} else {
-			answer.Resumed = true
-			if opts.Prompt != "" {
-				result, err := client.call("session/prompt", map[string]any{
-					"sessionId": opts.SessionID,
-					"prompt":    []any{map[string]any{"type": "text", "text": opts.Prompt}},
-				})
-				if err != nil {
-					callErr = err
-				} else {
-					var promptResult struct {
-						StopReason string `json:"stopReason"`
-					}
-					if err := json.Unmarshal(result, &promptResult); err != nil {
-						callErr = fmt.Errorf("the harness's prompt answer is not a result document: %w", err)
-					} else {
-						answer.StopReason = promptResult.StopReason
-					}
-				}
-			}
+			return err
 		}
-	}
-	answer.Assistant = client.assistant.String()
-	answer.Diagnostics = diagnostics.String()
-	_ = stdin.Close()
-	_ = stdout.Close()
-	client.waitForReader()
-	waitErr := waitForHarnessExit(command)
-	if runCtx.Err() != nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		return answer, fmt.Errorf("timed out after %s", timeout)
-	}
+		answer.Resumed = true
+		if opts.Prompt == "" {
+			return nil
+		}
+		result, err := client.call("session/prompt", map[string]any{
+			"sessionId": opts.SessionID,
+			"prompt":    []any{map[string]any{"type": "text", "text": opts.Prompt}},
+		})
+		if err != nil {
+			return err
+		}
+		var promptResult struct {
+			StopReason string `json:"stopReason"`
+		}
+		if err := json.Unmarshal(result, &promptResult); err != nil {
+			return fmt.Errorf("the harness's prompt answer is not a result document: %w", err)
+		}
+		answer.StopReason = promptResult.StopReason
+		return nil
+	})
+	answer.Diagnostics = diagnostics
 	if callErr != nil {
 		return answer, callErr
 	}
@@ -198,25 +170,6 @@ func runDSHACPSession(ctx context.Context, executable string, opts dshACPOptions
 		return answer, fmt.Errorf("the harness exited: %w", waitErr)
 	}
 	return answer, nil
-}
-
-// waitForHarnessExit waits for the harness to exit after its input closed, killing it when it does not:
-// a harness that holds its own children open must not hold a check past its own deadline.
-func waitForHarnessExit(command *exec.Cmd) error {
-	done := make(chan error, 1)
-	go func() { done <- command.Wait() }()
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(5 * time.Second):
-		_ = command.Process.Kill()
-		select {
-		case err := <-done:
-			return err
-		case <-time.After(2 * time.Second):
-			return errors.New("the harness did not exit after its input closed")
-		}
-	}
 }
 
 // dshLoadTimeout bounds one load check arm. Measured on 0.1.2-alpha.4: the ACP profile boots and
