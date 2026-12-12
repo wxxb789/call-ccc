@@ -27,6 +27,7 @@ from workflow_reader import (
     TRIGGERS,
     WORKFLOW,
     UnreadableWorkflow,
+    Workflow,
     _HISTORY_MARKER,
     _RUNNER_LABEL,
     _YAML_TAG,
@@ -36,6 +37,32 @@ from workflow_reader import (
     workflow_files,
     workflow_text,
 )
+
+#: The only `cancel-in-progress:` value that cancels a superseded pull-request run without also
+#: cancelling a push to `main`: §CI states both halves as one sentence.
+SAFE_CANCEL = "${{ github.event_name == 'pull_request' }}"
+
+
+def safety_findings(workflow: Workflow) -> list[str]:
+    """§CI's dispatch, concurrency and timeout sentences as findings the shipped gate must not hold.
+
+    The reader keeps these shapes optional for every workflow file; this is the policy half, so a gate
+    workflow that dropped one of the knobs fails a named case instead of passing a vacuous read.
+    """
+    findings: list[str] = []
+    if "workflow_dispatch" not in workflow.triggers:
+        findings.append("`workflow_dispatch:` is missing: §CI states a manual dispatch runs the gate")
+    if workflow.concurrency is None:
+        findings.append("top-level `concurrency:` is missing: a superseded PR run is not cancelled")
+    elif workflow.concurrency.cancel_in_progress != SAFE_CANCEL:
+        findings.append(
+            "`concurrency.cancel-in-progress:` is not the PR-only expression "
+            f"({workflow.concurrency.cancel_in_progress!r}): a literal `true` cancels a push to `main` too")
+    if workflow.timeout_minutes is None:
+        findings.append("`timeout-minutes:` is missing: the job inherits GitHub's 360-minute default")
+    elif workflow.timeout_minutes <= 0:
+        findings.append(f"`timeout-minutes:` is not positive ({workflow.timeout_minutes})")
+    return findings
 
 
 class CiMatrixAndThePlatformClaim(unittest.TestCase):
@@ -77,6 +104,57 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
             f"{list(runs)!r}): §CI claims CI runs that file, and a commented-out command, a spelling the "
             f"Windows runner cannot run, a block scalar or a longer line that merely contains the text "
             f"is not a step that runs it")
+
+    def test_the_gate_declares_the_safety_knobs_this_section_states(self) -> None:
+        """§CI's manual trigger, cancellation scope and bound are read from the shipped workflow.
+
+        The reader accepts a workflow without these shapes; this case makes their absence in the gate
+        workflow a failure, so §CI cannot describe a workflow that dropped one.
+        """
+        workflow = self.workflows[WORKFLOW]
+        self.assertIn(
+            "workflow_dispatch", workflow.triggers,
+            "docs/harness.md §CI states a manual dispatch; the gate workflow must declare the bare trigger")
+        self.assertIsNotNone(
+            workflow.concurrency,
+            "docs/harness.md §CI states PR-scoped cancellation; the gate workflow declares no concurrency")
+        self.assertEqual(
+            workflow.concurrency.cancel_in_progress, SAFE_CANCEL,
+            "§CI's cancellation sentence needs the PR-only expression; a literal `true` cancels a push to "
+            "`main` too, and a literal `false` never cancels a superseded pull-request run")
+        self.assertIsNotNone(
+            workflow.timeout_minutes,
+            "docs/harness.md §CI bounds the job; the gate job declares no timeout")
+        self.assertGreater(workflow.timeout_minutes, 0, "a job timeout must be positive")
+        self.assertEqual(safety_findings(workflow), [], "the shipped gate workflow must hold every §CI safety claim")
+
+    def test_the_safety_claims_refuse_a_workflow_that_breaks_them(self) -> None:
+        """Each §CI safety sentence has a case that removes or inverts it, so none passes vacuously."""
+        concurrency = ("concurrency:\n"
+                       "  group: gate-${{ github.event.pull_request.number || github.ref }}\n"
+                       "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n")
+        timeout = "    timeout-minutes: 25\n"
+        safe = (workflow_text(triggers=TRIGGERS + "  workflow_dispatch:\n")
+                .replace(RULES, RULES + concurrency)
+                .replace(RUNS_ON, RUNS_ON + timeout))
+        self.assertEqual(safety_findings(read_workflow(WORKFLOW, safe)), [], "the safe shape must read clean")
+        cases = {
+            "a missing `workflow_dispatch:`": (safe.replace("  workflow_dispatch:\n", ""),
+                                               "`workflow_dispatch:` is missing"),
+            "a missing `concurrency:`": (safe.replace(concurrency, ""),
+                                         "top-level `concurrency:` is missing"),
+            "a literal `cancel-in-progress: true`": (
+                safe.replace("cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                             "cancel-in-progress: true"),
+                "is not the PR-only expression"),
+            "a missing `timeout-minutes:`": (safe.replace(timeout, ""), "`timeout-minutes:` is missing"),
+        }
+        for shape, (text, reason) in cases.items():
+            with self.subTest(shape=shape):
+                findings = safety_findings(read_workflow(WORKFLOW, text))
+                self.assertTrue(
+                    any(reason in finding for finding in findings),
+                    f"{shape}: findings were {list(findings)!r}, none naming {reason!r}")
 
     def test_the_claim_names_exactly_the_matrix_s_runners(self) -> None:
         """§CI names the runners the matrix holds — no runner it does not run, none left out."""
@@ -138,7 +216,7 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
         refusals would pass with its accepting branch disabled."""
         flow_job = ("  gate: {name: \"gate (${{ matrix.os }})\", runs-on: \"${{ matrix.os }}\", "
                     "strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, windows-latest]}}, "
-                    "steps: [{name: Gate, run: python .harness/gate.py}]}\n")
+                    "steps: [{name: Gate, run: uv run --with pyyaml==6.0.3 python .harness/gate.py}]}\n")
         included = "        include:\n          - os: macos-latest\n"
         excluded = "        exclude:\n          - os: ubuntu-latest\n"
         both = "        os: [ubuntu-latest, macos-latest, windows-latest]\n"
@@ -160,18 +238,26 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
             "a `push:` `branches:` list quoting `main`": (workflow_text(triggers="  pull_request:\n  push:\n    branches: ['main']\n"), RUNNERS),
             "a `push:` trigger written as a flow mapping": (workflow_text(triggers="  pull_request:\n  push: {branches: [main]}\n"), RUNNERS),
             "a `push:` `branches:` list written as a block list": (workflow_text(triggers="  pull_request:\n  push:\n    branches:\n      - main\n"), RUNNERS),
+            "a bare `workflow_dispatch:` beside the other triggers":
+                (workflow_text(triggers=TRIGGERS + "  workflow_dispatch:\n"), RUNNERS),
             "a `permissions:` flow mapping": (workflow_text().replace(RULES, "permissions: {contents: read}\n"), RUNNERS),
+            "a top-level `concurrency:` block":
+                (workflow_text().replace(RULES, RULES + "concurrency:\n  group: gate-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"),
+                 RUNNERS),
+            "a `concurrency:` block without `cancel-in-progress:`":
+                (workflow_text().replace(RULES, RULES + "concurrency:\n  group: gate\n"), RUNNERS),
+            "a job `timeout-minutes:`": (workflow_text().replace(RUNS_ON, RUNS_ON + "    timeout-minutes: 25\n"), RUNNERS),
             "the `strategy:` block as a flow mapping":
                 (workflow_text().replace(STRATEGY + OS, "    strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, windows-latest]}}\n"), RUNNERS),
             "the `steps:` list as a flow list":
-                (workflow_text().replace(STEPS + STEP, "    steps: [{name: Gate, run: python .harness/gate.py}]\n"), RUNNERS),
+                (workflow_text().replace(STEPS + STEP, "    steps: [{name: Gate, run: uv run --with pyyaml==6.0.3 python .harness/gate.py}]\n"), RUNNERS),
             "the whole job as a flow mapping": (workflow_text().replace(JOB, flow_job), RUNNERS),
             "a quoted key and a space before a key's colon": (workflow_text().replace(RUNS_ON, "    'runs-on' : ${{ matrix.os }}\n"), RUNNERS),
             "inline comments after the values the pin reads":
                 (workflow_text().replace(RUNS_ON, RUNS_ON.rstrip("\n") + "  # the matrix's\n").replace(OS, OS.rstrip("\n") + "  # the claim's legs\n"), RUNNERS),
             "an anchored value and the alias that names it":
                 (workflow_text().replace(JOB_NAME, "    name: &job-name gate (${{ matrix.os }})\n").replace(STEP, "      - name: *job-name\n" + GATE_RUN), RUNNERS),
-            "the gate command as a fully quoted scalar": (workflow_text(steps="      - name: Gate\n        run: \"python .harness/gate.py\"\n"), RUNNERS),
+            "the gate command as a fully quoted scalar": (workflow_text(steps="      - name: Gate\n        run: \"uv run --with pyyaml==6.0.3 python .harness/gate.py\"\n"), RUNNERS),
             "the `runs-on:` reference as a fully quoted scalar": (workflow_text().replace(RUNS_ON, "    runs-on: \"${{ matrix.os }}\"\n"), RUNNERS),
             "a fully quoted workflow `name:`": (workflow_text().replace("name: gate\n", "name: \"gate\"\n"), RUNNERS),
             "a fully quoted `permissions:` scope": (workflow_text().replace("  contents: read\n", "  contents: \"read\"\n"), RUNNERS),
@@ -212,6 +298,9 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
             "an `on:` written as a list": (workflow_text().replace("on:\n" + TRIGGERS, "on: [pull_request, push]\n"), "the `on:` block this pin cannot read (a list)"),
             "an `on:` without `push:`": (workflow_text(triggers="  pull_request:\n"), "an `on:` without `push:`"),
             "a trigger this pin does not read": (workflow_text(triggers=TRIGGERS + "  schedule:\n    - cron: '0 0 * * *'\n"), "a trigger this pin does not read (`schedule:`)"),
+            "a `workflow_dispatch:` with inputs":
+                (workflow_text(triggers=TRIGGERS + "  workflow_dispatch:\n    inputs:\n      ref:\n        type: string\n"),
+                 "a `workflow_dispatch:` with a value or a block"),
             "a `pull_request:` with a block (a filter narrows 'every pull request')":
                 (workflow_text(triggers="  pull_request:\n    paths-ignore: ['docs/**']\n  push:\n    branches: [main]\n"),
                  "a `pull_request:` with a value or a block"),
@@ -223,7 +312,27 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
             "a `push:` key this pin does not read": (workflow_text(triggers="  pull_request:\n  push:\n    branches: [main]\n    tags: ['v*']\n"), "a `push:` key this pin does not read"),
             "a `permissions:` with no scopes": (workflow_text().replace(RULES, "permissions:\n"), "a `permissions:` with no scopes"),
             "a `permissions:` written as one scalar": (workflow_text().replace(RULES, "permissions: read-all\n"), "the `permissions:` block this pin cannot read ('read-all')"),
+            "a top-level `concurrency:` written as one scalar": (workflow_text().replace(RULES, RULES + "concurrency: gate\n"),
+                                                                  "the `concurrency:` block this pin cannot read ('gate')"),
+            "an empty `concurrency:` block": (workflow_text().replace(RULES, RULES + "concurrency:\n"),
+                                              "a `concurrency:` with no keys"),
+            "a `concurrency:` block with no `group:`": (workflow_text().replace(RULES, RULES + "concurrency:\n  cancel-in-progress: true\n"),
+                                                         "a `concurrency:` block without `group:`"),
+            "a `concurrency:` key this pin does not read": (workflow_text().replace(RULES, RULES + "concurrency:\n  group: gate\n  cancel: true\n"),
+                                                            "a `concurrency:` key this pin does not read (`cancel:`)"),
+            "a null where `concurrency.group:` is read": (workflow_text().replace(RULES, RULES + "concurrency:\n  group:\n"),
+                                                           "`concurrency.group:` with no value"),
+            "a `cancel-in-progress:` written as a list": (workflow_text().replace(RULES, RULES + "concurrency:\n  group: gate\n  cancel-in-progress: [true]\n"),
+                                                          "`concurrency.cancel-in-progress:` this pin cannot read (a list)"),
             "a job key this pin does not read": (workflow_text().replace(RUNS_ON, RUNS_ON + "    env:\n      FOO: bar\n"), "a job key this pin does not read (`env:`)"),
+            "a `timeout-minutes:` written as a quoted scalar": (workflow_text().replace(RUNS_ON, RUNS_ON + "    timeout-minutes: \"25\"\n"),
+                                                                "a `timeout-minutes:` this pin cannot read ('25')"),
+            "a `timeout-minutes:` of zero": (workflow_text().replace(RUNS_ON, RUNS_ON + "    timeout-minutes: 0\n"),
+                                             "a `timeout-minutes:` this pin cannot read ('0')"),
+            "a `timeout-minutes:` written as a list": (workflow_text().replace(RUNS_ON, RUNS_ON + "    timeout-minutes: [25]\n"),
+                                                       "a `timeout-minutes:` this pin cannot read (a list)"),
+            "a null `timeout-minutes:`": (workflow_text().replace(RUNS_ON, RUNS_ON + "    timeout-minutes:\n"),
+                                          "a `timeout-minutes:` with no value"),
             "a job-level `if:`": (workflow_text().replace(RUNS_ON, RUNS_ON + "    if: github.event_name == 'push'\n"), "a job-level `if:`"),
             "a job-level `continue-on-error:`": (workflow_text().replace(RUNS_ON, RUNS_ON + "    continue-on-error: true\n"), "a job-level `continue-on-error:`"),
             "a `uses:` job": (workflow_text().replace(RUNS_ON, "    uses: ./.github/workflows/gate.yml\n"), "a `uses:` job"),
