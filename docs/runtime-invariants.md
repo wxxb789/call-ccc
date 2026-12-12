@@ -6,7 +6,8 @@ and the active goal remain the higher-order contract.
 
 ## Target Writers, Verification States & Native Checks
 
-- Every route (`--to codex`, `--to claude`, `--to pi`, `--to omp`, `--to opencode`, `--to dsh`) reports
+- Every route (`--to codex`, `--to claude`, `--to pi`, `--to omp`, `--to opencode`, `--to dsh`,
+  `--to copilot`) reports
   **converted / installed / natively resumable** as three separate states. "Resumable" is only ever
   `verification.load` or `verification.resume` returning `verified`; every omission or narrowing is
   named in `conversion.losses[]`.
@@ -15,6 +16,9 @@ and the active goal remain the higher-order contract.
   `claude-native-check.py`, `pi-native-check.py`, `omp-native-check.py`, and
   `opencode-native-check.py` (directions `claude-to-opencode` and `opencode-to-codex`),
   `dsh-native-check.py` (goal 0014's DeepSeek Harness ACP load and turn),
+  `copilot-native-check.py` (goal 0015's two GitHub Copilot CLI directions: Claude Code into the CLI's
+  own session-state with an ACP load and a fresh CLI turn, and the committed CLI fixture into Codex
+  with its app-server load and turn),
   `vscode-copilot-native-check.py` (goal 0016's editor-session source into Codex), and
   `visualstudio-copilot-native-check.py` (goal 0017's trace source into Codex, including the
   usage-only refusal). Goal 0009d adds
@@ -177,6 +181,52 @@ Every target writer reads message text through `dialogueOf`.
   - Committed fixture is an export document (`ccc/internal/ccc/testdata/fixtures/opencode/<id>.json`),
     materialised via `ccc/internal/ccc/opencodefixture` in Go tests and via `session import` in
     `.harness/opencode-native-check.py --direction opencode-to-codex`.
+
+## GitHub Copilot CLI Target & Source Rules (goal 0015)
+
+- **Tested runtime:** GitHub Copilot CLI `1.0.125` (`copilot --version` prints `GitHub Copilot CLI
+  1.0.125.`). A session is `<home>/session-state/<session-id>/`: `events.jsonl`, `workspace.yaml`, and
+  the harness's own derived files. `COPILOT_HOME` selects the data directory (default `~/.copilot`).
+  Copilot CLI is a different product and format from VS Code Copilot (`vscode-copilot`) and Visual
+  Studio Copilot (`visualstudio-copilot`); none of the three shares a writer.
+- **Target (`--to copilot`)**: writes `events.jsonl` and `workspace.yaml`, creates the session
+  directory exclusively, and never touches `session-store.db` or a session's own `session.db`. The
+  events are the observed native records this writer emits: `session.start` (identity, version,
+  producer, start instant, `context.cwd`/`branch`), `user.message`, `assistant.message` (own
+  `messageId`, the source's model as attribution, content and `toolRequests`), `tool.execution_start`
+  and `tool.execution_complete` for each carried call, each record naming the one before it in
+  `parentId`. It emits no `session.shutdown`, usage, model-change or hook record: those are facts of a
+  runtime that ran the session, and the converted history did not.
+- **Tool outcomes:** a completion record requires a boolean `success`. A recorded success word is
+  true, a recorded error word is false, and a result with no outcome word is written as completed (the
+  source recorded no error; the same reading the unflagged OpenCode writer takes) and disclosed in the
+  `tool_result_statuses` limit. A progress word (`started`) is not representable: its call is omitted
+  and counted rather than completed under an invented outcome. A call with no recorded id, a result
+  naming no written call, and a duplicate result the read answers twice are counted and never given
+  identifiers this build invented; a start record is stamped with the call record's own instant and
+  counted (`tool_start_instants`).
+- **Loading and resuming:** the loader's own interface is ACP (`copilot --acp`): `session/load` replays
+  the event log (measured: `session/resume` is method-not-found on 1.0.125; an unknown id is `-32002`
+  "Resource not found"). The load arm drives a throw-away copy in a scratch home with credentials
+  removed, asserts the replay holds every written text, call and completion, and requires the
+  unknown-id control to be that refusal. The session's recorded working directory is required for
+  filing, but the load request's `cwd` falls back to the scratch directory when the recorded directory
+  does not exist on the verifying host, and the detail says so. The resume arm runs `copilot --resume
+  <id> -p <prompt> --output-format json` and requires the harness's own `result` record, a completed
+  exit and growth of the installed `events.jsonl`; it uses the caller's environment (the host's login
+  is not copied). The printed invocation is `cd <cwd> && COPILOT_HOME=<home> copilot --resume <id>`,
+  and its exec form adds `-p <prompt>`.
+- **Source (`copilot:<id>` or the event log's path)**: read exclusively through the inherited AgentsView
+  provider for `session-state/<id>/events.jsonl` (and the bare `<id>.jsonl` form), with its own
+  registered root (`COPILOT_DIR`, `copilot_dirs`, else `~/.copilot`). The read answers the provider
+  `copilot` (display name `Copilot`) and derives a project from `context.cwd` but records **no**
+  working directory, so the Codex route fills it from the conversion's own directory and reports
+  `session_cwd`. A completion's `ContentRaw` is the raw `result` object the record holds (the reader
+  does not descend into it), a `tool.execution_start` is answered as an empty `started` result beside
+  the terminal one, and every completion also yields a blank pairing-echo user record; the Codex route
+  omits those empties and counts `empty_tool_results`. Call-bearing assistant records answer no
+  dialogue projection and their Content is the reader's call rendering, so their text is
+  `unresolved_dialogue`; text-only answers travel as `unprojected_dialogue`.
 
 ## VS Code Copilot Source Rules (goal 0016)
 

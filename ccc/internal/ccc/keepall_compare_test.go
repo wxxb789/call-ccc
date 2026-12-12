@@ -182,6 +182,24 @@ func keepAllSchemas() map[string]keepAllSchema {
 				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("message"), keepAllMember("content"), keepAllElement, keepAllMember("toolCallId")}, identity: "call"},
 			},
 		},
+		// A Copilot CLI event mints its own record id and the session id (on the start record), and each
+		// assistant record mints its message id; `parentId` references the record before it. A call id
+		// is written where the source recorded one and only referenced by its completion, so this
+		// writer never mints one.
+		TargetCopilot: {
+			definitions: []keepAllJSONPattern{
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("sessionId")}, identity: "session",
+					kindPath: keepAllJSONPath{keepAllMember("type")}, kindValue: copilotSessionStartRecord},
+				{path: keepAllJSONPath{keepAllMember("id")}, identity: "record"},
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("messageId")}, identity: "message"},
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("toolRequests"), keepAllElement,
+					keepAllMember("toolCallId")}, identity: "call"},
+			},
+			references: []keepAllJSONPattern{
+				{path: keepAllJSONPath{keepAllMember("parentId")}, identity: "record"},
+				{path: keepAllJSONPath{keepAllMember("data"), keepAllMember("toolCallId")}, identity: "call"},
+			},
+		},
 	}
 }
 
@@ -901,7 +919,7 @@ func keepAllProbeReceipts(t *testing.T) map[string]string {
 // recorded. They have no before-arm receipt -- a receipt this build wrote today would not be a before
 // arm -- and their own conversion is pinned by their route tests and by the schema-coverage check
 // below, which walks every probe document on every current route.
-var routesAddedAfterTheBeforeArm = map[string]bool{TargetDSH: true}
+var routesAddedAfterTheBeforeArm = map[string]bool{TargetDSH: true, TargetCopilot: true}
 
 // TestKeepAllConversionsMatchTheBeforeArmReceipts is D1's gate-runnable half: every route's conversion
 // of every probe document still canonicalises to exactly what the before arm -- today's direct

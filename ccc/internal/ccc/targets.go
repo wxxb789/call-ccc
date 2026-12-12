@@ -20,11 +20,12 @@ const (
 	TargetOMP      = "omp"
 	TargetOpenCode = "opencode"
 	TargetDSH      = "dsh"
+	TargetCopilot  = "copilot"
 )
 
 // Targets names every target harness this build writes, in the order a caller lists them.
 func Targets() []string {
-	return []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode, TargetDSH}
+	return []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode, TargetDSH, TargetCopilot}
 }
 
 // harnessProbe is what a target harness's own binary answered about itself: where it is, whether it is
@@ -256,6 +257,8 @@ func targetRouteFor(target string) (targetRoute, error) {
 		return openCodeRoute(), nil
 	case TargetDSH:
 		return dshRoute(), nil
+	case TargetCopilot:
+		return copilotRoute(), nil
 	default:
 		return targetRoute{}, fmt.Errorf("%w: %q (this build writes %s)",
 			ErrUnsupportedTarget, target, strings.Join(Targets(), ", "))
@@ -873,6 +876,83 @@ func dshFacts(_ context.Context, in targetFactsInput) targetFacts {
 	facts.ProviderDetail = "no provider binding is recorded: each assistant record's source names the " +
 		"route and model that produced that message (the read's own provenance), never a target " +
 		"endpoint; the harness restores the resumed turn's model from the target home's configuration"
+	return facts
+}
+
+// copilotRoute is goal 0015's target: a GitHub Copilot CLI 1.0.125 session directory, installed under
+// the harness's own session-state root, verified through its own ACP loader and one real resume turn.
+func copilotRoute() targetRoute {
+	return targetRoute{
+		Name:          TargetCopilot,
+		Format:        CopilotTargetFormat,
+		HomeEnv:       copilotHomeEnv,
+		BinaryDefault: CopilotBinaryDefault,
+		PinVersion:    CopilotFormatVersion,
+		FormatLimits:  copilotFormatLimits(),
+		ResolveHome:   ResolveCopilotHome,
+		Probe:         ProbeCopilotBinary,
+		Facts:         copilotFacts,
+		DryRunWarnings: func(targetFacts, harnessProbe) []string {
+			return nil
+		},
+		Convert: convertToCopilotTarget,
+		Install: func(_ context.Context, session convertedTarget, in targetInstallInput) (string, string, error) {
+			return InstallCopilotSession(session.Raw.(CopilotSession), in.Home)
+		},
+		// The harness's own discovery root: it reads `<home>/session-state/<id>/events.jsonl`.
+		StructureRoot: func(home string) string { return home },
+		ReadBack: func(ctx context.Context, root string, session convertedTarget, cfg config.Config) (StructureVerification, error) {
+			return VerifyCopilotSessionStructure(ctx, root, session.Raw.(CopilotSession), cfg)
+		},
+		Load: func(ctx context.Context, in targetVerificationInput) LoadVerification {
+			return VerifyCopilotLoad(ctx, CopilotLoadOptions{
+				Home: in.Home, Binary: in.Binary, SessionID: in.SessionID, Cwd: in.Cwd,
+				Directory: in.Directory, Installed: in.Path,
+				Timeout: in.Timeout, Stderr: in.Stderr,
+			})
+		},
+		Resume: func(ctx context.Context, in targetVerificationInput) ResumeVerification {
+			return VerifyCopilotResume(ctx, CopilotResumeOptions{
+				Home: in.Home, Binary: in.Binary, SessionID: in.SessionID, Cwd: in.Cwd,
+				SessionPath: in.Path, Prompt: in.Prompt, Timeout: in.Timeout, Stderr: in.Stderr,
+			})
+		},
+		Invocation: func(session convertedTarget, in targetInvocationInput) targetInvocation {
+			binary := invocationBinary(in.Binary, in.Probe)
+			arguments, _ := copilotResumeArguments(session.ID, "")
+			_, execArguments := copilotResumeArguments(session.ID, resumePromptPlaceholder)
+			return targetInvocation{
+				Arguments:     append([]string{binary}, arguments...),
+				ExecArguments: append([]string{binary}, execArguments...),
+				Environment:   map[string]string{copilotHomeEnv: in.Home},
+				WorkingDir:    session.Cwd,
+			}
+		},
+		Fields: func(session convertedTarget, facts targetFacts) targetFacts {
+			facts.CLIVersion = session.Raw.(CopilotSession).CLIVersion
+			return facts
+		},
+		StructureMethod:       structureMethodCopilot,
+		StructureMethodDryRun: structureMethodCopilotDryRun,
+		LoadMethod:            loadMethodCopilot,
+		ResumeMethod:          resumeMethodCopilot,
+		StructureReader:       structureReaderCopilot,
+	}
+}
+
+// copilotFacts records which version the records are written as. No provider binding is written: an
+// assistant record carries the source's model as attribution where the read recorded one, and the
+// resumed turn's provider and model come from the target home's configuration.
+func copilotFacts(_ context.Context, in targetFactsInput) targetFacts {
+	facts := targetFacts{CLIVersion: CopilotFormatVersion, CLIVersionSource: "writer-pin"}
+	if in.Probe.Version != "" {
+		facts.CLIVersion = in.Probe.Version
+		facts.CLIVersionSource = "probe"
+	}
+	facts.ProviderSource = "unrecorded"
+	facts.ProviderDetail = "no provider binding is recorded: an assistant record carries the model the " +
+		"read recorded for that message, never a target endpoint; the resumed turn's provider and " +
+		"model come from the target home's own configuration"
 	return facts
 }
 

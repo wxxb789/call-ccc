@@ -163,6 +163,7 @@ func fixtureConfig(t *testing.T) config.Config {
 		parser.AgentDeepSeekHarness: {filepath.Join(root, "dsh")},
 		parser.AgentVSCodeCopilot:   {filepath.Join(root, "vscode-copilot")},
 		parser.AgentVSCopilot:       {filepath.Join(root, "visualstudio-copilot")},
+		parser.AgentCopilot:         {filepath.Join(root, "copilot")},
 	}
 	cfg.DisabledAgents = nil
 	return cfg

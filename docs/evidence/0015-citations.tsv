@@ -1,0 +1,36 @@
+# 0015's acceptance surface: one row per obligation a gate-runnable Go test discharges.
+# rule_id	test	package	artifact
+# A: source direction through the inherited reader; B: target writer; C: install/structure; D: native
+# protocol arms; E: CLI surface; F: shared seams and fixtures. The native arms themselves
+# (.harness/copilot-native-check.py's two directions) are verification scripts, not gate steps, so they
+# have no row here; their evidence is docs/evidence/0015-github-copilot-cli-continuation.md §4-§5.
+rule_id	test	package	artifact
+A1	TestCopilotSourceReadAnswersItsOwnProviderAndRecords	./internal/ccc	§1 source read: identity, label, counts, calls, statuses, raw result object
+A2	TestCopilotSourceResolvesByItsOwnPath	./internal/ccc	§1 source discovery through the provider's own path reference
+A3	TestCopilotSourceContinuesIntoCodexWithItsOwnEvidence	./internal/ccc	§1 source direction: Copilot CLI -> Codex install, evidence and source immutability
+A4	TestCopilotSourceRefusesWithoutADirectoryToRecord	./internal/ccc	§1 source direction: the read records no cwd, so the Codex route refuses without one
+B1	TestCopilotSessionWritesTheNativeSessionShape	./internal/ccc	§2 writer: session directory, start record, parent chain, call/start/completion order, no lifecycle records
+B2	TestCopilotSessionCarriesDialogueAndToolPairs	./internal/ccc	§2 writer: prompts, assistant texts, calls and completions with one failed outcome
+B3	TestCopilotSessionOmitsACallWithNoTerminalOutcome	./internal/ccc	§2 writer: a progress word cannot become the required boolean success
+B4	TestCopilotSessionOmitsIdlessCallsAndOrphanResults	./internal/ccc	§2 writer: no id is invented; orphan results are counted
+B5	TestCopilotSessionDoesNotRevivePreCompactionHistory	./internal/ccc	§2 writer: boundary and superseded records omitted and counted
+B6	TestCopilotSessionOmitsInactiveBranches	./internal/ccc	§2 writer: an off-line branch is not written into a linear log
+B7	TestCopilotSessionRefusesASourceWithoutAWorkingDirectory	./internal/ccc	§2 writer refusal: no recorded working directory
+C1	TestCopilotInstallNeverReplacesASession	./internal/ccc	§2 install: exclusive session directory, both files, no derived store
+C2	TestCopilotStructureReadBackVerifiesTheInstalledFile	./internal/ccc	§2 structure: inherited reader read-back; a tampered log refuses
+C3	TestCopilotWorkspaceNamesTheSessionAndDirectory	./internal/ccc	§2 workspace metadata the harness lists a session from
+D1	TestCopilotVersionPatternReadsTheReleaseLine	./internal/ccc	§3 probe reads the release line; a missing binary is an answer
+D2	TestCopilotLoadEnvironmentRemovesEveryCredential	./internal/ccc	§3 load environment removes credentials and disables auto-update
+D3	TestCopilotReplayMatchesRequiresEveryWrittenItem	./internal/ccc	§3 replay comparison: every text, call and completion, with named differences
+D4	TestVerifyCopilotLoadDrivesACopiedSessionAndTheControl	./internal/ccc	§3 load arm: scratch copy, unknown-id control, installed bytes untouched
+D5	TestVerifyCopilotResumeRunsOneTurnAndReportsItsGrowth	./internal/ccc	§3 resume arm: result record, turn output, session growth
+D6	TestVerifyCopilotResumeRefusesAMissingPromptAndAFailedTurn	./internal/ccc	§3 resume refusals: no prompt, failed turn
+E1	TestContinueToCopilotConvertsInstallsAndReportsTheRoute	./cmd/ccc	§3 CLI target route: converted/installed/verified, path, invocation, format limits
+E2	TestContinueFromCopilotThroughTheCLI	./cmd/ccc	§3 CLI source route: the inherited reader answers and Codex receives
+E3	TestContinueToCopilotDryRunWritesNothing	./cmd/ccc	§3 CLI dry run writes nothing and reports not-installed
+E4	TestContinueToCopilotLeavesTheEditorsUnsupported	./cmd/ccc	§3 Copilot CLI does not make either editor writable
+F1	TestDSHACPClientFramesRequestsAndCollectsNotifications	./internal/ccc	§3 the shared ACP client's framing and notification collection
+F2	TestKeepAllSchemasCoverEveryMintedValueInTheProbe	./internal/ccc	§3 the route's identifier schema covers every value the writer mints
+F3	TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct	./internal/ccc	§3 the three Copilot products keep distinct providers and labels
+F4	TestFixturesMatchTheirGenerator	./internal/ccc	§3 the committed Copilot fixture is exactly what fixturegen writes
+F5	TestFixturesCarryNoHostPathsOrSecrets	./internal/ccc	§3 the committed fixture holds no host path or secret

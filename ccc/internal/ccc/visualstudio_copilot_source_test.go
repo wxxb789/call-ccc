@@ -325,7 +325,7 @@ func TestVisualStudioCopilotKeepsTheThreeCopilotSourcesDistinct(t *testing.T) {
 		seen[label] = provider.id
 	}
 	for _, target := range Targets() {
-		if target == "visualstudio-copilot" || target == "vscode-copilot" || target == "copilot" {
+		if target == "visualstudio-copilot" || target == "vscode-copilot" {
 			t.Errorf("this build lists %q as a target it writes", target)
 		}
 	}

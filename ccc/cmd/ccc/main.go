@@ -28,7 +28,7 @@ import (
 const usage = `ccc — continue one agent session in another, through AgentsView's own reader
 
 usage:
-  ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode|dsh [options]
+  ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode|dsh|copilot [options]
   ccc inspect <provider>:<session-id-or-path> [--json] [--data-dir DIR]
   ccc summarize <provider>:<session-id-or-path> [--style brief|evidence|decisions] [--format markdown|json]
   ccc help
@@ -51,6 +51,13 @@ usage:
   AgentsView provider. It is a different source from the GitHub Copilot CLI (copilot) and Visual Studio
   Copilot (visualstudio-copilot). VS Code is a source only: this build writes no chat session back into
   the editor, so the target is always another harness.
+
+  copilot names a GitHub Copilot CLI session: session-state/<session-id>/events.jsonl beside its
+  workspace.yaml metadata, read by the inherited AgentsView provider. It is a different product and
+  source format from VS Code Copilot (vscode-copilot) and Visual Studio Copilot
+  (visualstudio-copilot), with its own target writer. A Copilot CLI conversion writes a new
+  session-state directory the harness's own list and load interfaces read; nothing is written into
+  the harness's derived session-store.db.
 
   visualstudio-copilot names a Visual Studio Copilot conversation recorded as OpenTelemetry spans: a
   *_VSGitHubCopilot_traces.jsonl file under the provider's trace directory, read by the inherited
@@ -77,12 +84,15 @@ usage:
       ccc continue claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 --to dsh  # Claude Code → DeepSeek Harness
       ccc continue vscode-copilot:aa11bb22-cc33-4dd4-ee55-ff6677889900 --to codex # VS Code Copilot → Codex
       ccc continue visualstudio-copilot:7f3a9c21-5d64-4e18-9b07-2c6d8a4f1e35 --to codex # Visual Studio Copilot → Codex
+      ccc continue copilot:0cb916db-26aa-40f2-86b5-1ba81b225fd2 --to codex # GitHub Copilot CLI → Codex
+      ccc continue claude:9f2c1d47-9c3a-4f8f-9a4a-7b1e5c2d6f10 --to copilot # Claude Code → GitHub Copilot CLI
   and the result says which command resumes it (for Codex: CODEX_HOME=<dir> codex resume <session-id>;
   for Claude Code: cd <dir> && CLAUDE_CONFIG_DIR=<dir> claude --resume <session-id>; for Pi:
   cd <dir> && PI_CODING_AGENT_DIR=<dir> pi --session <session-id>; for Oh My Pi:
   cd <dir> && PI_CODING_AGENT_DIR=<dir> omp --resume <session-id>; for OpenCode:
   cd <dir> && XDG_DATA_HOME=<data root> opencode run --standalone --session <session-id>; for DeepSeek
-  Harness: cd <dir> && DSH_HOME=<dir> dsh --profile acp — Claude Code
+  Harness: cd <dir> && DSH_HOME=<dir> dsh --profile acp; for GitHub Copilot CLI:
+  cd <dir> && COPILOT_HOME=<dir> copilot --resume <session-id> — Claude Code
   and Pi find a session through the directory they are run from, while Oh My Pi resolves an id from any
   directory and refuses one whose recorded directory it cannot find, and OpenCode resolves an id from
   any directory but refuses one whose recorded directory it cannot find), naming the data directory the
@@ -119,7 +129,7 @@ usage:
   only.
 
 continuation options:
-  --to NAME          target harness to write (codex, claude, pi, omp, opencode, dsh)
+  --to NAME          target harness to write (codex, claude, pi, omp, opencode, dsh, copilot)
   --json             write the result as one JSON object on stdout (diagnostics stay on stderr)
   --dry-run          convert and verify without writing anything into the target's data directory
   --select SPEC      carry only the records an ordinal specification names (claude:… --to codex,
@@ -149,10 +159,11 @@ continuation options:
   --target-home DIR  that harness's data directory (codex: $CODEX_HOME, else ~/.codex; claude:
                      $CLAUDE_CONFIG_DIR, else ~/.claude; pi: $PI_CODING_AGENT_DIR, else ~/.pi/agent;
                      omp: $PI_CODING_AGENT_DIR, else ~/.omp/agent; opencode: $XDG_DATA_HOME/opencode,
-                     else ~/.local/share/opencode; dsh: $DSH_HOME, else ~/.dsh), and a directory whose
+                     else ~/.local/share/opencode; dsh: $DSH_HOME, else ~/.dsh; copilot:
+                     $COPILOT_HOME, else ~/.copilot), and a directory whose
                      base name is not opencode is
                      read as the XDG data root whose opencode directory holds the harness's sessions
-  --target-binary P  that harness's executable (default: codex, claude, pi, omp, opencode or dsh, on PATH). The Claude Code
+  --target-binary P  that harness's executable (default: codex, claude, pi, omp, opencode, dsh or copilot, on PATH). The Claude Code
                      resume commands name the path the probe found for it -- the program this run asked
                      and verified -- else the spelling given here, where a spelling that names a path is
                      resolved against this directory, because that invocation runs from the session's
@@ -176,7 +187,9 @@ continuation options:
                      unknown-id control; OpenCode: its own reader, the 'session export' command, with a
                      scratch configuration and no model turn, plus an unknown-id control; DeepSeek
                      Harness: its ACP profile's session/resume request against a throw-away copy, with
-                     no model variables in its environment and an unknown-id control); resume runs
+                     no model variables in its environment and an unknown-id control; GitHub Copilot
+                     CLI: its ACP loader, session/load, against a throw-away copy with no credentials
+                     in its environment, plus an unknown-id control); resume runs
                      one real turn in it and needs --resume-prompt
   --resume-prompt T  the turn --verify resume runs; call/ccc never writes a prompt of its own into a
                      session
@@ -442,7 +455,7 @@ func parseRef(operand string) (ccc.Ref, error) {
 
 // continueUsage is the usage `ccc continue` prints for `-h`, for a usage error and for a missing
 // operand.
-const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode|dsh [--json] [--dry-run]\n" +
+const continueUsage = "usage: ccc continue <provider>:<session-id-or-path> --to codex|claude|pi|omp|opencode|dsh|copilot [--json] [--dry-run]\n" +
 	"                         [--select SPEC] [--strict-selection]\n" +
 	"                         [--redact CATEGORIES] [--redact-pattern REGEX]...\n" +
 	"                         [--redact-regions SPEC] [--redact-preserve SPEC]\n" +
@@ -491,7 +504,7 @@ func runContinue(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("continue", flag.ContinueOnError)
 	asJSON := flags.Bool("json", false, "write the result as JSON")
 	dryRun := flags.Bool("dry-run", false, "convert without installing")
-	target := flags.String("to", "", "target harness to write (codex, claude, pi, omp, opencode, dsh)")
+	target := flags.String("to", "", "target harness to write (codex, claude, pi, omp, opencode, dsh, copilot)")
 	selectFlag := flags.String("select", "", "ordinal regions a selection will name (claude → codex/pi/omp/opencode, codex → claude)")
 	strictSelection := flags.Bool("strict-selection", false, "the strict arm of a selection")
 	redactFlag := flags.String("redact", "", "redact built-in categories: secrets, pii or all")

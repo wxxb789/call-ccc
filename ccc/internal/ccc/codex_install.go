@@ -341,6 +341,14 @@ type roundTripReader struct {
 	// carries `completed`/`errored` from the part's state), so the selected comparison reads it. The
 	// unflagged writers' items carry no status and leave this false; their keys are unchanged.
 	resultStatus bool
+	// resultCarried says this route's reader also answers records for a result the document never
+	// wrote (the Copilot CLI reader answers one blank user record per completion as its pairing echo).
+	// A result the predicate refuses is not evidence, so the comparison ignores it on both sides.
+	resultCarried func(message Message, result ToolResult) bool
+	// readResultText answers a result's own text where the reader's answer is the target's raw record
+	// rather than a decoded output (the Copilot CLI reader answers a completion's `result` object as
+	// the object's own bytes). Nil leaves the shared rule in place.
+	readResultText func(result ToolResult) string
 	// reasoning makes the comparison read a message's plaintext trace back from the installed message
 	// (Pi's and OMP's `thinking` block); every other route leaves this false.
 	reasoning bool
@@ -372,7 +380,13 @@ func readRoundTripEvidence(readBack Conversation, reader roundTripReader) roundT
 			evidence.calls = append(evidence.calls, roundTripCallKey(call.ToolUseID, call.Name, call.InputJSON))
 		}
 		for _, result := range message.ToolResults {
+			if reader.resultCarried != nil && !reader.resultCarried(message, result) {
+				continue
+			}
 			text, _ := resultText(result)
+			if reader.readResultText != nil {
+				text = reader.readResultText(result)
+			}
 			evidence.results = append(evidence.results,
 				roundTripResultKey(result.ToolUseID, text, result.Status, reader.resultStatus))
 		}
