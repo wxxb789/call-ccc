@@ -120,7 +120,7 @@ secret corpora). Reports the exact scope and file count.
   (`test_ci_matrix_claim.py`, which reads its workflow with the suite's one test-only dependency,
   `pyyaml`).
 - `CALLCCC_GATE_ROOT` — run `gate.py` against an alternate tree (used by `.harness/tests/`).
-- `.harness/{codex,claude,pi,omp,opencode,vscode-copilot,visualstudio-copilot}-native-check.py`, `.harness/codex-selected-native-check.py`
+- `.harness/{codex,claude,pi,omp,opencode,dsh,copilot,vscode-copilot,visualstudio-copilot}-native-check.py`, `.harness/codex-selected-native-check.py`
   (goal 0009d's selected Codex arm, goal 0010's `--compaction light|dense` arms, which also ask the
   loader's own view for the provenance marker and the protected texts, and goal 0011's `--summary`
   arms, including the `ccc summarize` artifact round trip, and goal 0012's `--redact` arm, which asks
@@ -133,7 +133,10 @@ secret corpora). Reports the exact scope and file count.
   read from the installed transcript's own decoded records and whose conversion and `ccc inspect` read
   isolate `AGENTSVIEW_DATA_DIR` to the run's scratch tree), and `.harness/dsh-native-check.py` (goal
   0014's DeepSeek Harness load and fresh-turn arm, which drives the harness's own ACP profile —
-  `session/resume`, then `session/prompt` — with telemetry off and an isolated `DSH_HOME`). The
+  `session/resume`, then `session/prompt` — with telemetry off and an isolated `DSH_HOME`), and
+  `.harness/copilot-native-check.py` (goal 0015's two GitHub Copilot CLI directions: a Claude Code
+  fixture into the CLI's own session-state with an ACP `session/load` and a fresh CLI turn, and the
+  committed CLI fixture into Codex with its app-server load and turn). The
   Pi/OMP/OpenCode selected arms read
   their marker expectations from the harness's own loader answer (`get_messages`, or OpenCode's
   `session export`) through `.harness/native_check_common.py`, and every selected arm reads the report

@@ -102,6 +102,7 @@ func isolatedEnvironment(t *testing.T) (dataDir string) {
 	t.Setenv("OMP_DIR", filepath.Join(root, "omp"))
 	t.Setenv("VSCODE_COPILOT_DIR", filepath.Join(root, "vscode-copilot"))
 	t.Setenv("VISUALSTUDIO_COPILOT_DIR", filepath.Join(root, "visualstudio-copilot"))
+	t.Setenv("COPILOT_DIR", filepath.Join(root, "copilot"))
 	return dataDir
 }
 

@@ -20,11 +20,12 @@ const (
 	TargetOMP      = "omp"
 	TargetOpenCode = "opencode"
 	TargetDSH      = "dsh"
+	TargetCopilot  = "copilot"
 )
 
 // Targets names every target harness this build writes, in the order a caller lists them.
 func Targets() []string {
-	return []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode, TargetDSH}
+	return []string{TargetCodex, TargetClaude, TargetPi, TargetOMP, TargetOpenCode, TargetDSH, TargetCopilot}
 }
 
 // harnessProbe is what a target harness's own binary answered about itself: where it is, whether it is
@@ -256,6 +257,8 @@ func targetRouteFor(target string) (targetRoute, error) {
 		return openCodeRoute(), nil
 	case TargetDSH:
 		return dshRoute(), nil
+	case TargetCopilot:
+		return copilotRoute(), nil
 	default:
 		return targetRoute{}, fmt.Errorf("%w: %q (this build writes %s)",
 			ErrUnsupportedTarget, target, strings.Join(Targets(), ", "))
@@ -960,44 +963,5 @@ func openCodeRoute() targetRoute {
 		LoadMethod:            loadMethodOpenCode,
 		ResumeMethod:          resumeMethodOpenCode,
 		StructureReader:       structureReaderOpenCode,
-	}
-}
-
-func codexFormatLimits() []FormatLimit {
-	return []FormatLimit{
-		{
-			Category: "attachments",
-			Detail: "a message's own attachments and images are not in the source read at all: the " +
-				"inherited reader keeps a message's text, so a conversion cannot say whether a " +
-				"message had one and claims no count either way. A tool result is the exception: its " +
-				"content field is read as the provider recorded it, and a block the target's " +
-				"text-only output has no field for is reported by count " +
-				"(unrepresentable_result_blocks)",
-		},
-		{
-			Category: "provider_and_model",
-			Detail: "the source's provider and model binding cannot travel: the written session records " +
-				"the target's own configured model provider, which is what its loader checks, and no " +
-				"model, so the target keeps choosing the model it resumes with",
-		},
-		{
-			Category: "session_cwd",
-			Detail: "a Codex rollout always records a session working directory, and the target's loader " +
-				"reads a metadata record without one as no session metadata (measured on 0.174.0). A " +
-				"source that recorded none -- a VS Code chat session records a workspace name, not a " +
-				"directory -- is written with the directory the conversion ran from, and the " +
-				"conversion's own session_cwd row says that value is the conversion's observation " +
-				"rather than the source's",
-		},
-		{
-			Category: "paginated_thread_store",
-			Detail: "only the target's portable rollout is written; its paginated thread store is the " +
-				"target harness's own, and it migrates the session on its own",
-		},
-		{
-			Category: "replay",
-			Detail: "carried tool calls and results are history: the target does not replay them, and a " +
-				"resumed turn is free to run its own tools",
-		},
 	}
 }

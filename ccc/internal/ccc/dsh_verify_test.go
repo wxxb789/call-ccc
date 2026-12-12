@@ -22,7 +22,7 @@ func TestDSHACPClientFramesRequestsAndCollectsNotifications(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"result":{"ok":true}}`,
 	}, "\n") + "\n"
 	var written bytes.Buffer
-	client := newDSHACPClient(context.Background(), strings.NewReader(script), &written)
+	client := newACPClient(context.Background(), strings.NewReader(script), &written)
 	result, err := client.call("initialize", map[string]any{"protocolVersion": 1})
 	if err != nil {
 		t.Fatalf("calling initialize: %v", err)
@@ -45,7 +45,7 @@ func TestDSHACPClientFramesRequestsAndCollectsNotifications(t *testing.T) {
 // TestDSHACPClientAnswersAnError pins the refusal path: the harness's own error is what a report quotes.
 func TestDSHACPClientAnswersAnError(t *testing.T) {
 	script := `{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"session not found"}}` + "\n"
-	client := newDSHACPClient(context.Background(), strings.NewReader(script), &bytes.Buffer{})
+	client := newACPClient(context.Background(), strings.NewReader(script), &bytes.Buffer{})
 	_, err := client.call("session/resume", map[string]any{"sessionId": "missing"})
 	if err == nil {
 		t.Fatal("a JSON-RPC error answer was reported as success")
@@ -155,7 +155,7 @@ func TestVerifyDSHLoadResolvesTheInstalledSessionAndItsControl(t *testing.T) {
 	calls := withFakeDSH(t, func(_ string, opts dshACPOptions) (dshACPAnswer, error) {
 		if opts.SessionID != session.SessionID {
 			return dshACPAnswer{Initialized: true},
-				&dshACPRPCError{Code: -32602, Message: "session is not resumable: " + opts.SessionID}
+				&acpRPCError{Code: -32602, Message: "session is not resumable: " + opts.SessionID}
 		}
 		return dshACPAnswer{Initialized: true, Resumed: true}, nil
 	})
@@ -245,7 +245,7 @@ func TestVerifyDSHResumeRunsOneTurnAndReportsItsGrowth(t *testing.T) {
 func TestVerifyDSHResumeNeedsAPromptAndAFailedTurnDoesNotVerify(t *testing.T) {
 	home, session, path := installedDSHSession(t)
 	calls := withFakeDSH(t, func(string, dshACPOptions) (dshACPAnswer, error) {
-		return dshACPAnswer{}, &dshACPRPCError{Code: -32603, Message: "provider rejected the turn"}
+		return dshACPAnswer{}, &acpRPCError{Code: -32603, Message: "provider rejected the turn"}
 	})
 	missing := VerifyDSHResume(context.Background(), DSHResumeOptions{
 		Home: home, Binary: "dsh", SessionID: session.SessionID, Cwd: session.Cwd,

@@ -52,6 +52,15 @@ const (
 	resumeMethodDSH = "one turn in the installed session through the target harness's ACP interface " +
 		"(dsh --profile acp, session/resume then session/prompt)"
 	structureReaderDSH = "DeepSeek Harness"
+
+	structureMethodCopilot       = "the inherited AgentsView Copilot CLI reader over the installed session"
+	structureMethodCopilotDryRun = "the inherited AgentsView Copilot CLI reader over a throw-away copy " +
+		"(dry run)"
+	loadMethodCopilot = "the target harness's own ACP loader (copilot --acp, session/load, with no " +
+		"credentials in its environment, plus an unknown-id control)"
+	resumeMethodCopilot = "one turn in the installed session through the target harness's " +
+		"non-interactive resume (copilot --resume -p)"
+	structureReaderCopilot = "GitHub Copilot CLI"
 )
 
 // FormatLimit states a permanent capability gap of the target format (carrying no per-run count).

@@ -4265,3 +4265,74 @@ historical maximum (the cost is the 19-round/1.47 MB failure mode returning sile
 - **Settled by:** `TestReasoningWithholdsSidechainAndOffLineRowsBeforeTheTransform`,
   `TestReasoningKeepsTheUnflaggedLossesForWithheldAndOffLineRows`,
   `TestReasoningTreatsAMintedSelectionAsNoSelection`.
+
+## Q-0015-01 — An empty tool outcome word is written as the target's completed boolean
+
+- **Status:** resolved (default taken by goal 0015's implement stage, 2026-12-11)
+- **Question:** A Copilot CLI `tool.execution_complete` requires a boolean `success`; the target loader
+  refuses a missing or null member (measured on 1.0.125). The inherited readers answer an empty
+  `Status` for a result whose source recorded no error flag (Claude's `is_error:false` and an absent
+  flag both arrive empty; Codex outputs carry no word), so the boolean is not established by the read.
+- **Options:** (a) refuse every call whose outcome word is empty, dropping most tool history from the
+  route; (b) write `success:true` and disclose the reading; (c) invent a third state the format has no
+  member for.
+- **Default taken:** (b), with the `tool_result_statuses` format limit and loss row naming it: an empty
+  word is the source's own "no error recorded" answer and is written as completed — the same reading the
+  unflagged OpenCode writer already takes — while a recorded success/error word maps true/false and a
+  progress word (`started`) is not representable, so its call is omitted and counted.
+- **Reversal:** omit such calls and count them under `unpaired_tool_calls`; no other code depends on the
+  reading beyond the loss text.
+- **Settled by:** `TestCopilotSessionCarriesDialogueAndToolPairs`,
+  `TestCopilotSessionOmitsACallWithNoTerminalOutcome`.
+
+## Q-0015-02 — A converted session carries no shutdown, usage or model-change record
+
+- **Status:** resolved (default taken by goal 0015's implement stage, 2026-12-11)
+- **Question:** every real Copilot CLI session log ends with `session.shutdown` (and usually usage and
+  model-change records). Those are written by a runtime that ran the session; a converted history was
+  never run by the target. The loader accepts a log without them (measured), and `--resume` appends its
+  own lifecycle records.
+- **Options:** (a) synthesize a zeroed shutdown/usage record so the file looks complete; (b) emit only
+  the conversation records.
+- **Default taken:** (b). Zeroed counters would be fabricated evidence about a run that did not happen;
+  the format limit `session_lifecycle_records` states what is absent, and the harness's next turn adds
+  its own.
+- **Reversal:** write a shutdown record with the conversion's own instant and no counters, and state it
+  in the same limit.
+- **Settled by:** `TestCopilotSessionWritesTheNativeSessionShape`.
+
+## Q-0015-03 — The load request's working directory falls back to the scratch home
+
+- **Status:** resolved (default taken by goal 0015's implement stage, 2026-12-11)
+- **Question:** `session/load` refuses a `cwd` that does not exist (measured: "Directory does not exist
+  or cannot be accessed"), while the session's recorded working directory may not exist on the host
+  running the check (the committed fixtures record `/home/user/code/...`). The recorded directory is
+  still what the session file holds and what `--resume` warns about.
+- **Options:** (a) refuse the load arm on such a host; (b) request the load with the scratch directory
+  and say so in the verification detail; (c) rewrite the installed session's recorded directory for the
+  check.
+- **Default taken:** (b). The event log and its recorded directory are untouched; the verification
+  detail names the substitution, and the native check rewrites only a *copy* of the source fixture's cwd
+  so a real turn can run from an existing directory.
+- **Reversal:** require the recorded directory to exist for the load arm and report the harness's
+  refusal when it does not.
+- **Settled by:** `TestVerifyCopilotLoadDrivesACopiedSessionAndTheControl` (the seam sees the request
+  the arm makes).
+
+## Q-0015-04 — A Copilot CLI tool result's read text is the raw `result` object
+
+- **Status:** resolved (default taken by goal 0015's implement stage, 2026-12-11)
+- **Question:** the inherited reader answers a completion's `result` object as its own bytes
+  (`{"content":"…"}`), not the inner content. The Codex route therefore writes that object as the
+  historical tool output, and the target writer's structural comparison projects its own emitted shape
+  to compare the inner text.
+- **Options:** (a) decode `result.content` inside the Codex writer, which would be a local judgment about
+  a foreign format; (b) carry the read's answer verbatim and disclose it; (c) change the carried reader
+  (forbidden — upstream's).
+- **Default taken:** (b) for the source direction, with the evidence record naming the shape; (a) only
+  for the target direction's comparison of the writer's own artifact (`copilotReadResultText`), which is
+  structural verification of bytes this build wrote, not a foreign decoder.
+- **Reversal:** add a disclosed `result_object` projection to the Codex route's item text, or propose
+  the decode upstream.
+- **Settled by:** `TestCopilotSourceContinuesIntoCodexWithItsOwnEvidence`,
+  `TestCopilotStructureReadBackVerifiesTheInstalledFile`.

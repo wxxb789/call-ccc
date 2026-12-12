@@ -53,6 +53,11 @@ func fixtureFiles() map[string]string {
 		// Both traces sit directly under the provider's trace root, one conversation each.
 		filepath.Join("visualstudio-copilot", vsCopilotTraceFile):      canonicalJSONL(vsCopilotConversationTrace()),
 		filepath.Join("visualstudio-copilot", vsCopilotUsageTraceFile): canonicalJSONL(vsCopilotUsageOnlyTrace()),
+		// A Copilot CLI session is a directory under the harness's own session-state root: its event
+		// log and the workspace metadata the harness lists it from.
+		filepath.Join("copilot", "session-state", copilotSessionID, "events.jsonl"): canonicalJSONL(
+			copilotSession()),
+		filepath.Join("copilot", "session-state", copilotSessionID, "workspace.yaml"): copilotWorkspace(),
 	}
 }
 

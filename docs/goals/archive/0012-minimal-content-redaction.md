@@ -146,7 +146,7 @@ Sentinel errors (mirroring `selection_gate.go`, `compaction.go`, and `summary.go
 ## Non-Goals (Explicit Exclusions)
 
 - **No editing, redaction, or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](0013-persisted-reasoning-traces.md), which remains untouched.
-- **No GitHub Copilot CLI work** — [0015](../0015-github-copilot-cli-continuation.md) remains deferred and untouched.
+- **No GitHub Copilot CLI work** — [0015](0015-github-copilot-cli-continuation.md) remains deferred and untouched.
 - **No LLM / external model calls, network calls, or ML/NER classifiers** — redaction is pure, deterministic, offline Go standard-library RE2 + JSON structural rewriting.
 - **No promise to bypass downstream provider safety/moderation controls** — Core Design §6.
 - **No edits to carried `agentsview/` files** — upstream parity (`scripts/upstream-parity.py`) remains strictly unmodified.

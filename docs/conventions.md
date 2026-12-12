@@ -43,7 +43,9 @@ internal/ccc/       continuation core: conversation document, readers, archive a
                     pi_verify.go, pi_rpc.go, omp_target.go, omp_install.go, omp_verify.go,
                     opencode_target.go, opencode_schema.go, opencode_losses.go,
                     opencode_install.go, opencode_verify.go, dsh_target.go, dsh_wire.go,
-                    dsh_losses.go, dsh_install.go, dsh_verify.go, continue.go,
+                    dsh_losses.go, dsh_install.go, dsh_verify.go, copilot_target.go,
+                    copilot_wire.go, copilot_losses.go, copilot_install.go, copilot_verify.go,
+                    acp_client.go, continue.go,
                     continue_report.go, source_boundary.go),
                     the selected lowerings (codex_selection.go, pi_selection.go,
                     omp_selection.go, opencode_selection.go, claude_selection.go),
@@ -56,7 +58,8 @@ internal/ccc/       continuation core: conversation document, readers, archive a
                     persisted reasoning traces (reasoning.go, reasoning_transform.go,
                     reasoning_report.go),
                     and the shared writer, tree-lowering, and install/verify/probe machinery
-                    (writer_shared.go, source_tree.go, route_shared.go)
+                    (writer_shared.go, source_tree.go, route_shared.go);
+                    acp_client.go is the ACP stdio client the DSH and Copilot load arms share
 internal/ccc/parity the canonical dump and the oracle a pristine checkout runs too
 internal/ccc/opencodefixture  the store a test builds when it needs one the inherited OpenCode reader
                     can open (a fixture, not a writer of this build's: OpenCode sessions exist only
@@ -72,7 +75,8 @@ internal/ccc/testdata/fixtures  committed native-shaped sessions, written by int
                     harness writes; fixtures/vscode-copilot/ is the editor's own storage layout --
                     workspaceStorage/<hash>/workspace.json and chatSessions/<uuid>.json;
                     fixtures/visualstudio-copilot/ is the trace root's own OpenTelemetry JSONL --
-                    one conversation trace and one usage-only trace)
+                    one conversation trace and one usage-only trace; fixtures/copilot/ is the CLI's
+                    own session-state layout -- session-state/<uuid>/events.jsonl beside workspace.yaml)
 internal/ccc/testdata/growth    committed fragments a run appends to a *copy* of one fixture, so one
                     source session grows; the same generator writes and pins them
 internal/ccc/testdata/oracle    the frozen 0009a container fact (conversation, artifact, receipt);
@@ -94,8 +98,11 @@ docs/decisions/     append-only record of decisions taken and defaults chosen
                     and whose --selection arm is 0020's) and dsh-native-check (goal 0014's ACP load
                     and fresh-turn arm), vscode-copilot-native-check (goal 0016's editor-session
                     source into Codex, with a real turn) and visualstudio-copilot-native-check (goal
-                    0017's trace source into Codex, with a real turn and the usage-only refusal): the
-                    native verifications, deliberately not gate steps)
+                    0017's trace source into Codex, with a real turn and the usage-only refusal), and
+                    copilot-native-check (goal 0015's two Copilot CLI directions: a Claude Code
+                    fixture into the CLI's own session-state and a real CLI turn, and the committed
+                    CLI fixture into Codex with its own app-server load and turn): the native
+                    verifications, deliberately not gate steps)
 ```
 
 Inherited AgentsView packages keep their upstream paths and stay where upstream put them. The carry is
