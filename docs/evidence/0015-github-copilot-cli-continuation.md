@@ -313,3 +313,30 @@ gate: go=<go 1.27.5> module=ccc targets=./cmd/ccc/... ./internal/ccc/...
 10 passed, 0 failed, 1 skipped
 GATE: PASS (partial: portability did not run — see reasons above)
 ```
+
+## 9. Re-review ordering fix
+
+The automated `@codex` review on PR #50 found that the writer emitted every completion beside its
+calling assistant record in request order. A source with parallel calls whose results arrive in the
+other order (calls A/B → results B/A), or with dialogue between a call and its result, therefore
+presented a reordered history with no disclosed loss.
+
+The writer now records each plan's source record index. `tool.execution_start` stays at the calling
+record; `tool.execution_complete` is written when the record that carried its result is written, in
+that record's own result order. A completion derived from the archive's `ResultContent` summary has no
+source result record and stays beside its call. `TestCopilotSessionEmitsCompletionsAtTheirResults`
+pins the A/B → dialogue → B/A case. Measured against a real Copilot CLI 1.0.125 session built from such
+a Claude source (`ccc continue ... --verify load`):
+
+```text
+events: session.start, user.message "run both", assistant.message, tool.execution_start call_a,
+        tool.execution_start call_b, user.message "between", tool.execution_complete call_b,
+        tool.execution_complete call_a, assistant.message "done"
+load:   verified — session/load replayed 3 dialogue record(s), 2 tool call(s) and 2 completion(s)
+replay: user_message_chunk "run both", tool_call call_a, tool_call call_b,
+        user_message_chunk "between", tool_call_update call_b, tool_call_update call_a,
+        agent_message_chunk "done"
+```
+
+The harness preserved the interleaved order, so no ordering loss is recorded: the source sequence is
+the target sequence, and `tool_start_instants` continues to name only the start's substituted instant.

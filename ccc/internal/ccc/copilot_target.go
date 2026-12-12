@@ -216,12 +216,16 @@ func ConvertToCopilotSession(conv Conversation, opts CopilotTargetOptions) (Copi
 	}, nil
 }
 
-// copilotResult is one planned tool completion: the recorded output and the boolean the target's
-// completion record requires.
+// copilotResult is one planned tool completion: the recorded output, the boolean the target's
+// completion record requires, and the source record position that produced it. A derived completion
+// (no source result record) stays with its call; every recorded result is emitted when its own source
+// record is written.
 type copilotResult struct {
 	text    string
 	success bool
 	at      time.Time
+	record  int
+	derived bool
 }
 
 type copilotSessionBuilder struct {
@@ -307,6 +311,7 @@ func (b *copilotSessionBuilder) writeConversation(messages []Message, provider s
 			continue
 		}
 		b.writeMessage(message, plans)
+		b.writeCompletions(index, message, plans)
 	}
 }
 
@@ -388,7 +393,9 @@ func (b *copilotSessionBuilder) planResults(messages []Message, inactive []bool)
 			if strings.TrimSpace(result.Source) != "" {
 				b.lossResultSources++
 			}
-			plans[id] = copilotResult{text: text, success: success, at: resultInstant(result, message)}
+			plans[id] = copilotResult{
+				text: text, success: success, at: resultInstant(result, message), record: index,
+			}
 		}
 	}
 	for index, message := range messages {
@@ -417,7 +424,9 @@ func (b *copilotSessionBuilder) planResults(messages []Message, inactive []bool)
 				b.lossEmptyResults++
 				continue
 			}
-			plans[id] = copilotResult{text: text, success: true, at: message.Timestamp}
+			plans[id] = copilotResult{
+				text: text, success: true, at: message.Timestamp, record: index, derived: true,
+			}
 		}
 	}
 	for id := range plans {
@@ -622,28 +631,56 @@ func (b *copilotSessionBuilder) writeAssistantMessage(
 		})
 	}
 	for _, request := range requests {
-		plan := plans[request.ToolCallID]
-		status := "completed"
-		if !plan.success {
-			status = "errored"
-		}
 		b.write(message.Timestamp, copilotToolExecutionStart{
 			ToolCallID: request.ToolCallID,
 			ToolName:   request.Name,
 			Arguments:  request.Arguments,
 		})
 		b.lossStartInstants++
-		b.write(plan.at, copilotToolExecutionComplete{
-			ToolCallID: request.ToolCallID,
-			Success:    plan.success,
-			Result:     copilotToolExecutionResult{Content: plan.text},
-		})
-		b.writtenResults[request.ToolCallID] = struct{}{}
-		b.carried.ToolResults++
-		b.items = append(b.items, TargetItem{
-			Kind: ItemToolResult, CallID: request.ToolCallID, Text: plan.text, Status: status,
-		})
 	}
+	for _, request := range requests {
+		plan := plans[request.ToolCallID]
+		if plan.derived {
+			b.writeCompletion(request.ToolCallID, plan)
+		}
+	}
+}
+
+// writeCompletions emits the completions a writable source record answered, in that record's own
+// result order. A parallel call's completion therefore sits where its result sat, not beside the
+// call, so results that arrive in the other order and dialogue between a call and its result keep the
+// source's sequence. A derived completion has no result record and was already written beside its call.
+func (b *copilotSessionBuilder) writeCompletions(
+	index int, message Message, plans map[string]copilotResult,
+) {
+	for _, result := range message.ToolResults {
+		id := strings.TrimSpace(result.ToolUseID)
+		plan, planned := plans[id]
+		if !planned || plan.derived || plan.record != index {
+			continue
+		}
+		b.writeCompletion(id, plan)
+	}
+}
+
+func (b *copilotSessionBuilder) writeCompletion(id string, plan copilotResult) {
+	if _, written := b.writtenResults[id]; written {
+		return
+	}
+	status := "completed"
+	if !plan.success {
+		status = "errored"
+	}
+	b.write(plan.at, copilotToolExecutionComplete{
+		ToolCallID: id,
+		Success:    plan.success,
+		Result:     copilotToolExecutionResult{Content: plan.text},
+	})
+	b.writtenResults[id] = struct{}{}
+	b.carried.ToolResults++
+	b.items = append(b.items, TargetItem{
+		Kind: ItemToolResult, CallID: id, Text: plan.text, Status: status,
+	})
 }
 
 func (b *copilotSessionBuilder) write(at time.Time, data any) string {

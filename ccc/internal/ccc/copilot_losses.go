@@ -191,8 +191,8 @@ func (b *copilotSessionBuilder) losses() []Loss {
 			Category: "tool_start_instants", Disposition: DispositionCarriedWithCaveat,
 			Count: b.lossStartInstants,
 			Detail: "the target's start record is stamped with the call record's own instant: the source " +
-				"records when the call was made, not a separate instant at which execution began, and " +
-				"the log's own order is the call, its start and its completion",
+				"records when the call was made, not a separate instant at which execution began; the " +
+				"start stays beside the call and the completion stays at its own source result",
 		},
 		{
 			Category: "empty_tool_inputs", Disposition: DispositionCarriedWithCaveat, Count: b.lossEmptyInputs,

@@ -29,9 +29,9 @@ func copilotConvertFixture(t *testing.T) CopilotSession {
 }
 
 // TestCopilotSessionWritesTheNativeSessionShape pins the physical and logical shape: the session
-// directory under the harness's own root, a start record, each record naming the one before it, the
-// call/start/completion order for every carried call, and no lifecycle record for a runtime that never
-// ran the session.
+// directory under the harness's own root, a start record, each record naming the one before it, a
+// start and completion for every carried call, and no lifecycle record for a runtime that never ran
+// the session. TestCopilotSessionEmitsCompletionsAtTheirResults pins their relative order.
 func TestCopilotSessionWritesTheNativeSessionShape(t *testing.T) {
 	session := copilotConvertFixture(t)
 	if session.FileName != copilotEventsFileName {
@@ -465,5 +465,80 @@ func TestCopilotWorkspaceQuotesEveryScalar(t *testing.T) {
 		if document[name] != value {
 			t.Errorf("%s = %q, want %q", name, document[name], value)
 		}
+	}
+}
+
+// TestCopilotSessionEmitsCompletionsAtTheirResults pins the ordering contract: parallel calls keep
+// their starts at the calling record, but each completion is written where its own source result was,
+// including a result that arrives before an earlier call's and dialogue between a call and its answer.
+func TestCopilotSessionEmitsCompletionsAtTheirResults(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Content: "run both", Dialogue: "run both",
+			DialogueProjected: true, Timestamp: time.Unix(0, 0)},
+		Message{Ordinal: 1, Role: "assistant", Content: "calling", Dialogue: "calling",
+			DialogueProjected: true, Timestamp: time.Unix(1, 0),
+			ToolCalls: []ToolCall{
+				{ToolUseID: "call_a", Name: "shell", InputJSON: `{"command":"a"}`},
+				{ToolUseID: "call_b", Name: "shell", InputJSON: `{"command":"b"}`},
+			}},
+		Message{Ordinal: 2, Role: "user", Content: "between", Dialogue: "between",
+			DialogueProjected: true, Timestamp: time.Unix(2, 0)},
+		Message{Ordinal: 3, Role: "user", Timestamp: time.Unix(3, 0),
+			ToolResults: []ToolResult{{ToolUseID: "call_b", ContentRaw: "B first",
+				Status: "completed", Timestamp: time.Unix(3, 0)}}},
+		Message{Ordinal: 4, Role: "user", Timestamp: time.Unix(4, 0),
+			ToolResults: []ToolResult{{ToolUseID: "call_a", ContentRaw: "A second",
+				Status: "completed", Timestamp: time.Unix(4, 0)}}},
+	)
+	session, err := ConvertToCopilotSession(conversation, CopilotTargetOptions{Now: time.Unix(0, 0)})
+	if err != nil {
+		t.Fatalf("converting: %v", err)
+	}
+	if session.Carried.ToolCalls != 2 || session.Carried.ToolResults != 2 {
+		t.Fatalf("carried calls/results = %d/%d, want two each", session.Carried.ToolCalls,
+			session.Carried.ToolResults)
+	}
+	records := copilotDecodedRecords(session.Data)
+	type step struct {
+		kind string
+		id   string
+	}
+	steps := make([]step, 0, len(records))
+	for _, record := range records {
+		switch record.Type {
+		case copilotToolStartRecord, copilotToolExecutionDone:
+			var body struct {
+				ToolCallID string `json:"toolCallId"`
+			}
+			if err := json.Unmarshal(record.Data, &body); err != nil {
+				t.Fatalf("parsing a tool record: %v", err)
+			}
+			steps = append(steps, step{kind: record.Type, id: body.ToolCallID})
+		case copilotUserMessageRecord:
+			var body copilotUserMessage
+			if err := json.Unmarshal(record.Data, &body); err != nil {
+				t.Fatalf("parsing a user record: %v", err)
+			}
+			steps = append(steps, step{kind: record.Type, id: body.Content})
+		}
+	}
+	want := []step{
+		{kind: copilotUserMessageRecord, id: "run both"},
+		{kind: copilotToolStartRecord, id: "call_a"},
+		{kind: copilotToolStartRecord, id: "call_b"},
+		{kind: copilotUserMessageRecord, id: "between"},
+		{kind: copilotToolExecutionDone, id: "call_b"},
+		{kind: copilotToolExecutionDone, id: "call_a"},
+	}
+	if len(steps) != len(want) {
+		t.Fatalf("steps = %+v, want %+v", steps, want)
+	}
+	for index := range want {
+		if steps[index] != want[index] {
+			t.Errorf("step %d = %+v, want %+v", index, steps[index], want[index])
+		}
+	}
+	if loss := lossCount(t, session.Losses, "pre_call_tool_results"); loss.Count != 0 {
+		t.Errorf("pre_call_tool_results = %+v, want no ordering loss for results after their calls", loss)
 	}
 }

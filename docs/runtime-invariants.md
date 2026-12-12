@@ -195,8 +195,12 @@ Every target writer reads message text through `dialogueOf`.
   producer, start instant, `context.cwd`/`branch`), `user.message`, `assistant.message` (own
   `messageId`, the source's model as attribution, content and `toolRequests`), `tool.execution_start`
   and `tool.execution_complete` for each carried call, each record naming the one before it in
-  `parentId`. It emits no `session.shutdown`, usage, model-change or hook record: those are facts of a
-  runtime that ran the session, and the converted history did not.
+  `parentId`. A start sits at its calling record; a completion sits at the record that carried its
+  source result, so parallel calls whose results arrive in the other order, and dialogue between a
+  call and its result, keep their recorded sequence. Measured on 1.0.125, the ACP loader accepts
+  `tool.execution_complete` after intervening records and replays that order. It emits no
+  `session.shutdown`, usage, model-change or hook record: those are facts of a runtime that ran the
+  session, and the converted history did not.
 - **Tool outcomes:** a completion record requires a boolean `success`. A recorded success word is
   true, a recorded error word is false, and a result with no outcome word is written as completed (the
   source recorded no error; the same reading the unflagged OpenCode writer takes) and disclosed in the
@@ -204,7 +208,8 @@ Every target writer reads message text through `dialogueOf`.
   and counted rather than completed under an invented outcome. A call with no recorded id, a result
   naming no written call, and a duplicate result the read answers twice are counted and never given
   identifiers this build invented; a start record is stamped with the call record's own instant and
-  counted (`tool_start_instants`).
+  counted (`tool_start_instants`), and a completion is written only at its result record's position
+  (or beside the call when the read supplies only a derived summary).
 - **Loading and resuming:** the loader's own interface is ACP (`copilot --acp`): `session/load` replays
   the event log (measured: `session/resume` is method-not-found on 1.0.125; an unknown id is `-32002`
   "Resource not found"). The load arm drives a throw-away copy in a scratch home with credentials
