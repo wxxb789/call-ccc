@@ -98,8 +98,45 @@ class ExpectationsCheck(unittest.TestCase):
         expected = NATIVE_CHECK.written_expectations(events)
         replay = NATIVE_CHECK.replayed_items(updates(
             {"2": {"sessionUpdate": "tool_call_update", "toolCallId": "call_1",
+                   "status": "failed", "rawOutput": {"content": "MaxAttempts = 4"}}}))
+        self.assertEqual(NATIVE_CHECK.replay_problems(expected, replay), [])
+
+    def test_a_status_only_failed_replay_counts_the_omitted_output(self) -> None:
+        events = EVENTS.replace('"success": true', '"success": false')
+        expected = NATIVE_CHECK.written_expectations(events)
+        replay = NATIVE_CHECK.replayed_items(updates(
+            {"2": {"sessionUpdate": "tool_call_update", "toolCallId": "call_1",
                    "status": "failed"}}))
         self.assertEqual(NATIVE_CHECK.replay_problems(expected, replay), [])
+        self.assertEqual(replay["failed_outputs_omitted"], 1)
+
+    def test_a_failed_calls_output_is_compared_like_a_successful_one(self) -> None:
+        events = EVENTS.replace('"success": true', '"success": false')
+        expected = NATIVE_CHECK.written_expectations(events)
+        replay = NATIVE_CHECK.replayed_items(updates(
+            {"2": {"sessionUpdate": "tool_call_update", "toolCallId": "call_1",
+                   "status": "failed", "rawOutput": {"content": "a different failure"}}}))
+        problems = NATIVE_CHECK.replay_problems(expected, replay)
+        self.assertTrue(any("wrote output" in problem for problem in problems), problems)
+
+
+class CredentialCheck(unittest.TestCase):
+    def test_every_known_credential_name_is_denied_case_insensitively(self) -> None:
+        environment = {
+            "PATH": "/usr/bin",
+            "GH_TOKEN": "x", "github_token": "x", "GitHub_Enterprise_Token": "x",
+            "OPENAI_API_KEY": "x", "anthropic_auth_token": "x",
+            "GOOGLE_APPLICATION_CREDENTIALS": "x", "AWS_SECRET_ACCESS_KEY": "x",
+        }
+        scrubbed = NATIVE_CHECK.scrubbed_environment(environment)
+        self.assertEqual(scrubbed, {"PATH": "/usr/bin"})
+
+    def test_the_deny_list_names_every_credential_go_denies(self) -> None:
+        for name in ("GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN", "COPILOT_ALLOW_ALL",
+                     "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY",
+                     "ANTHROPIC_BASE_URL", "AZURE_OPENAI_API_KEY", "GOOGLE_API_KEY",
+                     "GEMINI_API_KEY", "COPILOT_PROVIDERS_CONFIG"):
+            self.assertIn(name, NATIVE_CHECK.CREDENTIAL_ENV_DENIED)
 
 
 class WorkspaceCheck(unittest.TestCase):

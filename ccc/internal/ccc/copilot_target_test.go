@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const copilotTestVersion = "1.0.125"
@@ -351,11 +353,117 @@ func TestCopilotStructureReadBackVerifiesTheInstalledFile(t *testing.T) {
 // TestCopilotWorkspaceNamesTheSessionAndDirectory pins the metadata the harness lists a session from.
 func TestCopilotWorkspaceNamesTheSessionAndDirectory(t *testing.T) {
 	session := copilotConvertFixture(t)
-	text := string(session.Workspace)
-	for _, want := range []string{"id: " + session.SessionID, `cwd: "` + session.Cwd + `"`,
-		"client_name: ccc", "created_at: "} {
-		if !strings.Contains(text, want) {
-			t.Errorf("workspace.yaml does not hold %q:\n%s", want, text)
+	var document map[string]string
+	if err := yaml.Unmarshal(session.Workspace, &document); err != nil {
+		t.Fatalf("workspace.yaml does not parse: %v\n%s", err, session.Workspace)
+	}
+	for name, want := range map[string]string{
+		"id": session.SessionID, "cwd": session.Cwd, "client_name": "ccc",
+	} {
+		if document[name] != want {
+			t.Errorf("workspace.yaml %s = %q, want %q", name, document[name], want)
+		}
+	}
+	if document["created_at"] == "" || document["created_at"] == "0001-01-01T00:00:00.000Z" {
+		t.Errorf("workspace.yaml created_at = %q, want the session's own instant", document["created_at"])
+	}
+}
+
+// TestCopilotSessionDoesNotPairAResultThatPrecedesItsCall pins the order rule: the source read holds a
+// result before its call, and writing that outcome after the call would present an order the source
+// never recorded. The call and the outcome are both omitted and counted separately.
+func TestCopilotSessionDoesNotPairAResultThatPrecedesItsCall(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Content: "go", Dialogue: "go", DialogueProjected: true},
+		Message{Ordinal: 1, Role: "user",
+			ToolResults: []ToolResult{{ToolUseID: "call_early", ContentRaw: "too early",
+				Status: "completed"}}},
+		Message{Ordinal: 2, Role: "assistant", Dialogue: "call", DialogueProjected: true,
+			ToolCalls: []ToolCall{{ToolUseID: "call_early", Name: "shell",
+				InputJSON: `{"command":"ls"}`}}},
+	)
+	session, err := ConvertToCopilotSession(conversation, CopilotTargetOptions{Now: time.Unix(0, 0)})
+	if err != nil {
+		t.Fatalf("converting: %v", err)
+	}
+	if session.Carried.ToolCalls != 0 || session.Carried.ToolResults != 0 {
+		t.Errorf("carried calls/results = %d/%d, want none: the outcome precedes its call",
+			session.Carried.ToolCalls, session.Carried.ToolResults)
+	}
+	if loss := lossCount(t, session.Losses, "pre_call_tool_results"); loss.Count != 1 {
+		t.Errorf("pre_call_tool_results = %+v, want the early outcome counted", loss)
+	}
+	if loss := lossCount(t, session.Losses, "unpaired_tool_calls"); loss.Count != 1 {
+		t.Errorf("unpaired_tool_calls = %+v, want the call omitted with its outcome", loss)
+	}
+	for _, record := range copilotDecodedRecords(session.Data) {
+		if record.Type == copilotToolStartRecord || record.Type == copilotToolExecutionDone {
+			t.Errorf("the log holds a %s record for an outcome recorded before its call", record.Type)
+		}
+	}
+	if strings.Contains(string(session.Data), "call_early") {
+		t.Error("the log names a call whose only outcome precedes it")
+	}
+}
+
+// TestCopilotSessionCountsANonStringResultAsUnrepresentable pins the loss for a JSON result the text
+// channel cannot carry: it is not an empty result, and the blocks row has to say so.
+func TestCopilotSessionCountsANonStringResultAsUnrepresentable(t *testing.T) {
+	for content, wantBlocks := range map[string]int{
+		`{"files":["a.go"]}`: 1, `["one","two"]`: 2, `42`: 1,
+	} {
+		conversation := testConversation(
+			Message{Ordinal: 0, Role: "user", Content: "go", Dialogue: "go", DialogueProjected: true},
+			Message{Ordinal: 1, Role: "assistant", Dialogue: "call", DialogueProjected: true,
+				ToolCalls: []ToolCall{{ToolUseID: "call_json", Name: "ls", InputJSON: `{}`}}},
+			Message{Ordinal: 2, Role: "user",
+				ToolResults: []ToolResult{{ToolUseID: "call_json", ContentRaw: content,
+					Status: "completed"}}},
+		)
+		session, err := ConvertToCopilotSession(conversation, CopilotTargetOptions{Now: time.Unix(0, 0)})
+		if err != nil {
+			t.Fatalf("converting %s: %v", content, err)
+		}
+		if loss := lossCount(t, session.Losses, "unrepresentable_result_blocks"); loss.Count != wantBlocks {
+			t.Errorf("%s: unrepresentable_result_blocks = %+v, want %d block(s) counted",
+				content, loss, wantBlocks)
+		}
+		if loss := lossCount(t, session.Losses, "empty_tool_results"); loss.Count != 1 {
+			t.Errorf("%s: empty_tool_results = %+v, want the result counted as carrying no text",
+				content, loss)
+		}
+	}
+}
+
+// TestCopilotWorkspaceQuotesEveryScalar pins the metadata document: an id, client name or directory
+// holding a colon, hash, quote or newline stays one YAML scalar, and the instants are real.
+func TestCopilotWorkspaceQuotesEveryScalar(t *testing.T) {
+	encoded, err := copilotWorkspaceBytes(copilotWorkspace{
+		ID:             "id: with # punctuation\nand a newline",
+		Cwd:            "C:\\work #1: folder\nnext",
+		ClientName:     `client "quoted"`,
+		LastClientName: "ccc: last",
+		CreatedAt:      time.Date(2026, 5, 5, 10, 0, 0, 0, time.UTC),
+		UpdatedAt:      time.Date(2026, 5, 5, 10, 0, 1, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("rendering workspace.yaml: %v", err)
+	}
+	var document map[string]string
+	if err := yaml.Unmarshal(encoded, &document); err != nil {
+		t.Fatalf("the rendered workspace.yaml does not parse: %v\n%s", err, encoded)
+	}
+	want := map[string]string{
+		"id":               "id: with # punctuation\nand a newline",
+		"cwd":              "C:\\work #1: folder\nnext",
+		"client_name":      `client "quoted"`,
+		"last_client_name": "ccc: last",
+		"created_at":       "2026-05-05T10:00:00.000Z",
+		"updated_at":       "2026-05-05T10:00:01.000Z",
+	}
+	for name, value := range want {
+		if document[name] != value {
+			t.Errorf("%s = %q, want %q", name, document[name], value)
 		}
 	}
 }

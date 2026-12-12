@@ -36,6 +36,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -66,8 +67,27 @@ GO_TAGS = "fts5"
 BINARY_NAME = "ccc-copilot-native-check" + (".exe" if sys.platform == "win32" else "")
 EXPECTED_COPILOT_COUNTS = {"assistant_messages": 6, "tool_calls": 3, "tool_results": 9}
 EXPECTED_CODEX_COUNTS = {"assistant_messages": 6, "tool_calls": 3, "tool_results": 3}
-COPILOT_CREDENTIALS = ("GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN")
+# Every host variable that carries a credential, selects a model endpoint, or points at a credential
+# file. Names are compared case-insensitively because Windows environment names are.
+CREDENTIAL_ENV_DENIED = frozenset({
+    "GH_TOKEN", "GITHUB_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_ENTERPRISE_TOKEN",
+    "COPILOT_GITHUB_TOKEN", "COPILOT_ALLOW_ALL", "COPILOT_ASSISTED_APPROVAL",
+    "COPILOT_PROVIDERS_CONFIG",
+    "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID",
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+    "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_AD_TOKEN",
+    "GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
+    "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+})
 UNKNOWN_SESSION = "00000000-0000-4000-8000-000000000000"
+ACP_UPDATE_LIMIT = 100_000
+
+
+def scrubbed_environment(environment: dict[str, str] | None = None) -> dict[str, str]:
+    """A copy of an environment with every credential-bearing name removed (case-insensitively)."""
+    source = os.environ if environment is None else environment
+    return {name: value for name, value in source.items()
+            if name.upper() not in CREDENTIAL_ENV_DENIED}
 
 
 # --- pure expectations and comparisons -------------------------------------------------------------
@@ -101,7 +121,8 @@ def written_expectations(events: str) -> dict:
 
 def replayed_items(updates: list[dict]) -> dict:
     """What a ``session/load`` replay answered: its dialogue and its tool outcomes."""
-    replayed = {"users": [], "assistants": [], "calls": [], "completions": {}}
+    replayed = {"users": [], "assistants": [], "calls": [], "completions": {},
+                "failed_outputs_omitted": 0}
     for update in updates:
         kind = update.get("sessionUpdate")
         if kind in ("user_message_chunk", "agent_message_chunk"):
@@ -142,10 +163,14 @@ def replay_problems(expected: dict, replayed: dict) -> list[str]:
         if answered["status"] != want_status:
             problems.append(f"call {call_id}: wrote {want_status!r}, replayed "
                             f"{answered['status']!r}")
-        if completion["success"] and completion["content"] and \
-                answered["content"] != completion["content"]:
-            problems.append(f"call {call_id}: wrote output {completion['content']!r}, replayed "
-                            f"{answered['content']!r}")
+        if completion["content"] and answered["content"] != completion["content"]:
+            # Copilot CLI 1.0.125 replays a failed completion as its status alone. The log keeps the
+            # recorded text; the omission is counted and reported, and any other text is a mismatch.
+            if not completion["success"] and not answered["content"]:
+                replayed["failed_outputs_omitted"] += 1
+            else:
+                problems.append(f"call {call_id}: wrote output {completion['content']!r}, replayed "
+                                f"{answered['content']!r}")
     return problems
 
 
@@ -177,12 +202,9 @@ class AcpSession:
     """One ``copilot --acp`` process, driven over its stdio JSON-RPC framing."""
 
     def __init__(self, binary: str, home: Path, timeout: float, deny_credentials: bool):
-        environment = os.environ.copy()
+        environment = scrubbed_environment() if deny_credentials else os.environ.copy()
         environment["COPILOT_HOME"] = str(home)
         environment["COPILOT_AUTO_UPDATE"] = "false"
-        if deny_credentials:
-            for name in COPILOT_CREDENTIALS:
-                environment.pop(name, None)
         self.process = subprocess.Popen(
             [binary, "--acp", "--no-auto-update"],
             cwd=str(home),
@@ -196,6 +218,7 @@ class AcpSession:
         self.messages: queue.Queue[dict] = queue.Queue()
         self.stderr_lines: list[str] = []
         self.updates: list[dict] = []
+        self.updates_dropped = False
         self.assistant = ""
         self.next_id = 0
         self.timeout = timeout
@@ -247,7 +270,10 @@ class AcpSession:
                 continue
             if message.get("method") == "session/update":
                 update = (message.get("params") or {}).get("update") or {}
-                self.updates.append(update)
+                if len(self.updates) < ACP_UPDATE_LIMIT:
+                    self.updates.append(update)
+                else:
+                    self.updates_dropped = True
                 content = update.get("content") or {}
                 if update.get("sessionUpdate") == "agent_message_chunk" and \
                         content.get("type") == "text":
@@ -296,8 +322,11 @@ def load_arm(copilot: str, installed: Path, events: str, workspace: Path, timeou
         copy = scratch / "session-state" / session_id
         copy.mkdir(parents=True)
         shutil.copyfile(installed, copy / "events.jsonl")
+        loaded_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds") \
+            .replace("+00:00", "Z")
         (copy / "workspace.yaml").write_text(
-            f"id: {session_id}\ncwd: {json.dumps(str(workspace))}\n", encoding="utf-8")
+            f"id: {json.dumps(session_id)}\ncwd: {json.dumps(str(workspace))}\n"
+            f"created_at: {loaded_at}\nupdated_at: {loaded_at}\n", encoding="utf-8")
         before = sha256(installed)
         session = AcpSession(copilot, scratch, timeout, deny_credentials=True)
         control_refused = False
@@ -315,15 +344,22 @@ def load_arm(copilot: str, installed: Path, events: str, workspace: Path, timeou
             updates = list(session.updates)
         finally:
             session.close()
+        if session.updates_dropped:
+            return False, "the loader replayed more updates than this check keeps"
         if not control_refused:
             return False, "the unknown-id control was not the harness's own not-found refusal"
         if sha256(installed) != before:
             return False, "the load arm altered the converted session's bytes"
-        problems = replay_problems(written_expectations(events), replayed_items(updates))
+        replayed = replayed_items(updates)
+        problems = replay_problems(written_expectations(events), replayed)
         if problems:
             return False, "; ".join(problems[:4])
-        return True, (f"session/load replayed {len(updates)} update(s); the control was refused with: "
-                      f"{bounded(control_words, 200)}")
+        detail = (f"session/load replayed {len(updates)} update(s); the control was refused with: "
+                  f"{bounded(control_words, 200)}")
+        if replayed["failed_outputs_omitted"]:
+            detail += (f"; the loader replayed {replayed['failed_outputs_omitted']} failed "
+                       "completion(s) without their recorded output")
+        return True, detail
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 

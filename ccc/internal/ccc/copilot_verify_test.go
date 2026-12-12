@@ -10,6 +10,20 @@ import (
 	"time"
 )
 
+// stubCopilotExecutable answers the lookup with a path of the test's own, so a check never stands or
+// falls on the host's PATH.
+func stubCopilotExecutable(t *testing.T, path string) {
+	t.Helper()
+	original := copilotExecutableLookup
+	copilotExecutableLookup = func(binary string) (string, error) {
+		if binary != CopilotBinaryDefault {
+			return "", os.ErrNotExist
+		}
+		return path, nil
+	}
+	t.Cleanup(func() { copilotExecutableLookup = original })
+}
+
 func copilotReplayUpdates(t *testing.T, session CopilotSession) []acpSessionUpdate {
 	t.Helper()
 	var updates []acpSessionUpdate
@@ -87,8 +101,9 @@ func TestCopilotVersionPatternReadsTheReleaseLine(t *testing.T) {
 // own data directory, auto-update off, and none of the variables that carry a credential or select a
 // model.
 func TestCopilotLoadEnvironmentRemovesEveryCredential(t *testing.T) {
-	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN", "COPILOT_ALLOW_ALL",
-		"OPENAI_API_KEY", "ANTHROPIC_BASE_URL"} {
+	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+		"COPILOT_GITHUB_TOKEN", "COPILOT_ALLOW_ALL", "OPENAI_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+		"GOOGLE_APPLICATION_CREDENTIALS", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_BASE_URL"} {
 		t.Setenv(name, "sentinel")
 	}
 	home := t.TempDir()
@@ -162,10 +177,13 @@ func TestVerifyCopilotLoadDrivesACopiedSessionAndTheControl(t *testing.T) {
 	if err != nil {
 		t.Fatalf("digesting the installed log: %v", err)
 	}
+	stubCopilotExecutable(t, "/opt/copilot")
 	var calls []copilotLoadOptions
 	copiedLog := false
+	executables := []string{}
 	original := copilotRunLoad
-	copilotRunLoad = func(_ context.Context, _ string, opts copilotLoadOptions) (copilotLoadAnswer, error) {
+	copilotRunLoad = func(_ context.Context, executable string, opts copilotLoadOptions) (copilotLoadAnswer, error) {
+		executables = append(executables, executable)
 		calls = append(calls, opts)
 		if _, err := os.Stat(filepath.Join(opts.Home, copilotSessionStateSubdir, session.SessionID,
 			copilotEventsFileName)); err == nil {
@@ -192,6 +210,10 @@ func TestVerifyCopilotLoadDrivesACopiedSessionAndTheControl(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("the check launched %d arm(s), want one", len(calls))
 	}
+	if executables[0] != "/opt/copilot" || verification.Binary != "/opt/copilot" {
+		t.Errorf("load drove %q and reported %q, want the resolved executable",
+			executables[0], verification.Binary)
+	}
 	if calls[0].Home == home {
 		t.Error("the load arm drove the harness against the installed home rather than a copy")
 	}
@@ -201,6 +223,18 @@ func TestVerifyCopilotLoadDrivesACopiedSessionAndTheControl(t *testing.T) {
 	after, err := fileDigest(installed)
 	if err != nil || after != before {
 		t.Errorf("the load check altered the installed log (%s -> %s, err %v)", before, after, err)
+	}
+
+	copilotRunLoad = func(context.Context, string, copilotLoadOptions) (copilotLoadAnswer, error) {
+		return copilotLoadAnswer{Initialized: true, Loaded: true, ControlRefused: true,
+			UpdatesDropped: true}, nil
+	}
+	dropped := VerifyCopilotLoad(context.Background(), CopilotLoadOptions{
+		Home: home, Binary: "copilot", SessionID: session.SessionID, Cwd: t.TempDir(),
+		Directory: session.SessionID, Installed: installed,
+	})
+	if dropped.State == VerificationStateVerified || !strings.Contains(dropped.Detail, "more session updates") {
+		t.Errorf("a load with a truncated replay = %+v, want it refused", dropped)
 	}
 
 	copilotRunLoad = func(context.Context, string, copilotLoadOptions) (copilotLoadAnswer, error) {
@@ -227,8 +261,11 @@ func TestVerifyCopilotResumeRunsOneTurnAndReportsItsGrowth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("installing: %v", err)
 	}
+	stubCopilotExecutable(t, "/opt/copilot")
 	original := copilotRunResume
-	copilotRunResume = func(_ context.Context, _ string, opts CopilotResumeOptions) (copilotResumeAnswer, error) {
+	ran := ""
+	copilotRunResume = func(_ context.Context, executable string, opts CopilotResumeOptions) (copilotResumeAnswer, error) {
+		ran = executable
 		file, err := os.OpenFile(opts.SessionPath, os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			return copilotResumeAnswer{}, err
@@ -249,6 +286,15 @@ func TestVerifyCopilotResumeRunsOneTurnAndReportsItsGrowth(t *testing.T) {
 	if verification.Output != "4" {
 		t.Errorf("output = %q, want the harness's own answer", verification.Output)
 	}
+	if ran != "/opt/copilot" {
+		t.Errorf("resume drove %q, want the resolved executable", ran)
+	}
+	for _, word := range []string{"COPILOT_HOME=", "/opt/copilot", "--resume", session.SessionID,
+		"-p", "what was the limit?"} {
+		if !strings.Contains(verification.Command, word) {
+			t.Errorf("command = %q, want it to name %q", verification.Command, word)
+		}
+	}
 	if verification.SessionBytesAfter <= verification.SessionBytesBefore {
 		t.Errorf("session sizes = %d then %d, want the turn's growth", verification.SessionBytesBefore,
 			verification.SessionBytesAfter)
@@ -263,6 +309,7 @@ func TestVerifyCopilotResumeRefusesAMissingPromptAndAFailedTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("installing: %v", err)
 	}
+	stubCopilotExecutable(t, "/opt/copilot")
 	original := copilotRunResume
 	launched := 0
 	copilotRunResume = func(context.Context, string, CopilotResumeOptions) (copilotResumeAnswer, error) {
@@ -285,5 +332,85 @@ func TestVerifyCopilotResumeRefusesAMissingPromptAndAFailedTurn(t *testing.T) {
 	}
 	if !strings.Contains(failed.Detail, "not logged in") {
 		t.Errorf("detail = %q, want the harness's own diagnostics", failed.Detail)
+	}
+}
+
+// TestVerifyCopilotChecksResolveTheBinaryAndRefuseAMissingOne pins the resolution seam: a missing
+// binary is a stated refusal, and a present one is reported as the path the check runs.
+func TestVerifyCopilotChecksResolveTheBinaryAndRefuseAMissingOne(t *testing.T) {
+	session := copilotConvertFixture(t)
+	home := t.TempDir()
+	installed, _, err := InstallCopilotSession(session, home)
+	if err != nil {
+		t.Fatalf("installing: %v", err)
+	}
+	originalLookup := copilotExecutableLookup
+	copilotExecutableLookup = func(string) (string, error) { return "", os.ErrNotExist }
+	defer func() { copilotExecutableLookup = originalLookup }()
+	load := VerifyCopilotLoad(context.Background(), CopilotLoadOptions{
+		Home: home, SessionID: session.SessionID, Directory: session.SessionID, Installed: installed,
+		Cwd: t.TempDir(),
+	})
+	if load.State == VerificationStateVerified || !strings.Contains(load.Detail, "not on PATH") {
+		t.Errorf("load without a binary = %+v, want a stated refusal", load)
+	}
+	resume := VerifyCopilotResume(context.Background(), CopilotResumeOptions{
+		Home: home, SessionID: session.SessionID, SessionPath: installed, Prompt: "go",
+	})
+	if resume.State == VerificationStateVerified || !strings.Contains(resume.Detail, "not on PATH") {
+		t.Errorf("resume without a binary = %+v, want a stated refusal", resume)
+	}
+}
+
+// TestCopilotReplayComparesAFailedResultOutput pins the failed-output arm: a non-zero exit is not a
+// reason to skip the recorded output, so the replay has to answer the same bytes.
+func TestCopilotReplayComparesAFailedResultOutput(t *testing.T) {
+	conversation := testConversation(
+		Message{Ordinal: 0, Role: "user", Content: "go", Dialogue: "go", DialogueProjected: true},
+		Message{Ordinal: 1, Role: "assistant", Dialogue: "call", DialogueProjected: true,
+			ToolCalls: []ToolCall{{ToolUseID: "call_failed", Name: "shell", InputJSON: `{}`}}},
+		Message{Ordinal: 2, Role: "user",
+			ToolResults: []ToolResult{{ToolUseID: "call_failed", ContentRaw: "permission denied",
+				Status: "errored"}}},
+	)
+	session, err := ConvertToCopilotSession(conversation, CopilotTargetOptions{Now: time.Unix(0, 0)})
+	if err != nil {
+		t.Fatalf("converting: %v", err)
+	}
+	updates := copilotReplayUpdates(t, session)
+	counts, detail := copilotReplayMatches(session.Data, updates)
+	if detail != "" {
+		t.Fatalf("the matching failed-result replay was refused: %s", detail)
+	}
+	if counts.failedOutputsOmitted != 0 {
+		t.Errorf("a replayed failed output was reported omitted: %+v", counts)
+	}
+	// Measured on 1.0.125: a failed completion replayed as its status alone omits the logged text.
+	// That is counted and disclosed, not treated as a mismatch.
+	omitted := append([]acpSessionUpdate(nil), updates...)
+	for index, update := range omitted {
+		if !strings.Contains(string(update.Update), `"status":"failed"`) {
+			continue
+		}
+		omitted[index] = copilotTestUpdate(t, map[string]any{
+			"sessionUpdate": "tool_call_update", "toolCallId": "call_failed", "status": "failed",
+		})
+	}
+	counts, detail = copilotReplayMatches(session.Data, omitted)
+	if detail != "" || counts.failedOutputsOmitted != 1 {
+		t.Errorf("a status-only failed replay = %q, %+v, want the omission counted", detail, counts)
+	}
+	updates = append([]acpSessionUpdate(nil), updates...)
+	for index, update := range updates {
+		if !strings.Contains(string(update.Update), `"status":"failed"`) {
+			continue
+		}
+		updates[index] = copilotTestUpdate(t, map[string]any{
+			"sessionUpdate": "tool_call_update", "toolCallId": "call_failed", "status": "failed",
+			"rawOutput": map[string]any{"content": "invented"},
+		})
+	}
+	if _, detail := copilotReplayMatches(session.Data, updates); !strings.Contains(detail, "output") {
+		t.Errorf("a replay with a different failed output = %q, want the output named", detail)
 	}
 }

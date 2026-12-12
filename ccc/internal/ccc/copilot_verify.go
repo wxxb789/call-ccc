@@ -42,9 +42,14 @@ func ProbeCopilotBinary(ctx context.Context, binary string) harnessProbe {
 // point the harness at a model, and the load's promise is that its own loader replays the session
 // without a model turn. The user's stored login is not read from here and not copied.
 var copilotLoadEnvDenied = []string{
-	"GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN", "COPILOT_ALLOW_ALL", "COPILOT_ASSISTED_APPROVAL",
-	"OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
-	"AZURE_OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "COPILOT_PROVIDERS_CONFIG",
+	"GH_TOKEN", "GITHUB_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_ENTERPRISE_TOKEN",
+	"COPILOT_GITHUB_TOKEN", "COPILOT_ALLOW_ALL", "COPILOT_ASSISTED_APPROVAL",
+	"COPILOT_PROVIDERS_CONFIG",
+	"OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID",
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+	"AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_AD_TOKEN",
+	"GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
+	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
 }
 
 func copilotLoadEnvironment(home string) []string {
@@ -72,12 +77,17 @@ type copilotLoadAnswer struct {
 	ControlRefused bool
 	ControlError   string
 	Updates        []acpSessionUpdate
+	UpdatesDropped bool
 	Version        string
 	Diagnostics    string
 }
 
-// copilotRunLoad is the seam the load verification drives the harness through.
+// copilotRunLoad is the seam the load verification drives the harness through. copilotExecutableLookup
+// is the seam the checks find the target harness through, so a test can name a path instead of standing
+// or falling on the host's PATH.
 var copilotRunLoad = runCopilotLoad
+
+var copilotExecutableLookup = resolveTargetExecutable
 
 func runCopilotLoad(ctx context.Context, executable string, opts copilotLoadOptions) (copilotLoadAnswer, error) {
 	timeout := opts.Timeout
@@ -93,7 +103,10 @@ func runCopilotLoad(ctx context.Context, executable string, opts copilotLoadOpti
 		Timeout:    timeout,
 		Stderr:     opts.Stderr,
 	}, func(client *acpClient) error {
-		defer func() { answer.Updates = client.updates }()
+		defer func() {
+			answer.Updates = client.updates
+			answer.UpdatesDropped = client.updateDropped
+		}()
 		result, err := client.call("initialize", map[string]any{
 			"protocolVersion": 1, "clientCapabilities": map[string]any{},
 		})
@@ -175,12 +188,24 @@ func VerifyCopilotLoad(ctx context.Context, opts CopilotLoadOptions) LoadVerific
 		State:     VerificationStateNotVerified,
 		Method:    loadMethodCopilot,
 		SessionID: opts.SessionID,
+		Path:      opts.Installed,
 		Cwd:       opts.Cwd,
-		Binary:    opts.Binary,
 	}
+	binary := opts.Binary
+	if strings.TrimSpace(binary) == "" {
+		binary = CopilotBinaryDefault
+	}
+	path, err := copilotExecutableLookup(binary)
+	if err != nil {
+		verification.Detail = fmt.Sprintf(
+			"%s is not on PATH, so the installed session's native load could not be verified", binary)
+		return verification
+	}
+	verification.Binary = path
 	installed := opts.Installed
 	if strings.TrimSpace(installed) == "" {
 		installed = copilotEventsPath(opts.Home, opts.Directory)
+		verification.Path = installed
 	}
 	before, err := fileDigest(installed)
 	if err != nil {
@@ -207,9 +232,15 @@ func VerifyCopilotLoad(ctx context.Context, opts CopilotLoadOptions) LoadVerific
 		verification.Detail = "copying the installed session: " + err.Error()
 		return verification
 	}
-	workspace := copilotWorkspaceBytes(copilotWorkspace{
+	loadedAt := time.Now().UTC()
+	workspace, err := copilotWorkspaceBytes(copilotWorkspace{
 		ID: opts.SessionID, Cwd: opts.Cwd, ClientName: "ccc", LastClientName: "ccc",
+		CreatedAt: loadedAt, UpdatedAt: loadedAt,
 	})
+	if err != nil {
+		verification.Detail = "rendering the scratch workspace metadata: " + err.Error()
+		return verification
+	}
 	if err := os.WriteFile(filepath.Join(directory, copilotWorkspaceFileName), workspace, 0o600); err != nil {
 		verification.Detail = "writing the scratch workspace metadata: " + err.Error()
 		return verification
@@ -220,7 +251,7 @@ func VerifyCopilotLoad(ctx context.Context, opts CopilotLoadOptions) LoadVerific
 		loadCwd = scratch
 		cwdSubstituted = true
 	}
-	answer, err := copilotRunLoad(ctx, opts.Binary, copilotLoadOptions{
+	answer, err := copilotRunLoad(ctx, path, copilotLoadOptions{
 		Home: scratch, SessionID: opts.SessionID, Cwd: loadCwd, ProcessDir: scratch,
 		Timeout: opts.Timeout, Stderr: opts.Stderr,
 	})
@@ -239,6 +270,11 @@ func VerifyCopilotLoad(ctx context.Context, opts CopilotLoadOptions) LoadVerific
 	}
 	if !answer.Loaded {
 		verification.Detail = "the harness initialized but did not load the installed session"
+		return verification
+	}
+	if answer.UpdatesDropped {
+		verification.Detail = "the loader replayed more session updates than this check keeps, so the " +
+			"replay cannot be compared exactly"
 		return verification
 	}
 	replayed, detail := copilotReplayMatches(data, answer.Updates)
@@ -263,6 +299,11 @@ func VerifyCopilotLoad(ctx context.Context, opts CopilotLoadOptions) LoadVerific
 	if answer.Version != "" {
 		verification.BinaryVersion = answer.Version
 	}
+	if replayed.failedOutputsOmitted > 0 {
+		verification.Detail += fmt.Sprintf(
+			"; the loader replayed %d failed completion(s) without their recorded output, which the log "+
+				"retains", replayed.failedOutputsOmitted)
+	}
 	if cwdSubstituted {
 		verification.Detail += fmt.Sprintf(
 			"; the loader ran with %s as its working directory because the session's recorded directory "+
@@ -272,9 +313,10 @@ func VerifyCopilotLoad(ctx context.Context, opts CopilotLoadOptions) LoadVerific
 }
 
 type copilotReplayCounts struct {
-	dialogue    int
-	calls       int
-	completions int
+	dialogue             int
+	calls                int
+	completions          int
+	failedOutputsOmitted int
 }
 
 // copilotReplayMatches compares the conversation this build wrote with what the harness's own loader
@@ -368,10 +410,17 @@ func copilotReplayMatches(data []byte, updates []acpSessionUpdate) (copilotRepla
 				return counts, fmt.Sprintf("the harness replayed tool call %q with status %q, and the log "+
 					"records %q", body.ToolCallID, body.Status, wantStatus)
 			}
-			if wanted.success && wanted.content != "" && body.RawOutput.Content != wanted.content {
-				return counts, fmt.Sprintf("the harness replayed tool call %q's output as %q, and the log "+
-					"records %q", body.ToolCallID, summariseText(body.RawOutput.Content, 120),
-					summariseText(wanted.content, 120))
+			if wanted.content != "" && body.RawOutput.Content != wanted.content {
+				// Measured on 1.0.125: a failed completion is replayed as its status alone, with no
+				// output member. Its recorded text is retained in the log and reported as a narrowing;
+				// any other difference is still a mismatch.
+				if !wanted.success && strings.TrimSpace(body.RawOutput.Content) == "" {
+					counts.failedOutputsOmitted++
+				} else {
+					return counts, fmt.Sprintf("the harness replayed tool call %q's output as %q, and "+
+						"the log records %q", body.ToolCallID,
+						summariseText(body.RawOutput.Content, 120), summariseText(wanted.content, 120))
+				}
 			}
 			seenCompletions[body.ToolCallID] = true
 			counts.completions++
@@ -537,16 +586,29 @@ func runCopilotResume(ctx context.Context, executable string, opts CopilotResume
 // installed session is resumable.
 func VerifyCopilotResume(ctx context.Context, opts CopilotResumeOptions) ResumeVerification {
 	verification := ResumeVerification{State: VerificationStateNotVerified, Method: resumeMethodCopilot}
+	binary := opts.Binary
+	if strings.TrimSpace(binary) == "" {
+		binary = CopilotBinaryDefault
+	}
 	if strings.TrimSpace(opts.Prompt) == "" {
 		verification.Detail = "a resume verification runs one turn, so it needs a prompt"
 		return verification
 	}
+	path, err := copilotExecutableLookup(binary)
+	if err != nil {
+		verification.Detail = fmt.Sprintf(
+			"%s is not on PATH, so no turn could be run in the installed session", binary)
+		return verification
+	}
+	_, arguments := copilotResumeArguments(opts.SessionID, opts.Prompt)
+	verification.Command = renderInvocation(append([]string{path}, arguments...),
+		map[string]string{copilotHomeEnv: opts.Home}, opts.Cwd)
 	before, err := os.Stat(opts.SessionPath)
 	if err != nil {
 		verification.Detail = "the installed session could not be sized: " + err.Error()
 		return verification
 	}
-	answer, err := copilotRunResume(ctx, opts.Binary, opts)
+	answer, err := copilotRunResume(ctx, path, opts)
 	exit := answer.ExitCode
 	verification.ExitCode = &exit
 	verification.SessionBytesBefore = before.Size()

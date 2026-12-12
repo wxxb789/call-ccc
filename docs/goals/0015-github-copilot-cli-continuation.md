@@ -1,6 +1,6 @@
 # 0015 — Continue conversations into and out of GitHub Copilot CLI
 
-**Status:** Implemented on `wxxb789/deepseek-worker-guidance`; awaiting operator acceptance.  
+**Status:** Implemented on `wxxb789/call-ccc-0015`; awaiting operator acceptance.  
 **Prerequisite:** [0002 — Continue a Claude Code session in Codex](archive/0002-claude-to-codex-continuation.md). Independent of 0003–0014 and 0016–0017.
 
 ## Intended advance

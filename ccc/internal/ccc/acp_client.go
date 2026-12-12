@@ -24,6 +24,8 @@ type acpClient struct {
 	ctx            context.Context
 	messages       chan acpMessage
 	done           chan struct{}
+	stop           chan struct{}
+	stopOnce       sync.Once
 	scanErr        error
 	writer         io.Writer
 	mu             sync.Mutex
@@ -31,7 +33,16 @@ type acpClient struct {
 	assistant      strings.Builder
 	assistantLimit int
 	updates        []acpSessionUpdate
+	updateBytes    int
+	updateDropped  bool
 }
+
+// The replay is kept so a load check can compare it, not as an unbounded transcript copy: a harness
+// that streams updates without ever answering must not grow a check's memory.
+const (
+	acpUpdateLimit      = 100_000
+	acpUpdateBytesLimit = 64 << 20
+)
 
 // acpSessionUpdate is one `session/update` notification the harness sent while a request was awaited:
 // the session it names and the update's own object, kept verbatim so a caller can ask what the
@@ -44,7 +55,7 @@ type acpSessionUpdate struct {
 func newACPClient(ctx context.Context, reader io.Reader, writer io.Writer) *acpClient {
 	client := &acpClient{
 		ctx: ctx, messages: make(chan acpMessage, 64), done: make(chan struct{}),
-		writer: writer, assistantLimit: 1 << 20,
+		stop: make(chan struct{}), writer: writer, assistantLimit: 1 << 20,
 	}
 	go func() {
 		scanner := bufio.NewScanner(reader)
@@ -63,6 +74,8 @@ func newACPClient(ctx context.Context, reader io.Reader, writer io.Writer) *acpC
 			select {
 			case client.messages <- message:
 			case <-ctx.Done():
+				return
+			case <-client.stop:
 				return
 			}
 		}
@@ -164,10 +177,20 @@ func (c *acpClient) answerRequest(id json.RawMessage, method string) {
 	_ = c.write(append(encoded, '\n'))
 }
 
+// stopReader tells the stream's owner no caller will read its messages again. It is idempotent and
+// safe before waitForReader.
+func (c *acpClient) stopReader() {
+	c.stopOnce.Do(func() { close(c.stop) })
+}
+
 // waitForReader waits for the stream's owner to finish, so the process can be reaped without racing a
-// scanner that still reads its pipe.
+// scanner that still reads its pipe. The wait is bounded: a caller that already stopped the reader and
+// closed the child's pipes must not hang on a scanner this process cannot interrupt.
 func (c *acpClient) waitForReader() {
-	<-c.done
+	select {
+	case <-c.done:
+	case <-time.After(5 * time.Second):
+	}
 }
 
 // collectNotification keeps every session update a caller may ask about, and the assistant text a turn
@@ -183,10 +206,15 @@ func (c *acpClient) collectNotification(message acpMessage) {
 	if err := json.Unmarshal(message.Params, &notification); err != nil {
 		return
 	}
-	c.updates = append(c.updates, acpSessionUpdate{
-		SessionID: notification.SessionID,
-		Update:    append(json.RawMessage(nil), notification.Update...),
-	})
+	if len(c.updates) < acpUpdateLimit && c.updateBytes+len(notification.Update) <= acpUpdateBytesLimit {
+		c.updates = append(c.updates, acpSessionUpdate{
+			SessionID: notification.SessionID,
+			Update:    append(json.RawMessage(nil), notification.Update...),
+		})
+		c.updateBytes += len(notification.Update)
+	} else {
+		c.updateDropped = true
+	}
 	var update struct {
 		SessionUpdate string `json:"sessionUpdate"`
 		Content       struct {
@@ -250,6 +278,7 @@ func runACPProcess(
 	client := newACPClient(runCtx, stdout, stdin)
 	callErr := interact(client)
 	diagnostics = diag.String()
+	client.stopReader()
 	_ = stdin.Close()
 	_ = stdout.Close()
 	client.waitForReader()

@@ -137,6 +137,13 @@ func (b *copilotSessionBuilder) losses() []Loss {
 				"are omitted rather than attributed to a role that did not write them",
 		},
 		{
+			Category: "pre_call_tool_results", Disposition: DispositionOmitted,
+			Count: b.lossPreCallResults,
+			Detail: "the source read holds a result before its call. Writing the completion after the " +
+				"call would present an order the source never recorded, and writing it before the call " +
+				"would make it an orphan event, so the call and its outcome are both omitted",
+		},
+		{
 			Category: "unpaired_tool_results", Disposition: DispositionOmitted, Count: b.lossUnpairedResults,
 			Detail: "a recorded result whose call this conversion did not write: inventing the call would " +
 				"fabricate an invocation",
@@ -149,9 +156,9 @@ func (b *copilotSessionBuilder) losses() []Loss {
 		},
 		{
 			Category: "unpaired_tool_calls", Disposition: DispositionOmitted, Count: b.lossUnpairedCalls,
-			Detail: "a recorded call that names no id, whose result has no writable text, or whose result " +
-				"recorded only a progress word is omitted: a completion record needs a boolean outcome, and " +
-				"this conversion will not invent one",
+			Detail: "a recorded call that names no id, whose result has no writable text, whose result " +
+				"precedes it, or whose result recorded only a progress word is omitted: a completion " +
+				"record needs an outcome in order, and this conversion will not invent one",
 		},
 		{
 			Category: "empty_tool_results", Disposition: DispositionOmitted, Count: b.lossEmptyResults,
@@ -165,8 +172,9 @@ func (b *copilotSessionBuilder) losses() []Loss {
 		},
 		{
 			Category: "unrepresentable_result_blocks", Disposition: DispositionOmitted,
-			Count:  b.lossResultBlocks,
-			Detail: "content blocks in a result the target's text channel cannot carry",
+			Count: b.lossResultBlocks,
+			Detail: "content blocks, or a non-string JSON result shape, the target's text channel cannot " +
+				"carry",
 		},
 		{
 			Category: "unresolved_tool_outputs", Disposition: DispositionOmitted,

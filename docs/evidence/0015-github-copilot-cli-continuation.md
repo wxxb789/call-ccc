@@ -1,6 +1,7 @@
 # Evidence — 0015 — Continue conversations into and out of GitHub Copilot CLI
 
-Branch `wxxb789/deepseek-worker-guidance` at base `83efd19` (0048's squash merge). Contract:
+Branch `wxxb789/call-ccc-0015`, rebased onto `0db5a43` (the pinned gate workflow, #49); the
+Stage 1 records below were measured at the earlier `83efd19` base. Contract:
 [`docs/goals/0015-github-copilot-cli-continuation.md`](../goals/0015-github-copilot-cli-continuation.md); plan:
 [`docs/plans/0015-github-copilot-cli-continuation.md`](../plans/0015-github-copilot-cli-continuation.md);
 citations: [`0015-citations.tsv`](0015-citations.tsv).
@@ -232,3 +233,83 @@ runtime was 1.0.125 and the turn's output is above); more than the tested 1.0.12
 - **Fixture working directory:** the committed fixture records `/home/user/code/example-api`, which no
   Windows host has; the native check rewrites the `cwd` of a **copy** mechanically so a real turn runs
   from an existing directory. The committed fixture itself is unchanged.
+
+## 8. Stage 3 review fixes
+
+The independent Opus 5.5 review of `aaf7568c77` returned REQUEST_CHANGES with four P1 and four P2/P3
+findings. All eight are fixed on this branch after the rebase onto `0db5a43`:
+
+- **Executable resolution (P1).** `VerifyCopilotLoad` and `VerifyCopilotResume` default an empty binary
+  to `copilot`, resolve it through `resolveTargetExecutable` (behind the testable
+  `copilotExecutableLookup` seam), drive the resolved path, report it as `binary`, and the resume check
+  prints the exact `COPILOT_HOME=… <path> --resume <id> -p <prompt>` command it ran.
+- **Pre-call results (P1).** `planResults` records each writable call's position first and refuses to
+  pair a result that appears before its call. Such a result and its call are omitted and counted under
+  the new `pre_call_tool_results` (plus the call's `unpaired_tool_calls`); the same pass records every
+  result id so the archive's derived summary cannot silently fill the gap.
+- **Failed replay output (P1).** The Go replay comparison and the Python `replay_problems` now compare a
+  failed completion's recorded text whenever the harness supplies it. Measured on 1.0.125: a failed
+  completion is replayed as `status: failed` with no output member; that measured omission is counted
+  and named in the load detail (`the loader replayed 1 failed completion(s) without their recorded
+  output`), while any other text is a mismatch.
+- **workspace.yaml (P1).** The metadata document is rendered by `go.yaml.in/yaml/v3`, so the id, client
+  names, `cwd` and instants are quoted by the serializer rather than concatenated; the load check's
+  scratch copy states its own non-zero creation and update instants.
+- **ACP bounds (P2).** `acpClient` keeps at most 100,000 updates / 64 MiB, reports a truncated replay as
+  not verified, and has an explicit `stopReader` exit plus a bounded `waitForReader`; a reader blocked
+  handing an update to a caller that stopped reading now returns, and the assistant text stream stays
+  uncapped-by-the-update-bound within its own 1 MiB limit.
+- **Stale branch (P2).** This evidence file, the goal and the goal index name
+  `wxxb789/call-ccc-0015`.
+- **Non-string result blocks (P3).** A JSON object, number or non-empty array that the text channel
+  cannot carry now counts as one `unrepresentable_result_blocks` entry instead of only an empty result;
+  arrays of image blocks keep their existing block count.
+- **Credential deny list (P3).** The Go load environment and the Python scratch load arm deny the same
+  complete set of token, provider-key, cloud-credential and credential-file variables (case-insensitive
+  in Python), and the Python check has a pure `scrubbed_environment` seam with unit tests.
+
+Verification on the final tree, after the last source edit:
+
+```text
+$ go vet -tags fts5 ./...
+(no output; rc=0)
+$ go test -tags fts5 -count=1 ./internal/ccc ./cmd/ccc
+ok  	go.kenn.io/agentsview/ccc/internal/ccc	66.685s
+ok  	go.kenn.io/agentsview/ccc/cmd/ccc	65.779s
+$ uv run --with pyyaml==6.0.3 python .harness/tests/run_parallel.py
+Ran 711 tests in 40.835s
+OK
+$ uv run python .harness/upstream-parity.py
+owned: 0 project-owned prefix(es), plus the carry directory's own boundary; files seen by git: 5984
+…[this record's elision]
+declared stored bytes verified: agentsview/frontend/src/lib/utils/__fixtures__/retained-tool-image-1735.json
+$ uv run --with pyyaml==6.0.3 python .harness/copilot-native-check.py --direction both \
+    --resume-prompt "Reply with exactly this single character: 4" \
+    --codex-resume-prompt "Reply with exactly this single character: 4"
+PASS: load — session/load replayed 12 update(s); the control was refused with: session/load: ACP error -32002: Resource not found: Session 00000000-0000-4000-8000-000000000000 not found; the loader replayed 1 failed completion(s) without their recorded output
+PASS: turn — the harness resumed the session and completed a turn (result exit code 0; the log went from 5395 to 71746 bytes)
+PASS: load — thread/resume answered '01a26902-1d40-7eb6-ac4d-1a2a3b751bcd'; thread/read holds every prompt and answer
+PASS: turn — the harness resumed the session and completed a turn
+RESULT: PASS
+```
+
+The repository gate on the same tree:
+
+```text
+gate: <repo>
+gate: go=<go 1.27.5> module=ccc targets=./cmd/ccc/... ./internal/ccc/...
+  PASS     gofmt       3722 file(s) gofmt-clean [6.12s]
+  PASS     build       go build ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0 [9.34s]
+  PASS     vet         go vet ./cmd/ccc/... ./internal/ccc/... (in ccc) -> rc=0 [2.39s]
+  PASS     test        4 package(s) ok (in ccc) [70.10s]
+  SKIP     portability portability: INCOMPLETE — the cached checkout at <upstream cache> is not a clean checkout of the pin, and this run does not delete a directory it did not create: <upstream cache> is at f5020ef69dd4e5cda3dbef818572e00c0ec77bf6, not the pinned 83195c8a6861b8c74a4b6cb87512817fed6f8584 — not checked: remove <upstream cache> (or point CCC_UPSTREAM_CACHE elsewhere) and re-run [0.41s]
+  PASS     selftest    Ran 711 tests in 30.687s (rc=0) [31.07s]
+  PASS     parity      … | ix(es), plus the carry directory's own boundary; files seen by git: 5984 [3.81s]
+  PASS     oraclelock  oracle-lock: PASS — 4 frozen file(s) match .harness/oracle-lock.txt [0.21s]
+  PASS     citations   docs/evidence/0015-citations.tsv: 29 row(s) verified [116.45s]
+  PASS     secrets     no leaks found in 403 tracked + non-ignored working-tree file(s) this repository owns [3.01s]
+  PASS     hygiene     403 owned file(s) free of corporate mirrors and sha1- lockfile entries [1.93s]
+
+10 passed, 0 failed, 1 skipped
+GATE: PASS (partial: portability did not run — see reasons above)
+```

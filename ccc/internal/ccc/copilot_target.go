@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/parser"
+	"go.yaml.in/yaml/v3"
 )
 
 // CopilotSession is one converted Copilot CLI session in memory, ready to install.
@@ -194,6 +194,13 @@ func ConvertToCopilotSession(conv Conversation, opts CopilotTargetOptions) (Copi
 	}
 	carried := builder.carried
 	carried.Bytes = builder.events.Len()
+	workspace, err := copilotWorkspaceBytes(copilotWorkspace{
+		ID: sessionID, Cwd: conv.Source.Cwd, ClientName: "ccc", LastClientName: "ccc",
+		CreatedAt: startedAt, UpdatedAt: builder.updatedAt,
+	})
+	if err != nil {
+		return CopilotSession{}, fmt.Errorf("rendering the session's workspace metadata: %w", err)
+	}
 	return CopilotSession{
 		SessionID:  sessionID,
 		CLIVersion: cliVersion,
@@ -202,13 +209,10 @@ func ConvertToCopilotSession(conv Conversation, opts CopilotTargetOptions) (Copi
 		Cwd:        conv.Source.Cwd,
 		StartedAt:  startedAt,
 		Data:       bytes.Clone(builder.events.Bytes()),
-		Workspace: copilotWorkspaceBytes(copilotWorkspace{
-			ID: sessionID, Cwd: conv.Source.Cwd, ClientName: "ccc", LastClientName: "ccc",
-			CreatedAt: startedAt, UpdatedAt: builder.updatedAt,
-		}),
-		Items:   builder.items,
-		Carried: carried,
-		Losses:  builder.losses(),
+		Workspace:  workspace,
+		Items:      builder.items,
+		Carried:    carried,
+		Losses:     builder.losses(),
 	}, nil
 }
 
@@ -257,6 +261,7 @@ type copilotSessionBuilder struct {
 	lossEmptyResults      int
 	lossWhitespaceResult  int
 	lossResultBlocks      int
+	lossPreCallResults    int
 	lossUnresolvedResult  int
 	lossStatuses          int
 	lossEmptyInputs       int
@@ -310,7 +315,8 @@ func (b *copilotSessionBuilder) writeConversation(messages []Message, provider s
 // source's own outcome word establishes.
 func (b *copilotSessionBuilder) planResults(messages []Message, inactive []bool) map[string]copilotResult {
 	plans := map[string]copilotResult{}
-	callIDs := map[string]struct{}{}
+	callAt := map[string]int{}
+	resultsSeen := map[string]struct{}{}
 	lastBoundary := -1
 	for index, message := range messages {
 		if inactive[index] || message.IsSidechain {
@@ -327,9 +333,24 @@ func (b *copilotSessionBuilder) planResults(messages []Message, inactive []bool)
 		if index < b.startIndex || inactive[index] || message.IsSidechain {
 			continue
 		}
+		for _, call := range message.ToolCalls {
+			id := strings.TrimSpace(call.ToolUseID)
+			if id == "" {
+				continue
+			}
+			if _, recorded := callAt[id]; !recorded {
+				callAt[id] = index
+			}
+		}
+	}
+	for index, message := range messages {
+		if index < b.startIndex || inactive[index] || message.IsSidechain {
+			continue
+		}
 		for _, result := range message.ToolResults {
 			id := strings.TrimSpace(result.ToolUseID)
 			text, blocks := resultText(result)
+			blocks = copilotNonTextResultBlocks(result, text, blocks)
 			b.lossResultBlocks += blocks
 			if result.PersistedOutputUnresolved {
 				text = ""
@@ -337,6 +358,14 @@ func (b *copilotSessionBuilder) planResults(messages []Message, inactive []bool)
 			}
 			if id == "" {
 				b.lossUnpairedResults++
+				continue
+			}
+			resultsSeen[id] = struct{}{}
+			if callIndex, called := callAt[id]; called && index < callIndex {
+				// The source read holds this outcome before its call. A completion written after the
+				// call would present an order the source never recorded, and one written before it
+				// would be an orphan event; neither is the harness's own sequence.
+				b.lossPreCallResults++
 				continue
 			}
 			if strings.TrimSpace(text) == "" {
@@ -361,12 +390,6 @@ func (b *copilotSessionBuilder) planResults(messages []Message, inactive []bool)
 			}
 			plans[id] = copilotResult{text: text, success: success, at: resultInstant(result, message)}
 		}
-		for _, call := range message.ToolCalls {
-			id := strings.TrimSpace(call.ToolUseID)
-			if id != "" {
-				callIDs[id] = struct{}{}
-			}
-		}
 	}
 	for index, message := range messages {
 		if index < b.startIndex || inactive[index] || message.IsSidechain {
@@ -377,6 +400,9 @@ func (b *copilotSessionBuilder) planResults(messages []Message, inactive []bool)
 			if id == "" {
 				continue
 			}
+			if _, recorded := resultsSeen[id]; recorded {
+				continue
+			}
 			if _, planned := plans[id]; planned {
 				continue
 			}
@@ -385,6 +411,7 @@ func (b *copilotSessionBuilder) planResults(messages []Message, inactive []bool)
 				continue
 			}
 			text, blocks := resultText(derived)
+			blocks = copilotNonTextResultBlocks(derived, text, blocks)
 			b.lossResultBlocks += blocks
 			if strings.TrimSpace(text) == "" {
 				b.lossEmptyResults++
@@ -394,12 +421,40 @@ func (b *copilotSessionBuilder) planResults(messages []Message, inactive []bool)
 		}
 	}
 	for id := range plans {
-		if _, called := callIDs[id]; !called {
+		if _, called := callAt[id]; !called {
 			delete(plans, id)
 			b.lossUnpairedResults++
 		}
 	}
 	return plans
+}
+
+// copilotNonTextResultBlocks counts a non-string result shape the text channel cannot represent. The
+// shared result reader answers no text for a JSON object, number or non-empty array, and the blocks
+// helper only counts an array of block objects; without this, such a result would be reported as
+// "empty" while its bytes were silently dropped.
+func copilotNonTextResultBlocks(result ToolResult, text string, blocks int) int {
+	if blocks > 0 || text != "" || result.ContentDecoded {
+		return blocks
+	}
+	var value any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(result.ContentRaw)), &value); err != nil {
+		return blocks
+	}
+	switch typed := value.(type) {
+	case nil, string:
+		return blocks
+	case []any:
+		if len(typed) == 0 {
+			return blocks
+		}
+		return blocks + len(typed)
+	case map[string]any:
+		if len(typed) == 0 {
+			return blocks
+		}
+	}
+	return blocks + 1
 }
 
 // resultInstant is the instant a completion record is stamped with: the result's own recorded instant
@@ -652,17 +707,45 @@ func copilotTypeOf(data any) string {
 	}
 }
 
-// copilotWorkspaceBytes renders the metadata document beside the event log. Scalar values a shell or
-// YAML reader could act on are double-quoted, which Copilot CLI 1.0.125 parses as the same scalar.
-func copilotWorkspaceBytes(workspace copilotWorkspace) []byte {
-	var builder strings.Builder
-	builder.WriteString("id: " + workspace.ID + "\n")
-	builder.WriteString("cwd: " + strconv.Quote(workspace.Cwd) + "\n")
-	builder.WriteString("client_name: " + workspace.ClientName + "\n")
-	builder.WriteString("last_client_name: " + workspace.LastClientName + "\n")
-	builder.WriteString("summary_count: 0\n")
-	builder.WriteString("fork_count: 0\n")
-	builder.WriteString("created_at: " + workspace.CreatedAt.UTC().Format(copilotInstantLayout) + "\n")
-	builder.WriteString("updated_at: " + workspace.UpdatedAt.UTC().Format(copilotInstantLayout) + "\n")
-	return []byte(builder.String())
+// copilotWorkspaceDocument is the YAML shape of the metadata file beside a session's event log. The
+// scalars are strings so the instants keep the spelling observed on 1.0.125 rather than a marshaler's
+// own time format.
+type copilotWorkspaceDocument struct {
+	ID             string `yaml:"id"`
+	Cwd            string `yaml:"cwd"`
+	ClientName     string `yaml:"client_name"`
+	LastClientName string `yaml:"last_client_name"`
+	SummaryCount   int    `yaml:"summary_count"`
+	ForkCount      int    `yaml:"fork_count"`
+	CreatedAt      string `yaml:"created_at"`
+	UpdatedAt      string `yaml:"updated_at"`
+}
+
+// copilotWorkspaceBytes renders the metadata document beside the event log through the YAML
+// serializer, so an id, client name or directory holding a colon, quote, hash or newline stays one
+// scalar instead of changing the document's shape. A zero instant names the document's own creation
+// time: the scratch copy the load check builds has no source instant, and year 1 is not one.
+func copilotWorkspaceBytes(workspace copilotWorkspace) ([]byte, error) {
+	createdAt := workspace.CreatedAt.UTC()
+	if workspace.CreatedAt.IsZero() {
+		createdAt = time.Now().UTC()
+	}
+	updatedAt := workspace.UpdatedAt.UTC()
+	if workspace.UpdatedAt.IsZero() {
+		updatedAt = createdAt
+	}
+	encoded, err := yaml.Marshal(copilotWorkspaceDocument{
+		ID:             workspace.ID,
+		Cwd:            workspace.Cwd,
+		ClientName:     workspace.ClientName,
+		LastClientName: workspace.LastClientName,
+		SummaryCount:   workspace.SummaryCount,
+		ForkCount:      workspace.ForkCount,
+		CreatedAt:      createdAt.Format(copilotInstantLayout),
+		UpdatedAt:      updatedAt.Format(copilotInstantLayout),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return encoded, nil
 }
