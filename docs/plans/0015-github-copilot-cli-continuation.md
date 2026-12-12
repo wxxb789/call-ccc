@@ -1,6 +1,6 @@
 # Plan — 0015: GitHub Copilot CLI continuation (both directions)
 
-Contract: [`docs/goals/0015-github-copilot-cli-continuation.md`](../goals/0015-github-copilot-cli-continuation.md).
+Contract: [`docs/goals/archive/0015-github-copilot-cli-continuation.md`](../goals/archive/0015-github-copilot-cli-continuation.md).
 Evidence: [`docs/evidence/0015-github-copilot-cli-continuation.md`](../evidence/0015-github-copilot-cli-continuation.md).
 Citations: [`docs/evidence/0015-citations.tsv`](../evidence/0015-citations.tsv).
 

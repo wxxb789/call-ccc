@@ -2,7 +2,7 @@
 
 Branch `wxxb789/call-ccc-0015`, rebased onto `0db5a43` (the pinned gate workflow, #49); the
 Stage 1 records below were measured at the earlier `83efd19` base. Contract:
-[`docs/goals/0015-github-copilot-cli-continuation.md`](../goals/0015-github-copilot-cli-continuation.md); plan:
+[`docs/goals/archive/0015-github-copilot-cli-continuation.md`](../goals/archive/0015-github-copilot-cli-continuation.md); plan:
 [`docs/plans/0015-github-copilot-cli-continuation.md`](../plans/0015-github-copilot-cli-continuation.md);
 citations: [`0015-citations.tsv`](0015-citations.tsv).
 

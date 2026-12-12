@@ -192,7 +192,7 @@ Sentinel errors (mirroring `selection_gate.go` and `compaction.go`):
 - **No LLM / external model calls, API keys, or network dependencies** — summaries are deterministic offline extractions or explicitly supplied `--summary-file` inputs; no model provider SDK or prompt orchestration is added.
 - **No sensitive-data / secret / PII redaction** — belongs to [0012](0012-minimal-content-redaction.md), which remains untouched.
 - **No editing or synthesis of persisted reasoning traces (`Message.Thinking`)** — belongs to [0013](0013-persisted-reasoning-traces.md), which remains untouched.
-- **No GitHub Copilot CLI work** — [0015](../0015-github-copilot-cli-continuation.md) remains deferred and untouched.
+- **No GitHub Copilot CLI work** — [0015](0015-github-copilot-cli-continuation.md) remains deferred and untouched.
 - **No edits to carried `agentsview/` files** — upstream parity (`scripts/upstream-parity.py`) remains strictly unmodified.
 - **No general-purpose agent memory service, cross-session chaining, or second persistent index** — Core Design §2, §4, §6, §7.
 - **No expansion of selection/summary seam to uncharacterized source providers** (`pi`, `omp`, `opencode`, `dsh`, `vscode-copilot`, `visualstudio-copilot` sources stay refused by name until their own binding increments exist).

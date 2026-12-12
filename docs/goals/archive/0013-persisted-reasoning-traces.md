@@ -187,7 +187,7 @@ read → select (--select) → redact (--redact / --redact-pattern) → reasonin
 - **No fabrication of encrypted reasoning items or cryptographic thinking signatures** — Codex encrypted reasoning payloads and Claude signed `thinking` blocks belong exclusively to their providers.
 - **No extraction of unrecorded, encrypted, or private chain-of-thought** — call/ccc consumes only readable `Message.Thinking` already surfaced by the inherited AgentsView reader; no private source decoder is added (Core Design §2).
 - **No LLM / external model calls, reasoning rewriting via AI, or claims of downstream reasoning-quality improvement** — all transformations are pure, offline, deterministic Go operations.
-- **No GitHub Copilot CLI work** — [0015](../0015-github-copilot-cli-continuation.md) remains owner-deferred and completely untouched.
+- **No GitHub Copilot CLI work** — [0015](0015-github-copilot-cli-continuation.md) remains owner-deferred and completely untouched.
 - **No edits to carried `agentsview/` files** — upstream parity (`scripts/upstream-parity.py`) remains strictly unmodified.
 - **No plugin framework, policy DSL, interactive prompt, or second persistent database/index** — Core Design §2, §5, §6, §7.
 - **No expansion of the selection/reasoning seam to uncharacterized source providers** (`pi`, `omp`, `opencode`, `dsh`, `vscode-copilot`, `visualstudio-copilot` sources stay refused by name until their own binding increments exist).
