@@ -27,6 +27,7 @@ from workflow_reader import (
     TRIGGERS,
     WORKFLOW,
     UnreadableWorkflow,
+    Workflow,
     _HISTORY_MARKER,
     _RUNNER_LABEL,
     _YAML_TAG,
@@ -36,6 +37,32 @@ from workflow_reader import (
     workflow_files,
     workflow_text,
 )
+
+#: The only `cancel-in-progress:` value that cancels a superseded pull-request run without also
+#: cancelling a push to `main`: §CI states both halves as one sentence.
+SAFE_CANCEL = "${{ github.event_name == 'pull_request' }}"
+
+
+def safety_findings(workflow: Workflow) -> list[str]:
+    """§CI's dispatch, concurrency and timeout sentences as findings the shipped gate must not hold.
+
+    The reader keeps these shapes optional for every workflow file; this is the policy half, so a gate
+    workflow that dropped one of the knobs fails a named case instead of passing a vacuous read.
+    """
+    findings: list[str] = []
+    if "workflow_dispatch" not in workflow.triggers:
+        findings.append("`workflow_dispatch:` is missing: §CI states a manual dispatch runs the gate")
+    if workflow.concurrency is None:
+        findings.append("top-level `concurrency:` is missing: a superseded PR run is not cancelled")
+    elif workflow.concurrency.cancel_in_progress != SAFE_CANCEL:
+        findings.append(
+            "`concurrency.cancel-in-progress:` is not the PR-only expression "
+            f"({workflow.concurrency.cancel_in_progress!r}): a literal `true` cancels a push to `main` too")
+    if workflow.timeout_minutes is None:
+        findings.append("`timeout-minutes:` is missing: the job inherits GitHub's 360-minute default")
+    elif workflow.timeout_minutes <= 0:
+        findings.append(f"`timeout-minutes:` is not positive ({workflow.timeout_minutes})")
+    return findings
 
 
 class CiMatrixAndThePlatformClaim(unittest.TestCase):
@@ -77,6 +104,57 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
             f"{list(runs)!r}): §CI claims CI runs that file, and a commented-out command, a spelling the "
             f"Windows runner cannot run, a block scalar or a longer line that merely contains the text "
             f"is not a step that runs it")
+
+    def test_the_gate_declares_the_safety_knobs_this_section_states(self) -> None:
+        """§CI's manual trigger, cancellation scope and bound are read from the shipped workflow.
+
+        The reader accepts a workflow without these shapes; this case makes their absence in the gate
+        workflow a failure, so §CI cannot describe a workflow that dropped one.
+        """
+        workflow = self.workflows[WORKFLOW]
+        self.assertIn(
+            "workflow_dispatch", workflow.triggers,
+            "docs/harness.md §CI states a manual dispatch; the gate workflow must declare the bare trigger")
+        self.assertIsNotNone(
+            workflow.concurrency,
+            "docs/harness.md §CI states PR-scoped cancellation; the gate workflow declares no concurrency")
+        self.assertEqual(
+            workflow.concurrency.cancel_in_progress, SAFE_CANCEL,
+            "§CI's cancellation sentence needs the PR-only expression; a literal `true` cancels a push to "
+            "`main` too, and a literal `false` never cancels a superseded pull-request run")
+        self.assertIsNotNone(
+            workflow.timeout_minutes,
+            "docs/harness.md §CI bounds the job; the gate job declares no timeout")
+        self.assertGreater(workflow.timeout_minutes, 0, "a job timeout must be positive")
+        self.assertEqual(safety_findings(workflow), [], "the shipped gate workflow must hold every §CI safety claim")
+
+    def test_the_safety_claims_refuse_a_workflow_that_breaks_them(self) -> None:
+        """Each §CI safety sentence has a case that removes or inverts it, so none passes vacuously."""
+        concurrency = ("concurrency:\n"
+                       "  group: gate-${{ github.event.pull_request.number || github.ref }}\n"
+                       "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n")
+        timeout = "    timeout-minutes: 25\n"
+        safe = (workflow_text(triggers=TRIGGERS + "  workflow_dispatch:\n")
+                .replace(RULES, RULES + concurrency)
+                .replace(RUNS_ON, RUNS_ON + timeout))
+        self.assertEqual(safety_findings(read_workflow(WORKFLOW, safe)), [], "the safe shape must read clean")
+        cases = {
+            "a missing `workflow_dispatch:`": (safe.replace("  workflow_dispatch:\n", ""),
+                                               "`workflow_dispatch:` is missing"),
+            "a missing `concurrency:`": (safe.replace(concurrency, ""),
+                                         "top-level `concurrency:` is missing"),
+            "a literal `cancel-in-progress: true`": (
+                safe.replace("cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                             "cancel-in-progress: true"),
+                "is not the PR-only expression"),
+            "a missing `timeout-minutes:`": (safe.replace(timeout, ""), "`timeout-minutes:` is missing"),
+        }
+        for shape, (text, reason) in cases.items():
+            with self.subTest(shape=shape):
+                findings = safety_findings(read_workflow(WORKFLOW, text))
+                self.assertTrue(
+                    any(reason in finding for finding in findings),
+                    f"{shape}: findings were {list(findings)!r}, none naming {reason!r}")
 
     def test_the_claim_names_exactly_the_matrix_s_runners(self) -> None:
         """§CI names the runners the matrix holds — no runner it does not run, none left out."""

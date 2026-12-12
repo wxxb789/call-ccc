@@ -141,6 +141,14 @@ class UnreadableWorkflow(AssertionError):
 
 
 @dataclass(frozen=True)
+class Concurrency:
+    """The workflow-level ``concurrency:`` block: its group and its cancellation expression."""
+
+    group: str
+    cancel_in_progress: str | None = None
+
+
+@dataclass(frozen=True)
 class Workflow:
     """What this pin reads out of one workflow file."""
 
@@ -148,6 +156,9 @@ class Workflow:
     legs: tuple[str, ...]  # the matrix's effective legs: (os − exclude) ∪ include, in order
     runs: tuple[str, ...]  # every step's whole `run:` value, in the job's own order
     uses: tuple[str, ...] = ()  # every step's `uses:` value, in the job's own order
+    triggers: tuple[str, ...] = ()  # the `on:` keys, in the file's order
+    concurrency: Concurrency | None = None  # the workflow-level block, when one is declared
+    timeout_minutes: int | None = None  # the job's bound, when one is declared
 
 
 def workflow_files() -> list[Path]:
@@ -286,7 +297,7 @@ class _WorkflowReader:
                 f"else bypasses it"))
 
     def read(self, text: str) -> Workflow:
-        """Read the workflow whole: its trigger block, its matrix's legs, its job's steps."""
+        """Read the workflow whole: its triggers, concurrency, matrix's legs, steps and job bound."""
         root = self.document(text)
         top = self.entries(root, "the workflow")
         keys = {entry.key: entry for entry in top}
@@ -296,25 +307,28 @@ class _WorkflowReader:
         legs: tuple[str, ...] = ()
         runs: tuple[str, ...] = ()
         uses: tuple[str, ...] = ()
+        triggers: tuple[str, ...] = ()
+        concurrency: Concurrency | None = None
+        timeout_minutes: int | None = None
         for entry in top:
             if entry.key == "name":
                 self.scalar(entry.value, "the workflow's `name:`")
             elif entry.key == "on":
-                self.read_triggers(entry.value)
+                triggers = self.read_triggers(entry.value)
             elif entry.key == "permissions":
                 self.read_permissions(entry.value)
             elif entry.key == "concurrency":
-                self.read_concurrency(entry.value)
+                concurrency = self.read_concurrency(entry.value)
             elif entry.key == "jobs":
-                legs, runs, uses = self.read_jobs(entry.value)
+                legs, runs, uses, timeout_minutes = self.read_jobs(entry.value)
             else:
                 self.refuse(entry.key_node, (
                     f"a top-level key this pin does not read (`{entry.key}:`) — the pin reads `name`, `on`, "
                     f"`permissions`, `concurrency` and `jobs` and refuses one it cannot place"))
-        return Workflow(self.path, legs, runs, uses)
+        return Workflow(self.path, legs, runs, uses, triggers, concurrency, timeout_minutes)
 
-    def read_triggers(self, node: yaml.Node) -> None:
-        """``on:`` — ``pull_request:`` bare and ``push:`` to ``main``: §CI's sentence as the trigger block."""
+    def read_triggers(self, node: yaml.Node) -> tuple[str, ...]:
+        """``on:`` — bare ``pull_request:``, ``push:`` to ``main`` and a bare ``workflow_dispatch:``."""
         entries = self.mapping(node, "the `on:` block")
         if not entries:
             self.refuse(node, "an `on:` with no trigger — §CI states what the workflow runs for, and the pin reads that statement")
@@ -369,6 +383,7 @@ class _WorkflowReader:
             self.refuse(branches.value, (
                 f"a `push:` whose `branches:` list does not hold `main` ({patterns!r}) — §CI says every push "
                 f"to `main` runs the gate, and this list does not cover it"))
+        return tuple(keys)
 
     def read_permissions(self, node: yaml.Node) -> None:
         """``permissions:`` — its scopes as one scalar each; an empty block is refused."""
@@ -378,28 +393,29 @@ class _WorkflowReader:
         for entry in entries:
             self.scalar(entry.value, f"a `permissions:` scope (`{entry.key}`)")
 
-    def read_concurrency(self, node: yaml.Node) -> None:
+    def read_concurrency(self, node: yaml.Node) -> Concurrency:
         """``concurrency:`` — one ``group`` scalar and an optional ``cancel-in-progress`` scalar."""
         entries = self.mapping(node, "the `concurrency:` block")
         if not entries:
             self.refuse(node, "a `concurrency:` with no keys — the pin reads a `group`, and an empty block states no concurrency")
-        keys: dict[str, Entry] = {}
+        group: str | None = None
+        cancel_in_progress: str | None = None
         for entry in entries:
-            keys[entry.key] = entry
             if entry.key == "group":
-                self.scalar(entry.value, "`concurrency.group:`")
+                group = self.scalar(entry.value, "`concurrency.group:`")
             elif entry.key == "cancel-in-progress":
-                self.scalar(entry.value, "`concurrency.cancel-in-progress:`")
+                cancel_in_progress = self.scalar(entry.value, "`concurrency.cancel-in-progress:`")
             else:
                 self.refuse(entry.key_node, (
                     f"a `concurrency:` key this pin does not read (`{entry.key}:`) — the pin reads `group` "
                     f"and `cancel-in-progress`"))
-        if "group" not in keys:
+        if group is None:
             self.refuse(node, (
                 "a `concurrency:` block without `group:` — a group is what GitHub cancels runs by, and a "
                 "block the pin cannot read a group from states no concurrency"))
+        return Concurrency(group, cancel_in_progress)
 
-    def read_jobs(self, node: yaml.Node) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    def read_jobs(self, node: yaml.Node) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], int | None]:
         """``jobs:`` — the one job that runs the matrix's legs, whose steps the pin reads."""
         entries = self.mapping(node, "the `jobs:` block")
         if not entries:
@@ -410,10 +426,12 @@ class _WorkflowReader:
                 f"refuses: it reads one job and one matrix, and cannot say which one a job reaches"))
         return self.read_job(entries[0])
 
-    def read_job(self, job: Entry) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-        """One job: ``name``, ``runs-on: ${{ matrix.os }}``, ``strategy`` (with the matrix) and ``steps``."""
+    def read_job(self, job: Entry) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], int | None]:
+        """One job: ``name``, ``runs-on: ${{ matrix.os }}``, ``strategy`` (with the matrix), ``steps`` and
+        the optional ``timeout-minutes``."""
         what = f"the job `{job.key}`"
         keys: dict[str, Entry] = {}
+        timeout_minutes: int | None = None
         for entry in self.mapping(job.value, what):
             keys[entry.key] = entry
             if entry.key == "uses":
@@ -433,8 +451,8 @@ class _WorkflowReader:
                     f"an `{entry.key}:` outside the matrix — the pin reads the matrix's own `os:`, "
                     f"`include:` and `exclude:` and refuses one it cannot place"))
             if entry.key == "timeout-minutes":
-                self.read_timeout(entry.value)
-            elif entry.key not in ("name", "runs-on", "strategy", "steps", "timeout-minutes"):
+                timeout_minutes = self.read_timeout(entry.value)
+            elif entry.key not in ("name", "runs-on", "strategy", "steps"):
                 self.refuse(entry.key_node, (
                     f"a job key this pin does not read (`{entry.key}:`) in the job `{job.key}` — the pin reads "
                     f"`name`, `runs-on`, `strategy`, `steps` and `timeout-minutes`"))
@@ -447,15 +465,16 @@ class _WorkflowReader:
             self.scalar(keys["name"].value, f"the job `{job.key}`'s `name:`")
         self.read_runs_on(keys["runs-on"].value)
         runs, uses = self.read_steps(keys["steps"].value)
-        return self.read_strategy(keys["strategy"].value), runs, uses
+        return self.read_strategy(keys["strategy"].value), runs, uses, timeout_minutes
 
-    def read_timeout(self, node: yaml.Node) -> None:
+    def read_timeout(self, node: yaml.Node) -> int:
         """``timeout-minutes:`` — one positive integer: no job inherits GitHub's 360-minute default."""
         value = self.scalar(node, "a `timeout-minutes:`")
         if node.tag != _YAML_TAG + "int" or not value.isdigit() or int(value) <= 0:
             self.refuse(node, (
                 f"a `timeout-minutes:` this pin cannot read ({value!r}) — the pin reads one positive "
                 f"integer, the bound the job cannot run past"))
+        return int(value)
 
     def read_strategy(self, node: yaml.Node) -> tuple[str, ...]:
         """``strategy:`` — ``fail-fast`` and the one ``matrix`` whose legs are the claim's."""
