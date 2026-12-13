@@ -51,8 +51,9 @@ internal/ccc/       continuation core: conversation document, readers, archive a
                     omp_selection.go, opencode_selection.go, claude_selection.go),
                     selective compaction (compaction.go, compaction_transform.go,
                     compaction_selection.go, compaction_rebind.go),
-                    explicit summaries (summary.go, summary_artifact.go, summary_render.go,
-                    summary_file.go, summarize.go),
+                    explicit summaries (summary.go, summary_selection.go, summary_stream.go,
+                    summary_report.go, summary_artifact.go, summary_render.go, summary_file.go,
+                    summarize.go),
                     minimal redaction (redaction.go, redaction_rules.go, redaction_json.go,
                     redaction_apply.go),
                     persisted reasoning traces (reasoning.go, reasoning_transform.go,
@@ -313,7 +314,8 @@ obligation ships no citations file, rather than an empty one.
   A consumer materialises the store: the Go cases and `cmd/ccc`'s route cases through
   `internal/ccc/opencodefixture`, the native check through the harness's own `session import`. The target
   direction's own shapes are pinned as the document bytes the writer produces
-  (`internal/ccc/opencode_target_test.go`).
+  (`internal/ccc/opencode_target_shape_test.go`, `internal/ccc/opencode_target_tools_test.go`,
+  `internal/ccc/opencode_target_time_test.go`).
 - **Comments and docs state what the code does, not what it was meant to do.** A comment or test name
   claiming a rule the code no longer implements is a correctness defect.
 - **A test pins the rule it names, on every platform and every Python 3 these docs name.** An
@@ -362,7 +364,7 @@ obligation ships no citations file, rather than an empty one.
     exactly where a POSIX shell would act on it, so a temp path is bare on POSIX and quoted where it holds
     backslashes (Windows): an assertion spelled against the host's own temp spelling pins whichever arm
     that host produces. A Go case therefore takes a home a shell would act on — the space in
-    `cmd/ccc/main_test.go`'s `shellUnsafeHome`, which the Claude, Pi and OMP route cases copy — and a
+    `cmd/ccc/main_helpers_test.go`'s `shellUnsafeHome`, which the Claude, Pi and OMP route cases copy — and a
     python case spells its line with `shlex.quote` and drives both path flavours (`PATH_FLAVOURS`), as the
     Codex check's own cases and `.harness/tests/test_opencode_native_check.py`'s `codex_invocation` do.
     Measured: the windows-latest leg failed a hand-spelled `CODEX_HOME=<home>` line and a

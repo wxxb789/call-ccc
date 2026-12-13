@@ -1,5 +1,5 @@
 // Command fixturegen deterministically writes the sanitized native session fixtures and growth
-// fragments pinned by internal/ccc/fixtures_test.go:
+// fragments pinned by internal/ccc/fixtures_parse_test.go:
 //
 //	go run ./internal/ccc/fixturegen
 package main

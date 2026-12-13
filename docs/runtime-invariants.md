@@ -481,4 +481,4 @@ Every target writer reads message text through `dialogueOf`.
   `test_python_floor.py` and empty-`PATH` / simulated-Windows child reruns). Go tests must drive
   target harnesses through seams rather than requiring installed
   binaries, resolve configured roots via `pathutil.ResolveAbsolute`, and assert rendered resume lines
-  with shell-unsafe homes (e.g. `shellUnsafeHome` in `ccc/cmd/ccc/main_test.go`).
+  with shell-unsafe homes (e.g. `shellUnsafeHome` in `ccc/cmd/ccc/main_helpers_test.go`).
