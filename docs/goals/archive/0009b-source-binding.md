@@ -10,7 +10,7 @@ of re-budgeted; the account is in [`docs/plans/0009-decomposition.md`](../../pla
 recorded in the dispatch, D2's subject is the read's **surfaced document** (not the raw transcript), the
 pre-projection raw-transcript ambiguity of the carried Claude parser is a declared limit, and D2c states the
 handle-keyed occurrence representation.
-**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](../0009-selective-context.md); the
+**Context:** the umbrella contract is [`docs/goals/archive/0009-selective-context.md`](0009-selective-context.md); the
 decomposition's rationale, the two cross-family consults it came from, and the per-increment proof obligations
 are in [`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md).
 

@@ -1,6 +1,6 @@
 # Plan — 0009 Select which recorded context crosses a harness boundary
 
-Contract: [`docs/goals/0009-selective-context.md`](../goals/0009-selective-context.md).
+Contract: [`docs/goals/archive/0009-selective-context.md`](../goals/archive/0009-selective-context.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).
 Shape references: 0008 ([`docs/plans/0008-opencode-source-continuation.md`](0008-opencode-source-continuation.md))
 for a plan whose plan-time facts were measured before anything was written; 0004

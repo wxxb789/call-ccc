@@ -6,7 +6,7 @@ The fan-out this one follows: [`docs/plans/0019-omp-selection-seam.md`](0019-omp
 Reference-route implementation: [`docs/plans/0009d-codex-lowering.md`](0009d-codex-lowering.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).
 
-Written before implementation. The umbrella goal [`docs/goals/0009-selective-context.md`](../goals/0009-selective-context.md)
+Written before implementation. The umbrella goal [`docs/goals/archive/0009-selective-context.md`](../goals/archive/0009-selective-context.md)
 carries D1–D7 and the seam's carried-disposition set (D6); this increment proves D1–D5 and D6 on the
 OpenCode route only, and re-opens no settled decision.
 

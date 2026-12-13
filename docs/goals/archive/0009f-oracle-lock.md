@@ -4,7 +4,7 @@
 (owner decision): the v3 attempt's remainder, after the freeze-only re-cut landed as goal 0009a. The `oraclegen`
 command, its hardening, and the oracle lock's mechanical enforcement are this goal's; the same remainder also
 names a gate/harness-portability subject that is **not** part of this increment (see Bounds).
-**Context:** the umbrella contract is [`docs/goals/0009-selective-context.md`](../0009-selective-context.md); the
+**Context:** the umbrella contract is [`docs/goals/archive/0009-selective-context.md`](0009-selective-context.md); the
 decomposition's rationale, the per-increment proof obligations and this increment's re-cut are in
 [`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md); this increment's plan is
 [`docs/plans/0009f-oracle-lock.md`](../../plans/0009f-oracle-lock.md).

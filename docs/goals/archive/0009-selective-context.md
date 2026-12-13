@@ -1,10 +1,10 @@
 # 0009 — Select which recorded context crosses a harness boundary
 
-**Status:** **Decomposed 2026-11-21 into four ordered increments (owner fork A2): 0009a → 0009b → 0009c → 0009d.** This file is the umbrella contract; the increments' own `Done when` clauses live in their goal files, and the rationale, the two cross-family consults and the per-increment proof obligations are in [`docs/plans/0009-decomposition.md`](../plans/0009-decomposition.md).
+**Status:** **Decomposed 2026-11-21 into four ordered increments (owner fork A2): 0009a → 0009b → 0009c → 0009d.** This file is the umbrella contract; the increments' own `Done when` clauses live in their goal files, and the rationale, the two cross-family consults and the per-increment proof obligations are in [`docs/plans/0009-decomposition.md`](../../plans/0009-decomposition.md).
 Code → Codex**. A wider attempt (PR #14: 19 machine-review rounds, 0 clean, reviewed diff 191 KB → 1.47 MB)
 was closed unmerged; two blind cross-family consults found it non-contractive, and its review log is kept as
 an adversarial-shape corpus for this increment's negative cases. Prerequisite accepted.
-**Prerequisite:** [0003 — Continue a Codex session in Claude Code](archive/0003-codex-to-claude-continuation.md).
+**Prerequisite:** [0003 — Continue a Codex session in Claude Code](0003-codex-to-claude-continuation.md).
 
 ## Intended advance
 
