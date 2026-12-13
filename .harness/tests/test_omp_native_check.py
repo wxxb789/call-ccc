@@ -95,7 +95,7 @@ class ScalarSpellingCases(unittest.TestCase):
     YAML itself types a scalar -- ``123``, ``null``, ``yes``, ``2026-11-18`` -- is ordinary, and a home
     written with one of those bare would define a number, a null, a boolean or a timestamp where the
     session binds a string. The Go twin is ``TestOMPYAMLScalarQuotesEveryValue``
-    (``internal/ccc/omp_verify_test.go``).
+    (``internal/ccc/omp_verify_env_test.go``).
     """
 
     #: The punctuation-free spellings YAML gives a type of its own, and the values holding a character

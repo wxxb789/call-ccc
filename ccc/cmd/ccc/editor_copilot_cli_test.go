@@ -95,10 +95,14 @@ func TestContinueFromAVisualStudioCopilotTraceNamesItsSourceAndRefusesAnEmptyOne
 		t.Fatalf("usage-only trace: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	refusal := decodeJSONMap(t, stdout)
+	detail, ok := refusal["detail"].(string)
+	if !ok {
+		t.Fatalf("refusal detail is not a string: %+v", refusal)
+	}
 	if refusal["state"] != "no-transferable-conversation" ||
 		refusal["provider"] != "visualstudio-copilot" ||
 		refusal["session_id"] != visualStudioCopilotUsageOnlySessionID ||
-		!strings.Contains(refusal["detail"].(string), "no transferable conversation") ||
+		!strings.Contains(detail, "no transferable conversation") ||
 		!strings.Contains(stderr, "no transferable conversation") {
 		t.Errorf("unexpected usage-only refusal: %+v stderr=%q", refusal, stderr)
 	}

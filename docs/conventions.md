@@ -314,7 +314,8 @@ obligation ships no citations file, rather than an empty one.
   A consumer materialises the store: the Go cases and `cmd/ccc`'s route cases through
   `internal/ccc/opencodefixture`, the native check through the harness's own `session import`. The target
   direction's own shapes are pinned as the document bytes the writer produces
-  (`internal/ccc/opencode_target_test.go`).
+  (`internal/ccc/opencode_target_shape_test.go`, `internal/ccc/opencode_target_tools_test.go`,
+  `internal/ccc/opencode_target_time_test.go`).
 - **Comments and docs state what the code does, not what it was meant to do.** A comment or test name
   claiming a rule the code no longer implements is a correctness defect.
 - **A test pins the rule it names, on every platform and every Python 3 these docs name.** An

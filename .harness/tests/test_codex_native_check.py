@@ -24,7 +24,7 @@ The cases drive the shipped module in-process, imported by path, with no subproc
 ``PATH`` -- the way ``.harness/tests/test_upstream_parity.py`` drives its scripts: the reading of a
 rendered line is pure Python, and a case that needed the Codex binary would not be a gate step. The
 renderer's own half of the contract is pinned by the Go tests that assert the quoted spelling
-(``cmd/ccc/main_test.go``); these cases pin the half that reads that line back.
+(``cmd/ccc/main_helpers_test.go``, ``cmd/ccc/continue_cli_test.go``); these cases pin the half that reads that line back.
 
 One case reads beyond this module's subject: the evidence record's claim about *when* the comparison taken
 where the copy grows runs is read against the positions of the shipped script's own calls

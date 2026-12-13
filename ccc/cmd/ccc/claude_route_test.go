@@ -15,7 +15,7 @@ const codexFixtureRefRelative = "2026/05/04/rollout-2026-05-04T09-15-00-0c8e5f21
 
 // claudeShellUnsafeHome answers a Claude Code data directory whose path a POSIX shell would act on --
 // it holds a space -- so the printed resume line must quote it on every host. The rule is the one
-// main_test.go's shellUnsafeHome pins for the Codex route: an assertion written against the host's own
+// main_helpers_test.go's shellUnsafeHome pins for the Codex route: an assertion written against the host's own
 // temp path would pin whichever arm that host happens to spell (bare where nothing in it is shell
 // syntax, quoted where it holds backslashes) instead of the quoting rule itself.
 func claudeShellUnsafeHome(t *testing.T) string {
