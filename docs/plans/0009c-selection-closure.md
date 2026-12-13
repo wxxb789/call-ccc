@@ -4,7 +4,7 @@ Contract: [`docs/goals/archive/0009c-selection-closure.md`](../goals/archive/000
 Rationale and the full decomposition: [`docs/plans/0009-decomposition.md`](0009-decomposition.md).
 Governing design: [`docs/core-design/README.md`](../core-design/README.md).
 
-Written before implementation. The umbrella goal file [`docs/goals/0009-selective-context.md`](../goals/0009-selective-context.md)
+Written before implementation. The umbrella goal file [`docs/goals/archive/0009-selective-context.md`](../goals/archive/0009-selective-context.md)
 still carries the increment's `Done when` clauses D1–D7 and the seam's carried-disposition set (D6); this
 increment proves the subset named in its own contract, and nothing here re-opens a settled decision (the
 reference route, the refusal surface, the ID-less deferral).
