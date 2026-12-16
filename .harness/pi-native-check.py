@@ -53,9 +53,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from native_check_common import (  # noqa: E402
-    CD_WORD,
-    OPERATOR_WORD,
-    PROMPT_PLACEHOLDER,
+    CD_WORD as CD_WORD,
+    OPERATOR_WORD as OPERATOR_WORD,
+    PROMPT_PLACEHOLDER as PROMPT_PLACEHOLDER,
     RESULTS,
     bounded,
     check_selection_report,
@@ -70,11 +70,11 @@ from native_check_common import (  # noqa: E402
     rewrite_source_cwd,
     rpc_answer,
     run,
-    session_id_from_header,
+    session_id_from_header as session_id_from_header,
     session_tree,
     sha256,
-    shell_words,
-    spelled_as_invocation,
+    shell_words as shell_words,
+    spelled_as_invocation as spelled_as_invocation,
     tree_digest,
 )
 

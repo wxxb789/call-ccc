@@ -58,4 +58,4 @@ jobs:
       # `python` on both runners, while the Windows runner has no `python3`
       # name. The file itself is `#!`-tagged python3 and runs either way.
       - name: Gate
-        run: uv run --with pyyaml==6.0.3 python .harness/gate.py
+        run: uv run --with pyyaml==6.0.3 --with ruff==0.15.6 python .harness/gate.py

@@ -23,6 +23,10 @@ archived in [`docs/evidence/harness-history.md`](evidence/harness-history.md).
 | `oraclelock` | `.harness/oracle-lock.py` (required) | the frozen 0009a oracle's bytes still match `.harness/oracle-lock.txt` |
 | `citations` | `.harness/obligation-citations.py` (required) | every row of every `docs/evidence/*-citations.tsv` cites a Go test that runs and passes |
 | `secrets` | `gitleaks detect --no-git --source <scope>` when available | no credentials in the files this repository owns |
+| `hygiene` | `.harness/gate.py` (`step_hygiene`, required) | no corporate package mirrors (Azure/MS internal feeds) or legacy `sha1-` / non-public lockfile registries in owned files |
+| `loc` | `.harness/hygiene_checks.py` (`check_source_loc`, required) | tracked owned hand-written source files (`*.go`, `*.py`, CI/Docker, etc.; skips `agentsview/` via `upstream-manifest.txt`) stay `<= 1,000` LOC |
+| `eol` | `.harness/hygiene_checks.py` (`check_eol_hygiene`, required) | tracked owned text files are LF-only (`git ls-files --eol` `i/lf` + zero CR bytes; skips `agentsview/` via `upstream-manifest.txt`) |
+| `ruff` | `ruff check --isolated --select E,F,W --ignore E501` on `.harness/*.py` and `.harness/lib/*.py` | static Python lint clean on shipped harness scripts (required under `CI=true`; `SKIP` locally when `ruff`/`uv` absent) |
 
 - **Module discovery:** `upstream_manifest.detect_layout` detects `ccc/` from `go.mod` files and
   runs `build`/`vet`/`test` there (printing `...(in ccc)`). `gofmt` stays whole-tree.
@@ -110,7 +114,7 @@ secret corpora). Reports the exact scope and file count.
 
 - `.harness/gate-targets.txt` — Go package patterns for `build`/`vet`/`test` inside `ccc/` (absent → `./...`).
 - `.harness/gate-goflags.txt` — extra Go flags (`-tags fts5`, required for inherited SQLite FTS5).
-- `.harness/gate-required.txt` — steps that must `PASS`: `parity`, `oraclelock`, `citations`, `selftest`.
+- `.harness/gate-required.txt` — steps that must `PASS`: `parity`, `oraclelock`, `citations`, `selftest`, `hygiene`, `loc`, `eol`.
 - `.harness/upstream-parity.py`, `.harness/portability.py`, `.harness/oracle-lock.py`, `.harness/obligation-citations.py` — standalone checkers invoked by `gate.py`.
 - `.harness/oracle-lock.txt` — the frozen 0009a oracle's digests, one `<sha256>  <path>` line per
   file; checked by the required `oraclelock` step above.
@@ -204,7 +208,7 @@ Windows's path-length limit (see `harness-history.md`).
 `.harness/tests/test_ci_matrix_claim.py` holds `.github/workflows/*.yml`, §Platform boundary, and
 this section together as one statement:
 - The runners named here must match the workflow matrix `(os − exclude) ∪ include` exactly, every
-  job must run `uv run --with pyyaml==6.0.3 python .harness/gate.py` as a whole step command without
+  job must run `uv run --with pyyaml==6.0.3 --with ruff==0.15.6 python .harness/gate.py` as a whole step command without
   `if:`/`continue-on-error:`, triggers must cover `pull_request` (unfiltered), `push` to literal
   `main`, and a bare `workflow_dispatch:`, and the macOS gap sentence must remain while the matrix
   has no macOS leg.

@@ -519,8 +519,8 @@ def main(argv: list[str] | None = None) -> int:
             # nothing here the check could fail on: it is reported as a skip with the platform reason, and
             # the run's exit code counts only FAIL.
             record("the installed session is readable and writable only by its owner", False,
-                   f"this host reports no POSIX mode bits, so the owner-only request cannot be read back "
-                   f"here (the request is the checkable half of the rule on such a host)", skipped=True)
+                   "this host reports no POSIX mode bits, so the owner-only request cannot be read back "
+                   "here (the request is the checkable half of the rule on such a host)", skipped=True)
         record("the target identity is new and is not the source's",
                session_id != args.session and session_id not in existing_ids,
                f"{session_id}, not one of the {len(existing_ids)} id(s) already in the home")

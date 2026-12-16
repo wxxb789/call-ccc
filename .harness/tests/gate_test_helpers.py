@@ -74,9 +74,10 @@ class GateTree:
         self.root = Path(tempfile.mkdtemp(prefix="gate-root-"))
         (self.root / ".harness").mkdir(parents=True)
         (self.root / ".gitleaks.toml").write_text('title = "test"\n[extend]\nuseDefault = true\n',
-                                                  encoding="utf-8")
+                                                  encoding="utf-8", newline="\n")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
-        self.stub_bin = self.root / "stub-bin"
+        self.stub_bin = Path(tempfile.mkdtemp(prefix="gate-stub-bin-"))
+        self.addCleanup(shutil.rmtree, self.stub_bin, ignore_errors=True)
         self.stub("gofmt")
         self.stub("gcc")
 
@@ -91,7 +92,7 @@ class GateTree:
     def write(self, relative: str, text: str) -> None:
         path = self.root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text(text, encoding="utf-8", newline="\n")
 
     def write_sample_test(self, passes: bool = True) -> None:
         self.write(
@@ -102,7 +103,8 @@ class GateTree:
         )
 
     def no_go_tools(self) -> Path:
-        directory = self.root / "no-go-tools"
+        directory = Path(tempfile.mkdtemp(prefix="gate-no-go-tools-"))
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
         self.stub("gcc", where=directory)
         return directory
 
