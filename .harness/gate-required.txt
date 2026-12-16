@@ -12,3 +12,5 @@ oraclelock
 citations
 selftest
 hygiene
+loc
+eol

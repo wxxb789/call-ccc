@@ -67,7 +67,7 @@ from omp_session_io import (  # noqa: E402
     last_json_line,
     omp_model_visible_roles,
     omp_project_dir,
-    omp_separator_spelling,
+    omp_separator_spelling as omp_separator_spelling,
     omp_session_tree,
     session_binding,
     title_slot_line,
@@ -294,8 +294,8 @@ def _claude_to_omp(args: argparse.Namespace, repo: Path, scratch: Path, workspac
                seed_detail, skipped=not seeded)
         record("the seeded home selects a model role a real turn can use", bool(default_role),
                f"modelRoles.default {default_role}" if default_role else
-               f"no model role was written, so this home answers no model: a turn (--resume-prompt) has "
-               f"nothing to run under",
+               "no model role was written, so this home answers no model: a turn (--resume-prompt) has "
+               "nothing to run under",
                skipped=not default_role)
 
     source_root_before = tree_digest(source_root)

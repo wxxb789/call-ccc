@@ -58,12 +58,15 @@ class GateCase(GateTree, unittest.TestCase):
             ("citations", "SKIP"),
             ("secrets", "SKIP"),
             ("hygiene", "PASS"),
+            ("loc", "SKIP"),
+            ("eol", "PASS"),
+            ("ruff", "SKIP"),
         ):
             self.assertEqual(self.step_line(proc.stdout, step)[0], status, proc.stdout)
         self.assertEqual(
             self.partial_steps(proc.stdout),
             ["gofmt", "build", "vet", "test", "portability", "selftest", "parity", "oraclelock",
-             "citations", "secrets"],
+             "citations", "secrets", "loc", "ruff"],
             proc.stdout,
         )
 
@@ -74,7 +77,7 @@ class GateCase(GateTree, unittest.TestCase):
         self.assertEqual(
             names,
             ["gofmt", "build", "vet", "test", "portability", "selftest", "parity", "oraclelock",
-             "citations", "secrets", "hygiene"],
+             "citations", "secrets", "hygiene", "loc", "eol", "ruff"],
             proc.stdout,
         )
         gate = load_shipped_gate()
@@ -273,6 +276,7 @@ class GateCase(GateTree, unittest.TestCase):
     def test_hygiene_rejects_microsoft_io_artifacts_azure_and_private_lockfile_registry(self) -> None:
         self.write("a.txt", "feed https://foo.microsoft.io/pkg\n")
         self.write("b.txt", "feed https://org.artifacts.dev.azure.com/pkg\n")
+        self.write("c.txt", "feed https://internal.ms-feed.example/pkg\n")
         self.write(
             "uv.lock",
             '[[package]]\nname = "demo"\nsource = { registry = "https://private.corp.example/simple" }\n',
@@ -287,6 +291,7 @@ class GateCase(GateTree, unittest.TestCase):
         self.assertEqual(status, "FAIL", proc.stdout)
         self.assertIn("microsoft.io", proc.stdout)
         self.assertIn("artifacts.dev.azure.com", proc.stdout)
+        self.assertIn("ms-feed", proc.stdout)
         self.assertIn("non-public registry", proc.stdout)
         self.assertIn("non-public npm registry", proc.stdout)
 

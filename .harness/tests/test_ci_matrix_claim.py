@@ -216,7 +216,7 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
         refusals would pass with its accepting branch disabled."""
         flow_job = ("  gate: {name: \"gate (${{ matrix.os }})\", runs-on: \"${{ matrix.os }}\", "
                     "strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, windows-latest]}}, "
-                    "steps: [{name: Gate, run: uv run --with pyyaml==6.0.3 python .harness/gate.py}]}\n")
+                    f"steps: [{{name: Gate, run: {GATE_COMMAND}}}]}}\n")
         included = "        include:\n          - os: macos-latest\n"
         excluded = "        exclude:\n          - os: ubuntu-latest\n"
         both = "        os: [ubuntu-latest, macos-latest, windows-latest]\n"
@@ -250,14 +250,14 @@ class CiMatrixAndThePlatformClaim(unittest.TestCase):
             "the `strategy:` block as a flow mapping":
                 (workflow_text().replace(STRATEGY + OS, "    strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, windows-latest]}}\n"), RUNNERS),
             "the `steps:` list as a flow list":
-                (workflow_text().replace(STEPS + STEP, "    steps: [{name: Gate, run: uv run --with pyyaml==6.0.3 python .harness/gate.py}]\n"), RUNNERS),
+                (workflow_text().replace(STEPS + STEP, f"    steps: [{{name: Gate, run: {GATE_COMMAND}}}]\n"), RUNNERS),
             "the whole job as a flow mapping": (workflow_text().replace(JOB, flow_job), RUNNERS),
             "a quoted key and a space before a key's colon": (workflow_text().replace(RUNS_ON, "    'runs-on' : ${{ matrix.os }}\n"), RUNNERS),
             "inline comments after the values the pin reads":
                 (workflow_text().replace(RUNS_ON, RUNS_ON.rstrip("\n") + "  # the matrix's\n").replace(OS, OS.rstrip("\n") + "  # the claim's legs\n"), RUNNERS),
             "an anchored value and the alias that names it":
                 (workflow_text().replace(JOB_NAME, "    name: &job-name gate (${{ matrix.os }})\n").replace(STEP, "      - name: *job-name\n" + GATE_RUN), RUNNERS),
-            "the gate command as a fully quoted scalar": (workflow_text(steps="      - name: Gate\n        run: \"uv run --with pyyaml==6.0.3 python .harness/gate.py\"\n"), RUNNERS),
+            "the gate command as a fully quoted scalar": (workflow_text(steps=f"      - name: Gate\n        run: \"{GATE_COMMAND}\"\n"), RUNNERS),
             "the `runs-on:` reference as a fully quoted scalar": (workflow_text().replace(RUNS_ON, "    runs-on: \"${{ matrix.os }}\"\n"), RUNNERS),
             "a fully quoted workflow `name:`": (workflow_text().replace("name: gate\n", "name: \"gate\"\n"), RUNNERS),
             "a fully quoted `permissions:` scope": (workflow_text().replace("  contents: read\n", "  contents: \"read\"\n"), RUNNERS),

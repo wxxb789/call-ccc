@@ -19,7 +19,7 @@ Increment records live in [`docs/plans/`](docs/plans/) (pre-implementation plan)
 ## Commands & Gate
 
 - **Local gate (same file CI runs):** `python3 .harness/gate.py` (or `python .harness/gate.py` on Windows) — must print `GATE: PASS`.
-- **Required steps** (`.harness/gate-required.txt`): `parity`, `oraclelock`, `citations`, `selftest`.
+- **Required steps** (`.harness/gate-required.txt`): `parity`, `oraclelock`, `citations`, `selftest`, `hygiene`, `loc`, `eol`.
 - **Go module scope:** `ccc/` (`./cmd/ccc/... ./internal/ccc/...`, `-tags fts5`, `CGO_ENABLED=1`); narrowed by disclosure in [`docs/harness.md#why-the-go-steps-target-a-subset`](docs/harness.md#why-the-go-steps-target-a-subset).
 - **Portability check (optional, network):** `python3 .harness/portability.py` verifies `ccc/` builds and tests against a pristine checkout of the upstream pin.
 - **Native harness checks (not gate steps):** `.harness/{codex,claude,pi,omp,opencode,dsh,copilot,vscode-copilot,visualstudio-copilot}-native-check.py` and `.harness/codex-selected-native-check.py` (whose `--summary*` arms are goal 0011's) (exit `2` / `INCOMPLETE` when target harness is absent).

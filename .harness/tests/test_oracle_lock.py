@@ -95,6 +95,9 @@ class LockCase(unittest.TestCase):
             gate.step_gofmt = lambda files: ("PASS", "stubbed: this case's subject is oraclelock")
             gate.step_secrets = lambda: ("SKIP", "stubbed: this case's subject is oraclelock")
             gate.step_hygiene = lambda: ("PASS", "stubbed: this case's subject is oraclelock")
+            gate.step_loc = lambda: ("PASS", "stubbed: this case's subject is oraclelock")
+            gate.step_eol = lambda: ("PASS", "stubbed: this case's subject is oraclelock")
+            gate.step_ruff = lambda: ("SKIP", "stubbed: this case's subject is oraclelock")
             out = io.StringIO()
             with redirect_stdout(out):
                 rc = gate.main([])

@@ -123,7 +123,8 @@ class CitationsTree(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp(prefix="citations-root-"))
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
-        self.stub_bin = self.root / "stub-bin"
+        self.stub_bin = Path(tempfile.mkdtemp(prefix="citations-stub-bin-"))
+        self.addCleanup(shutil.rmtree, self.stub_bin, ignore_errors=True)
         for name in ("go", "gofmt", "gcc"):
             self.stub(name)
         self.write(".harness/gate-targets.txt", "./cmd/ccc/...\n./internal/ccc/...\n")
@@ -141,7 +142,7 @@ class CitationsTree(unittest.TestCase):
     def write(self, relative: str, text: str) -> None:
         path = self.root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text(text, encoding="utf-8", newline="\n")
 
     def declare(self, *tests: str, package: str | None = None) -> None:
         """Write the ``_test.go`` that declares each cited test, the way the static check reads it."""

@@ -3,7 +3,7 @@
 disclosed ``portability`` step fetches the pin).
 
 Steps, in order: gofmt, build, vet, test, portability, selftest, parity, oraclelock, citations,
-secrets, hygiene.
+secrets, hygiene, loc, eol, ruff.
 Exit 0 only when every required step passed. A step that could not run prints SKIP/BOUNDARY with its
 reason, and neither is counted as a pass: the verdict line names every one of them, so a run that
 never checked something cannot read as a full ``GATE: PASS`` -- it says
@@ -52,6 +52,7 @@ if str(HARNESS_DIR) not in sys.path:
     sys.path.insert(0, str(HARNESS_DIR))
 
 from lib.proc import canonical_path, run_cmd  # noqa: E402  (path set up above)
+from hygiene_checks import check_eol_hygiene, check_ruff, check_source_loc  # noqa: E402
 from upstream_manifest import (  # noqa: E402
     ManifestError,
     detect_layout,
@@ -61,15 +62,15 @@ from upstream_manifest import (  # noqa: E402
 ROOT = Path(canonical_path(os.environ.get("CALLCCC_GATE_ROOT") or HARNESS_DIR.parent))
 PASS, FAIL, SKIP, BOUNDARY = "PASS", "FAIL", "SKIP", "BOUNDARY"
 KNOWN_STEPS = ("gofmt", "build", "vet", "test", "portability", "selftest", "parity", "oraclelock",
-               "citations", "secrets", "hygiene")
+               "citations", "secrets", "hygiene", "loc", "eol", "ruff")
 SCHEMA_VERSION = 1
 
 STEP_GROUPS: dict[str, tuple[str, ...]] = {
     "all": KNOWN_STEPS,
     "ci": KNOWN_STEPS,
     "go": ("gofmt", "build", "vet", "test"),
-    "static": ("gofmt", "parity", "oraclelock", "secrets", "hygiene"),
-    "fast": ("gofmt", "selftest", "parity", "oraclelock", "secrets", "hygiene"),
+    "static": ("gofmt", "parity", "oraclelock", "secrets", "hygiene", "loc", "eol", "ruff"),
+    "fast": ("gofmt", "selftest", "parity", "oraclelock", "secrets", "hygiene", "loc", "eol", "ruff"),
 }
 
 #: How many characters of ``*.go`` paths one ``gofmt`` invocation may carry. Windows caps a process
@@ -89,6 +90,7 @@ _CORP_FEED_RE = re.compile(
         pkgs\.(?:visualstudio|dev\.azure)\.com
         | artifacts\.dev\.azure\.com
         | microsoft\.io
+        | [a-z0-9_-]*ms-feed[a-z0-9_-]*(?:\.[a-z0-9_-]+)*
         | [a-z0-9_-]*packagefeedproxy[a-z0-9_-]*(?:\.[a-z0-9_-]+)*
         | (?:visualstudio\.com|dev\.azure\.com)
           (?=(?::[0-9]+)?/(?:[^\s"'<>?#]*/)?_packaging(?:[/\s"'<>?#]|$))
@@ -527,7 +529,8 @@ def step_hygiene() -> tuple[str, str]:
     findings: list[str] = []
     for rel in owned:
         if rel in (".harness/gate.py", ".harness/tests/test_gate.py",
-                   ".harness/tests/test_gate_probes.py", ".harness/tests/test_gate_host.py"):
+                   ".harness/tests/test_gate_probes.py", ".harness/tests/test_gate_host.py",
+                   ".harness/tests/test_hygiene_checks.py"):
             continue
         path = ROOT / rel
         try:
@@ -553,6 +556,21 @@ def step_hygiene() -> tuple[str, str]:
         more = f"\n… and {len(findings) - 25} more" if len(findings) > 25 else ""
         return FAIL, f"{len(findings)} hygiene finding(s):\n{shown}{more}"
     return PASS, f"{len(owned)} owned file(s) free of corporate mirrors and sha1- lockfile entries"
+
+
+def step_loc() -> tuple[str, str]:
+    """Enforce <= 1,000 LOC on tracked owned hand-written source files."""
+    return check_source_loc(ROOT, run)
+
+
+def step_eol() -> tuple[str, str]:
+    """Enforce LF-only line endings on tracked owned text files."""
+    return check_eol_hygiene(ROOT, run)
+
+
+def step_ruff() -> tuple[str, str]:
+    """Run ruff static lint on `.harness/*.py` and `.harness/lib/*.py`."""
+    return check_ruff(ROOT, run)
 
 
 def step_portability() -> tuple[str, str]:
@@ -658,6 +676,9 @@ def build_steps_timed(selected: Sequence[str] | None = None) -> list[tuple[str, 
         "citations": step_citations,
         "secrets": step_secrets,
         "hygiene": step_hygiene,
+        "loc": step_loc,
+        "eol": step_eol,
+        "ruff": step_ruff,
     }
     steps: list[tuple[str, str, str, int]] = []
     for name in KNOWN_STEPS:

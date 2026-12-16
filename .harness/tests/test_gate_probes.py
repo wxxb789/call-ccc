@@ -52,7 +52,7 @@ class GateProbeCase(GateTree, unittest.TestCase):
         self.assertEqual(
             self.partial_steps(text),
             ["build", "vet", "test", "portability", "selftest", "parity", "oraclelock", "citations",
-             "secrets"],
+             "secrets", "ruff"],
             text,
         )
         self.assertEqual(self.step_line(text, "portability")[0], "SKIP", text)

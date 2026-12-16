@@ -27,10 +27,11 @@ WORKFLOW = WORKFLOW_DIR / "gate.yml"
 HARNESS = ROOT / "docs" / "harness.md"
 
 #: The job's own command: the same file the local gate runs (``docs/harness.md``, its first line), wrapped
-#: in ``uv run --with pyyaml==6.0.3`` so the suite's one test-only dependency is that pin. The interpreter
-#: is spelled ``python``: the name every runner it runs on has. A step must run it as that step's whole
-#: ``run:`` value: a line that merely contains the text is not a step that runs it.
-GATE_COMMAND = "uv run --with pyyaml==6.0.3 python .harness/gate.py"
+#: in ``uv run --with pyyaml==6.0.3 --with ruff==0.15.6`` so the suite's test-only PyYAML and the gate's
+#: ruff step run at pinned versions. The interpreter is spelled ``python``: the name every runner it runs
+#: on has. A step must run it as that step's whole ``run:`` value: a line that merely contains the text is
+#: not a step that runs it.
+GATE_COMMAND = "uv run --with pyyaml==6.0.3 --with ruff==0.15.6 python .harness/gate.py"
 
 #: The matrix's legs: every leg runs the whole gate. A change here is a change to the platform claim,
 #: and both live copies of the claim (the platform rules and §CI) must move with it: this pin reads all

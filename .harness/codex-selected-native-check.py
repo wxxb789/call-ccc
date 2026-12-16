@@ -22,18 +22,18 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from codex_selected_checks import (  # noqa: E402
-    COMPACTION_LOSSES,
-    REASONING_ACTIONS,
-    REDACTION_LOSSES,
+    COMPACTION_LOSSES as COMPACTION_LOSSES,
+    REASONING_ACTIONS as REASONING_ACTIONS,
+    REDACTION_LOSSES as REDACTION_LOSSES,
     REDACTION_SECRETS,
-    SUMMARY_DISPOSITIONS,
+    SUMMARY_DISPOSITIONS as SUMMARY_DISPOSITIONS,
     SUMMARY_MAX_BYTES,
     SUMMARY_MODES,
     SUMMARY_STYLES,
     compaction_checks,
     reasoning_checks,
     redaction_checks,
-    region_count,
+    region_count as region_count,
     selection_checks,
     summary_checks,
     summary_file_style,

@@ -35,12 +35,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # Re-exported for .harness/tests/test_codex_native_check.py and codex-selected-native-check.py.
 from codex_app_server import (  # noqa: E402
-    APP_SERVER_DIAGNOSTICS_LINE_MAX,
-    APP_SERVER_DIAGNOSTICS_MAX,
-    DIAGNOSTICS_TRUNCATED,
+    APP_SERVER_DIAGNOSTICS_LINE_MAX as APP_SERVER_DIAGNOSTICS_LINE_MAX,
+    APP_SERVER_DIAGNOSTICS_MAX as APP_SERVER_DIAGNOSTICS_MAX,
+    DIAGNOSTICS_TRUNCATED as DIAGNOSTICS_TRUNCATED,
     AppServer,
-    drain_diagnostics,
-    new_diagnostics,
+    drain_diagnostics as drain_diagnostics,
+    new_diagnostics as new_diagnostics,
     seed_configuration,
 )
 from native_check_common import (  # noqa: E402
