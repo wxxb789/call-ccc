@@ -129,6 +129,21 @@ class EolHygieneGuardCase(GateTree, unittest.TestCase):
         self.assertEqual(status, "FAIL", detail)
         self.assertIn("ccc/cr.go: contains CR (0x0d) byte(s)", detail)
 
+    def test_must_fail_when_index_is_none_and_worktree_is_crlf_or_has_cr(self) -> None:
+        (self.root / "one.txt").write_bytes(b"hello\r\n")
+        (self.root / "cr_only.txt").write_bytes(b"hello\rworld")
+        (self.root / "clean_none.txt").write_bytes(b"hello")
+        eol_out = (
+            "i/none  w/crlf  attr/                 \tone.txt\n"
+            "i/none  w/none  attr/                 \tcr_only.txt\n"
+            "i/none  w/none  attr/                 \tclean_none.txt\n"
+        )
+        status, detail = self._run_eol(eol_out)
+        self.assertEqual(status, "FAIL", detail)
+        self.assertIn("one.txt: working-tree EOL is w/crlf (expected w/lf)", detail)
+        self.assertIn("cr_only.txt: contains CR (0x0d) byte(s)", detail)
+        self.assertNotIn("clean_none.txt", detail)
+
     def test_skips_carried_upstream_crlf_via_manifest(self) -> None:
         self.write(
             ".harness/upstream-manifest.txt",

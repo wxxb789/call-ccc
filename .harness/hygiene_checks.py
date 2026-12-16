@@ -205,13 +205,13 @@ def check_eol_hygiene(root: Path, run_fn: RunFn) -> tuple[str, str]:
             i_eol, w_eol, rel = parsed
             if manifest is not None and not manifest.is_owned(rel):
                 continue
-            if i_eol in ("i/-text", "i/none", "i/"):
+            if i_eol in ("i/-text", "i/"):
                 continue
             path = root / rel
             if not path.is_file() or path.is_symlink():
                 continue
             checked += 1
-            if i_eol != "i/lf":
+            if i_eol not in ("i/lf", "i/none"):
                 findings.append(f"{rel}: index EOL is {i_eol} (expected i/lf)")
                 continue
             if w_eol not in ("w/lf", "w/none", "w/-text", "w/"):
