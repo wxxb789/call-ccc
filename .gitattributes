@@ -7,3 +7,4 @@
 # `linguist-generated` rules win for the paths they name -- and this one covers the other half. Both
 # spell the same rule; a checkout on a host with core.autocrlf=true receives LF for both halves.
 * text=auto eol=lf
+/agentsview/** linguist-vendored=true
